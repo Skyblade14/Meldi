@@ -8,12 +8,11 @@ Hier stehen nur offene Themen. Was fertig ist, steht im Code, in der Doku und in
 
 ## Bedingungen für den ersten echten Einsatz
 
-Für Tests und Übungen ohne echte Daten gelten sie noch nicht. Testserver trotzdem nur im VPN oder ELW-WLAN betreiben,
-denn der öffentliche Code zeigt, dass es keine Zugangsprüfung gibt.
+Für Tests und Übungen ohne echte Daten gelten sie noch nicht. Testserver trotzdem nur im VPN oder ELW-WLAN betreiben.
 
-- **Zugriff regeln:** Ohne PIN kann jedes Gerät im WLAN oder VPN die ELW-Ansicht öffnen und alle Nachrichten, Aufnahmen
-  und Fotos lesen. Zur Wahl stehen eine feste Benutzerliste mit PIN oder die Anmeldung per Einsatz-Code, den das ELW
-  ausgibt. Bei einer Benutzerliste kommt eine Benutzerverwaltung dazu (anlegen, PIN zurücksetzen, deaktivieren).
+- **Zugang per QR-Code abstimmen:** Codes je Einsatz und Rolle sind umgesetzt
+  ([docs/betrieb.md](docs/betrieb.md#zugang)). Mit der/dem Datenschutzbeauftragten klären, ob das reicht, und die
+  Regeln (zeigen statt verschicken, Ausdrucke vernichten) in die Kurzanleitung aufnehmen.
 - **Datenschutz-Dokumentation** mit der/dem Datenschutzbeauftragten abstimmen: Verzeichnis von Verarbeitungstätigkeiten,
   TOMs, ggf. DSFA. Die Speicherung von Audio und Fotos auf der NAS sowie das Mitlesen auf Privathandys (Beobachter)
   ausdrücklich aufnehmen.
@@ -36,6 +35,9 @@ Die Funktionen sind gebaut und automatisch getestet, aber noch nicht auf den Zie
 - NAS-Ausfall: Absenden schlägt fehl, neuer Einsatz auf dem Rechner lässt sich öffnen
 - Gelöschter Einsatzordner: rote Warnung im laufenden Betrieb, „In neuem Ordner fortsetzen“ mit Neuaufbau
 - Oberflächen im Browser anklicken
+- „Im Browser öffnen“: Behält `webbrowser.open` unter Windows das Fragment `#z=…`? Sonst landet man ohne ELW-Code
+  auf dem Hinweis „Bitte den QR-Code im ELW scannen“
+- Melder-QR im Startfenster: Größe und Lesbarkeit vom Bildschirm mit verschiedenen Handys
 - Markieren und Kopieren nach EDP Web mit Edge, vor allem Fotos per Rechtsklick → „Bild kopieren“
 
 **Handys** (Android bestanden: HTTPS mit lokaler CA über `deploy/start-lan-test.sh`):
@@ -45,6 +47,8 @@ Die Funktionen sind gebaut und automatisch getestet, aber noch nicht auf den Zie
 - Fotos auf Android und iPhone: Landen Kamerafotos wirklich nicht in der Galerie? Liefern die Handys GPS mit? Falls
   nicht: Standort optional über den Browser abfragen
 - Beobachter-Ansicht: Ist die Liste nach Bildschirm-aus oder App-Wechsel wieder aktuell?
+- QR-Code scannen mit der eingebauten Kamera-App (Android, iPhone): Öffnet sich der Link im Standardbrowser? Bleibt
+  bei offener Seite der eingegebene Text erhalten, wenn ein neuer Code gescannt wird?
 
 ---
 
@@ -69,7 +73,7 @@ weiteren Ausbau passieren, weil die Ergebnisse die Bedienung beeinflussen.
   [Konzept Fernzugriff](docs/konzept-fernzugriff.md). Welcher Router bzw. Mobilfunktarif ist im ELW verbaut?
 - **HTTPS ohne Zertifikatsinstallation:** Let's Encrypt per DNS-Challenge über deSEC mit `lego`, siehe
   [Umsetzungsplan, Teil B](docs/plan-zugang-zertifikat.md).
-- Anleitung für die Handys (QR-Code)
+- Anleitung für die Handys (QR-Code scannen, nicht weitergeben)
 - Im Fahrzeug einrichten (eigenes WLAN-Passwort, kein Gastzugang) und mit Android und iPhone prüfen
 
 ---
@@ -126,4 +130,4 @@ Ziel: Meldi läuft auf dem echten ELW-Rechner mit NAS, Netz und Handys und ist e
 | Nachricht im ELW korrigieren | Erkennungsfehler berichtigen, Original bleibt im Protokoll. Derzeit nicht nötig, korrigiert wird in EDP Web |
 | Rückmeldung an den Melder | „im ELW gelesen“ bzw. „erledigt“. Alternative: Der Melder schickt seine Telefonnummer mit, damit das ELW ihn erreicht |
 | Akustische und optische Signale | Bei neuen Nachrichten, konfigurierbar (z.B. nur für bestimmte Empfänger) |
-| Fernzugriff über Mobilfunk ohne VPN-App | Ein Relay am Heimanschluss eines Mitglieds (Raspberry Pi mit WireGuard und nginx, Name per deSEC-DynDNS) leitet TLS nur durch und sieht keine Inhalte. Kostenlos, Anschluss mit öffentlicher IPv4 geprüft. Zugang per QR-Code und Zertifikat über deSEC sind als Vorstufe geplant. [Konzept](docs/konzept-fernzugriff.md), [Plan](docs/plan-zugang-zertifikat.md) |
+| Fernzugriff über Mobilfunk ohne VPN-App | Ein Relay am Heimanschluss eines Mitglieds (Raspberry Pi mit WireGuard und nginx, Name per deSEC-DynDNS) leitet TLS nur durch und sieht keine Inhalte. Kostenlos, Anschluss mit öffentlicher IPv4 geprüft. Der Zugang per QR-Code ist umgesetzt, das Zertifikat über deSEC geplant. [Konzept](docs/konzept-fernzugriff.md), [Plan](docs/plan-zugang-zertifikat.md) |

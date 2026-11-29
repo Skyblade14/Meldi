@@ -5,8 +5,8 @@ Architektur: [architecture.md](architecture.md)
 > **Stand:** Startfenster, Windows-Skripte und Caddy-Konfiguration sind noch nicht auf einem Windows-Rechner
 > getestet.
 
-> **Achtung:** Es gibt derzeit keine Passwörter. Jedes Gerät im WLAN oder VPN kann die ELW-Ansicht öffnen und alle
-> Nachrichten, Aufnahmen und Fotos lesen. Vor dem ersten Einsatz mit echten Daten muss der Zugriff geklärt sein.
+> **Achtung:** Wer den QR-Code eines Einsatzes hat, kommt bis zum Einsatzende hinein. Den Beobachter- und den ELW-Code
+> nur gezielt zeigen, keinen Code per Messenger verschicken (siehe [Zugang](#zugang)).
 
 ## Installation unter Windows
 
@@ -70,15 +70,39 @@ Laufwerk) und den Einsatznamen eintragen.
   fortsetzen“ wählen. Nachrichten und Protokolle werden aus der Datenbank neu geschrieben und die Nummerierung läuft
   weiter. Audio und Fotos sind nur über Snapshots oder den Papierkorb der NAS zu retten.
 
-**Aufrufen:** `https://<Adresse>/` zeigt die Kacheln Melder, ELW und Beobachter. Danach trägt man Name und Funktion
-ein. Die Namen sind nur Angaben der Person, sie werden nicht geprüft. Wer gerade angemeldet ist, zeigt in der
-ELW-Ansicht die Schaltfläche „Angemeldet“.
+**Aufrufen:** Am ELW-Rechner öffnet „Im Browser öffnen“ im Startfenster die ELW-Ansicht gleich mit dem ELW-Code. Die
+Handys scannen einen QR-Code (siehe [Zugang](#zugang)) und tragen danach Name und Funktion ein. Die Namen sind nur
+Angaben der Person, sie werden nicht geprüft. Wer gerade angemeldet ist, zeigt in der ELW-Ansicht die Schaltfläche
+„Angemeldet“.
 
 **Meldungen per Funk oder Telefon** erfasst das ELW über „Nachricht erfassen“. Der Link öffnet die
 Melder-Ansicht im selben Browser, angemeldet mit der ELW-Funktion. Achtung: „Abmelden“ dort meldet auch die
 ELW-Ansicht ab (gemeinsame Sitzung). Den Melder-Tab einfach schließen.
 
-**Zum Testen ohne Dienste:** `deploy\start-dev.ps1 -HostName <IP>`
+**Zum Testen ohne Dienste:** `deploy\start-dev.ps1 -HostName <IP>`. Es gibt die Links mit den Codes aus, ebenso
+`uv run meldi zugang --adresse <URL>` im Ordner `backend`.
+
+## Zugang
+
+Jeder Einsatz hat drei Zugangscodes, je einen für Melder, Beobachter und ELW. Ein neuer Einsatz bekommt neue, die alten
+verfallen. Der Code steckt im QR-Code. Die App entfernt ihn nach dem Scan aus der Adressleiste und speichert ihn nicht
+auf dem Handy. Wer die Seite neu lädt, ohne angemeldet zu sein, scannt neu.
+
+| Code | Erlaubt | Wo zu sehen |
+|---|---|---|
+| Melder | Melder-Ansicht | Startfenster, ELW-Ansicht unter „Zugang“, jedes angemeldete Melder-Handy unter „Weiteren Melder hinzufügen“ |
+| Beobachter | Beobachter-Ansicht (liest alle Nachrichten) | nur ELW-Ansicht unter „Zugang“ |
+| ELW | alle drei Ansichten | nur ELW-Ansicht unter „Zugang“ und über „Im Browser öffnen“ im Startfenster |
+
+- **Zeigen statt verschicken:** Die Handys scannen den Code mit der eingebauten Kamera-App vom Bildschirm. Kein Foto
+  des Codes und kein Versand per Messenger, beides gibt den Zugang an Dritte weiter. Scanner-Apps mit eigenem Verlauf
+  oder Bilderkennung in der Cloud meiden.
+- **Ausdrucke** des Codes nach dem Einsatz vernichten.
+- **Code ersetzen:** In der ELW-Ansicht unter „Zugang“ je Rolle. Alle Geräte, die mit dem alten Code angemeldet sind,
+  sind sofort abgemeldet und brauchen den neuen. Die eigene Anmeldung bleibt. Anlass: ein Code ist in falsche Hände
+  geraten, oder unter „Angemeldet“ steht jemand, der nicht dazugehört.
+- **Falsche Codes** stehen im Server-Log (`data\logs\server.log`), ohne den Code selbst. Nach mehr als 20 in einer Minute
+  weist der Server weitere falsche Codes eine Minute lang ab und vermerkt das als Warnung.
 
 ## NAS
 

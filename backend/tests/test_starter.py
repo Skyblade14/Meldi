@@ -1,4 +1,5 @@
 import json
+import os
 import re
 import signal
 import sqlite3
@@ -408,6 +409,36 @@ def test_server_umgebung(tmp_path):
     assert "MELDI_ABLAGE_NEU_AUFBAUEN" not in u  # veralteter Wert aus der Umgebung darf nichts neu aufbauen
 
 
+def test_server_umgebung_mit_token_und_adresse(tmp_path):
+    auftrag = Startauftrag(KENNUNG, "Brand", tmp_path)
+    u = p.server_umgebung(tmp_path, auftrag, {}, token="t", adresse="https://192.168.8.10/")
+    assert u["MELDI_STARTER_TOKEN"] == "t"
+    assert u["MELDI_ADRESSE"] == "https://192.168.8.10"
+
+
+@pytest.mark.parametrize("mit_caddy", [True, False])
+def test_token_nur_beim_server_und_adresse_wie_angezeigt(tmp_path, monkeypatch, mit_caddy):
+    monkeypatch.setattr(p, "meldi_host", lambda: "192.168.8.10")
+    monkeypatch.setattr(p, "caddy_kommando", lambda: [sys.executable, "-c", "pass"] if mit_caddy else None)
+    monkeypatch.delenv("MELDI_STARTER_TOKEN", raising=False)
+    d = p.dienste_fuer(tmp_path, Startauftrag(KENNUNG, "Brand", tmp_path / "nas"))
+    assert len(d.token) >= 40
+    assert d.server.befehl.umgebung["MELDI_STARTER_TOKEN"] == d.token
+    assert "MELDI_STARTER_TOKEN" not in os.environ
+    if mit_caddy:
+        assert "MELDI_STARTER_TOKEN" not in d.caddy.befehl.umgebung
+        d.caddy._prozess = SimpleNamespace(poll=lambda: None)  # läuft
+    assert d.server.befehl.umgebung["MELDI_ADRESSE"] + "/" == d.adresse
+    assert p.dienste_fuer(tmp_path, Startauftrag(KENNUNG, "Brand", tmp_path / "nas")).token != d.token
+
+
+def test_caddy_erbt_kein_altes_token(tmp_path, monkeypatch):
+    monkeypatch.setattr(p, "caddy_kommando", lambda: [sys.executable, "-c", "pass"])
+    monkeypatch.setenv("MELDI_STARTER_TOKEN", "alt")
+    d = p.dienste_fuer(tmp_path, Startauftrag(KENNUNG, "Brand", tmp_path / "nas"))
+    assert "MELDI_STARTER_TOKEN" not in d.caddy.befehl.umgebung
+
+
 def test_server_umgebung_neu_aufbauen(tmp_path):
     auftrag = Startauftrag(KENNUNG, "Brand", tmp_path, neu_aufbauen=True)
     assert p.server_umgebung(tmp_path, auftrag, {})["MELDI_ABLAGE_NEU_AUFBAUEN"] == "true"
@@ -454,6 +485,34 @@ def test_health(tmp_path):
     finally:
         server.shutdown()
         server.server_close()
+
+
+def test_zugang_schickt_token_im_header():
+    gesehen: list[str | None] = []
+
+    class Antwort(BaseHTTPRequestHandler):
+        def do_GET(self):
+            gesehen.append(self.headers.get("X-Meldi-Starter"))
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b'{"melder": "https://h/melder/#z=m", "elw": "https://h/elw/#z=e"}')
+
+        def log_message(self, *args):
+            pass
+
+    server = HTTPServer(("127.0.0.1", 0), Antwort)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        url = f"http://127.0.0.1:{server.server_port}/api/zugang/starter"
+        assert p.zugang("geheim", url) == {"melder": "https://h/melder/#z=m", "elw": "https://h/elw/#z=e"}
+    finally:
+        server.shutdown()
+        server.server_close()
+    assert gesehen == ["geheim"]
+
+
+def test_zugang_nicht_erreichbar():
+    assert p.zugang("t", "http://127.0.0.1:9/api/zugang/starter", timeout=0.2) is None
 
 
 def test_health_nicht_erreichbar():
@@ -508,6 +567,7 @@ def test_betriebsansicht_zeigt_adresse_datenpfad_und_schrift(tmp_path, monkeypat
             caddy_fehler=None,
             abgestuerzt=False,
             adresse="https://192.168.8.10/",
+            token="t",
         )
         ansicht.zeige_betrieb()
         ansicht._wird_beendet = True  # keine weiteren Takte
@@ -519,7 +579,17 @@ def test_betriebsansicht_zeigt_adresse_datenpfad_und_schrift(tmp_path, monkeypat
 
         geoeffnet: list[str] = []
         monkeypatch.setattr("webbrowser.open", lambda url: geoeffnet.append(url) or True)
-        next(kind for kind in kinder if isinstance(kind, ctk.CTkButton)).invoke()
-        assert geoeffnet == ["https://192.168.8.10/"]
+        oeffnen = next(kind for kind in kinder if isinstance(kind, ctk.CTkButton))
+        oeffnen.invoke()
+        assert geoeffnet == ["https://192.168.8.10/"]  # ohne Code bis zur ersten Antwort des Servers
+
+        ansicht._zugang = {"melder": "https://192.168.8.10/melder/#z=m", "elw": "https://192.168.8.10/elw/#z=e"}
+        ansicht._aktualisiere()
+        assert ansicht.qr.cget("image") is not None and ansicht.qr.cget("text") == ""
+        oeffnen.invoke()
+        assert geoeffnet[-1] == "https://192.168.8.10/elw/#z=e"
+        ansicht.dienste.adresse = "http://localhost:8000/"  # Caddy läuft nicht: direkt zum Server
+        oeffnen.invoke()
+        assert geoeffnet[-1] == "http://localhost:8000/elw/#z=e"
     finally:
         root.destroy()

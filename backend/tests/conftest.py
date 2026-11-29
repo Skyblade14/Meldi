@@ -13,6 +13,9 @@ from app.config import get_settings
 from app.db import init_engine, new_session
 from app.main import create_app
 from app.migrations import upgrade_database
+from app.models import Rolle
+from app.services import zugang_service
+from app.services.auth_service import aktiver_einsatz
 from app.services.seed import neuer_einsatz
 from app.stt.base import Transcript, TranscribeHint
 
@@ -80,9 +83,21 @@ def app(db_url, stt):
     return create_app(stt=stt, migrate=False)
 
 
+def code(rolle: str | Rolle) -> str:
+    """Gültiger Zugangscode des aktiven Einsatzes, wie ihn der QR-Code im ELW enthält."""
+    with new_session() as db:
+        einsatz = aktiver_einsatz(db)
+        assert einsatz is not None
+        return zugang_service.sicherstellen(db, einsatz)[Rolle(rolle)].code
+
+
+def login_daten(name: str, rolle: str, funktion: str | None = None, **extra) -> dict:
+    return {"name": name, "rolle": rolle, "funktion": funktion, "zugang": code(rolle), **extra}
+
+
 def _client(app, name: str, rolle: str, funktion: str) -> TestClient:
     c = TestClient(app)
-    r = c.post("/api/auth/login", json={"name": name, "rolle": rolle, "funktion": funktion})
+    r = c.post("/api/auth/login", json=login_daten(name, rolle, funktion))
     assert r.status_code == 200, r.text
     return c
 

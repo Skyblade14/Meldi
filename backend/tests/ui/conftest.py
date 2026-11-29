@@ -28,6 +28,7 @@ from app.main import create_app
 from app.models import Anmeldung, Rolle
 from app.schemas.message import NachrichtCreate
 from app.services import auth_service, message_service
+from tests.conftest import code, login_daten
 
 expect.set_options(timeout=7_000)
 
@@ -198,7 +199,12 @@ class Waechter:
         if msg.type == "error":
             self._melde(f"Konsolenfehler: {msg.text} @ {msg.location.get('url', '')}")
 
+    def _pruefe_fragment(self, page: Page) -> None:
+        if "#z=" in page.url:
+            self.verstoesse.append(f"Zugangscode nach dem Laden noch in der Adresse: {urlsplit(page.url).path}")
+
     def _seite(self, page: Page) -> None:
+        page.on("load", self._pruefe_fragment)
         page.on("console", self._konsole)
         page.on("pageerror", lambda e: self.verstoesse.append(f"Unbehandelter Fehler: {e}"))
         page.on("websocket", lambda ws: self._pruefe_url(ws.url.replace("ws://", "http://", 1).replace("wss://", "https://", 1)))
@@ -226,6 +232,8 @@ class Waechter:
             for page in context.pages:
                 if urlsplit(page.url).netloc != self._netloc:
                     continue
+                self._pruefe_fragment(page)
+                # Jeder Eintrag zählt, also auch ein Zugangscode
                 speicher = {k: v for k, v in page.evaluate(SPEICHER_JS).items() if v}
                 if speicher:
                     self.verstoesse.append(f"Daten im Browser hinterlassen: {speicher}")
@@ -270,8 +278,17 @@ def handy(server, new_context, waechter, playwright) -> Callable[..., Page]:
 # --- Bedienung ---
 
 
+def oeffnen(page: Page, ansicht: str, code_rolle: str | None = None) -> None:
+    """Wie nach dem Scan des QR-Codes. Ohne Angabe der Code, der zur Ansicht gehört."""
+    page.goto(f"/{ansicht}/#z={code(code_rolle or ansicht)}")
+
+
+def zugang_fehlt(page: Page) -> Locator:
+    return page.get_by_test_id("zugang-fehlt")
+
+
 def anmelden(page: Page, ansicht: str, name: str, funktion: str | None = None) -> None:
-    page.goto(f"/{ansicht}/")
+    oeffnen(page, ansicht)
     page.get_by_label("Name").fill(name)
     if funktion is not None:
         page.get_by_label("Funktion").fill(funktion)
@@ -353,7 +370,7 @@ class ApiMelder:
 
     def __init__(self, server: LiveServer, name: str = "Api Melder", funktion: str = "EA Wasserversorgung") -> None:
         self._client = httpx.Client(base_url=server.url)
-        r = self._client.post("/api/auth/login", json={"name": name, "rolle": "melder", "funktion": funktion})
+        r = self._client.post("/api/auth/login", json=login_daten(name, "melder", funktion))
         r.raise_for_status()
 
     def sende(self, inhalt: str, an: str = "Einsatzleitung") -> dict:

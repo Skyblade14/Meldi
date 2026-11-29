@@ -1,10 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { api, ApiError, beiAbgelaufenerSitzung } from "./api";
+import { setzeZugang } from "./zugang";
 
 const antwort = (status: number, body?: unknown) =>
   new Response(body === undefined ? null : JSON.stringify(body), { status });
 
 afterEach(() => {
+  setzeZugang(null);
   beiAbgelaufenerSitzung(() => {});
   vi.unstubAllGlobals();
 });
@@ -67,5 +69,43 @@ describe("Anfragen", () => {
     const anhaengen = vi.spyOn(FormData.prototype, "append");
     await api.transcribe(new Blob(["x"], { type: typ }), "inhalt");
     expect(anhaengen.mock.calls[0][2]).toBe(name);
+  });
+});
+
+describe("Zugang", () => {
+  it("schickt den Code beim Login im Body mit", async () => {
+    const f = vi.fn().mockResolvedValue(antwort(200, {}));
+    vi.stubGlobal("fetch", f);
+    await api.login("Max", "melder", "EA Brand", "code123");
+    expect(JSON.parse(f.mock.calls[0][1].body)).toEqual({ name: "Max", rolle: "melder", funktion: "EA Brand", zugang: "code123" });
+  });
+
+  it("schickt den Code für die Funktionen als Header, nie in der Adresse", async () => {
+    const f = vi.fn().mockResolvedValue(antwort(200, []));
+    vi.stubGlobal("fetch", f);
+    setzeZugang("code123");
+    await api.funktionen();
+    expect(f.mock.calls[0][0]).toBe("/api/auth/funktionen");
+    expect(f.mock.calls[0][1].headers).toEqual({ "X-Meldi-Zugang": "code123" });
+  });
+
+  it("ohne Code kein Header", async () => {
+    const f = vi.fn().mockResolvedValue(antwort(200, []));
+    vi.stubGlobal("fetch", f);
+    await api.funktionen();
+    expect(f.mock.calls[0][1].headers).toBeUndefined();
+  });
+
+  it("ein abgelehnter Code ist keine abgelaufene Sitzung", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(antwort(403, { detail: "Zugangscode ungültig" })));
+    const handler = vi.fn();
+    beiAbgelaufenerSitzung(handler);
+    await expect(api.login("Max", "melder", "EA Brand", "alt")).rejects.toMatchObject({ status: 403 });
+    expect(handler).not.toHaveBeenCalled();
+  });
+
+  it("QR-Adresse mit Stand für ein neues Bild nach dem Ersetzen", () => {
+    expect(api.qrUrl("melder")).toBe("/api/zugang/melder/qr.svg");
+    expect(api.qrUrl("elw", "2026-11-29T10:00:00+00:00")).toBe("/api/zugang/elw/qr.svg?stand=2026-11-29T10%3A00%3A00%2B00%3A00");
   });
 });

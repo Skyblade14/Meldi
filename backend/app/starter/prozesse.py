@@ -3,6 +3,7 @@
 import json
 import logging
 import os
+import secrets
 import shutil
 import socket
 import subprocess
@@ -20,7 +21,9 @@ log = logging.getLogger("meldi.starter")
 
 WINDOWS = sys.platform == "win32"
 HEALTH_URL = "http://127.0.0.1:8000/api/health"
+ZUGANG_URL = "http://127.0.0.1:8000/api/zugang/starter"
 LOKALE_ADRESSE = "http://localhost:8000/"
+STARTER_TOKEN = "MELDI_STARTER_TOKEN"
 # Eine Windows-Proxy-Einstellung darf die Abfrage von localhost nicht umleiten.
 _OHNE_PROXY = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
@@ -216,10 +219,13 @@ class Kind:
 
 
 class Dienste:
-    def __init__(self, server: Befehl, caddy: Befehl | None, log_dir: Path, host: str = "localhost") -> None:
+    def __init__(
+        self, server: Befehl, caddy: Befehl | None, log_dir: Path, host: str = "localhost", token: str = ""
+    ) -> None:
         self.server = Kind(server, log_dir)
         self.caddy = Kind(caddy, log_dir) if caddy is not None else None
         self.host = host
+        self.token = token  # holt beim Server die Links mit den Zugangscodes ab
         self.caddy_fehler: str | None = None if caddy is not None else "Caddy nicht gefunden"
 
     @property
@@ -265,9 +271,18 @@ def python_fuer_kindprozess() -> str:
     return str(pfad.with_name("python.exe")) if pfad.name.lower() == "pythonw.exe" else str(pfad)
 
 
-def server_umgebung(data_dir: Path, auftrag: Startauftrag, basis: dict[str, str] | None = None) -> dict[str, str]:
+def server_umgebung(
+    data_dir: Path,
+    auftrag: Startauftrag,
+    basis: dict[str, str] | None = None,
+    *,
+    token: str = "",
+    adresse: str = LOKALE_ADRESSE,
+) -> dict[str, str]:
     umgebung = dict(os.environ if basis is None else basis)
     umgebung.update({
+        STARTER_TOKEN: token,
+        "MELDI_ADRESSE": adresse.rstrip("/"),  # Basis der Links in den QR-Codes
         "MELDI_EINSATZ_KENNUNG": auftrag.kennung,
         "MELDI_EINSATZ_BEZEICHNUNG": auftrag.bezeichnung,
         "MELDI_ABLAGE_DIR": str(auftrag.ordner),
@@ -315,19 +330,39 @@ def meldi_host(umgebung: dict[str, str] | None = None) -> str:
     return "localhost"
 
 
+def adresse_fuer(host: str, mit_caddy: bool) -> str:
+    return f"https://{host}/" if mit_caddy else LOKALE_ADRESSE
+
+
 def dienste_fuer(data_dir: Path, auftrag: Startauftrag) -> Dienste:
     host = meldi_host()
-    server = Befehl("server", server_kommando(), server_umgebung(data_dir, auftrag), BACKEND_DIR)
     kommando = caddy_kommando()
-    caddy = Befehl("caddy", kommando, {**os.environ, "MELDI_HOST": host}, PROJECT_DIR) if kommando else None
-    return Dienste(server, caddy, data_dir / "logs", host)
+    # Je Start neu und nur für den Server, nie in os.environ: Caddy und andere Kindprozesse sollen es nicht sehen.
+    token = secrets.token_urlsafe(32)
+    umgebung = server_umgebung(data_dir, auftrag, token=token, adresse=adresse_fuer(host, kommando is not None))
+    server = Befehl("server", server_kommando(), umgebung, BACKEND_DIR)
+    caddy_umgebung = {k: v for k, v in os.environ.items() if k != STARTER_TOKEN} | {"MELDI_HOST": host}
+    caddy = Befehl("caddy", kommando, caddy_umgebung, PROJECT_DIR) if kommando else None
+    return Dienste(server, caddy, data_dir / "logs", host, token)
 
 
-def health(url: str = HEALTH_URL, timeout: float = 1.5) -> dict | None:
-    """Antwort des Servers oder None, solange er nicht erreichbar ist."""
+def _hole_json(anfrage: str | urllib.request.Request, timeout: float) -> dict | None:
     try:
-        with _OHNE_PROXY.open(url, timeout=timeout) as antwort:
+        with _OHNE_PROXY.open(anfrage, timeout=timeout) as antwort:
             daten = json.loads(antwort.read())
     except (OSError, ValueError):  # URLError ist ein OSError
         return None
     return daten if isinstance(daten, dict) else None
+
+
+def health(url: str = HEALTH_URL, timeout: float = 1.5) -> dict | None:
+    """Antwort des Servers oder None, solange er nicht erreichbar ist."""
+    return _hole_json(url, timeout)
+
+
+def zugang(token: str, url: str = ZUGANG_URL, timeout: float = 1.5) -> dict[str, str] | None:
+    """Melder- und ELW-Link mit den Zugangscodes, direkt beim Server und ohne Proxy wie `health`."""
+    daten = _hole_json(urllib.request.Request(url, headers={"X-Meldi-Starter": token}), timeout)
+    if daten is None or not all(isinstance(daten.get(k), str) for k in ("melder", "elw")):
+        return None
+    return {"melder": daten["melder"], "elw": daten["elw"]}

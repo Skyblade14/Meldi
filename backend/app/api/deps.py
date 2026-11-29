@@ -1,13 +1,17 @@
+import re
 from typing import Annotated
 
 from fastapi import Depends, HTTPException, Request, WebSocket, status
 from sqlalchemy.orm import Session
 
+from app.config import get_settings
 from app.db import get_db
-from app.models import Anmeldung, Rolle
-from app.services import auth_service
+from app.models import Anmeldung, Rolle, Zugang
+from app.services import auth_service, zugang_service
 
 SESSION_COOKIE = "meldi_session"
+# Host-Header, der sich gefahrlos in CSP und Links übernehmen lässt
+GUELTIGER_HOST = re.compile(r"[A-Za-z0-9.\-]+(:\d+)?|\[[0-9A-Fa-f:]+\](:\d+)?")
 
 # Wer alle Nachrichten des Einsatzes sieht bzw. wer Nachrichten erfassen darf (das ELW über die Melder-Ansicht).
 LESE_ROLLEN = frozenset({Rolle.ELW, Rolle.BEOBACHTER})
@@ -49,3 +53,25 @@ CurrentAnmeldung = Annotated[Anmeldung, Depends(current_anmeldung)]
 ElwAnmeldung = Annotated[Anmeldung, Depends(require_elw)]
 LeseAnmeldung = Annotated[Anmeldung, Depends(require_lesen)]
 MeldeAnmeldung = Annotated[Anmeldung, Depends(require_melden)]
+
+
+def zugang_pruefen(request: Request, db: Session, code: str, rolle: Rolle | None = None) -> Zugang:
+    """Code prüfen. 403 statt 401, weil das Frontend 401 als abgelaufene Sitzung behandelt."""
+    try:
+        return zugang_service.pruefen(db, code, rolle)
+    except zugang_service.ZugangError as exc:
+        if exc.fehlversuch and request.app.state.fehlversuche.zaehle():
+            raise HTTPException(
+                status.HTTP_429_TOO_MANY_REQUESTS, "Zu viele falsche Zugangscodes. Bitte in einer Minute erneut versuchen."
+            ) from None
+        raise HTTPException(status.HTTP_403_FORBIDDEN, str(exc)) from None
+
+
+def adresse(request: Request) -> str:
+    """Basis der Links: MELDI_ADRESSE, sonst der Host der Anfrage (Entwicklung)."""
+    if gesetzt := get_settings().adresse:
+        return gesetzt.rstrip("/")
+    host = request.headers.get("host", "")
+    if not GUELTIGER_HOST.fullmatch(host):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Adresse unbekannt. Bitte MELDI_ADRESSE setzen.")
+    return f"{request.url.scheme}://{host}"

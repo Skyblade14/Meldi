@@ -10,6 +10,7 @@ from app.config import get_settings
 from app.db import new_session
 from app.models import Einsatz
 from app.services import ablage, message_service
+from tests.conftest import login_daten
 
 
 def nachricht(**kw):
@@ -174,7 +175,7 @@ def test_ablageordner_bleibt_fest(melder, elw, stt, db_url):
 
 def test_fehler_beim_ablegen_hinterlaesst_nichts(app, stt, monkeypatch):
     with TestClient(app, raise_server_exceptions=False) as melder:
-        melder.post("/api/auth/login", json={"name": "Melder 1", "rolle": "melder", "funktion": "EA Brand"})
+        melder.post("/api/auth/login", json=login_daten("Melder 1", "melder", "EA Brand"))
         aufnahme = sprich(melder, stt, "Feuer")
 
         def kaputt(*a, **kw):
@@ -279,7 +280,7 @@ def test_status_behaelt_hinweis_auf_fehlende_anhaenge(melder, elw):
 def test_status_fehler_beim_ablegen_bleibt_konsistent(app, melder, monkeypatch):
     nid = melder.post("/api/messages", json=nachricht()).json()["id"]
     with TestClient(app, raise_server_exceptions=False) as elw:
-        elw.post("/api/auth/login", json={"name": "ELW", "rolle": "elw", "funktion": "ELW"})
+        elw.post("/api/auth/login", json=login_daten("ELW", "elw", "ELW"))
 
         def kaputt(*a, **kw):
             raise OSError("Datenträger voll")

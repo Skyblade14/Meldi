@@ -7,7 +7,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.db import utcnow
-from app.models import Anmeldung, Einsatz, Rolle, User
+from app.models import Anmeldung, Einsatz, Rolle, User, Zugang
 from app.services import ablage
 
 
@@ -38,14 +38,19 @@ def _user_zum_namen(db: Session, name: str) -> User:
     return user
 
 
-def login(db: Session, name: str, funktion: str, rolle: Rolle, session_hours: int) -> tuple[Anmeldung, str]:
+def login(
+    db: Session, name: str, funktion: str, rolle: Rolle, session_hours: int, zugang: Zugang | None = None
+) -> tuple[Anmeldung, str]:
     """Legt eine Anmeldung im aktiven Einsatz an. Gibt (Anmeldung, Token) zurück.
 
-    Name und Rolle sind nur Angaben der Person. Sie dokumentieren, wer was geschrieben hat, und schützen nicht.
+    Den Code prüft vorher die API (`zugang_service.pruefen`). Name und Funktion sind Angaben der Person, sie
+    dokumentieren, wer was geschrieben hat.
     """
     einsatz = aktiver_einsatz(db)
     if einsatz is None:
         raise LoginError("Kein aktiver Einsatz – bitte im ELW das Startfenster prüfen")
+    if zugang is not None and zugang.einsatz_id != einsatz.id:
+        raise LoginError("Der Einsatz wurde gerade gewechselt. Bitte den neuen QR-Code im ELW scannen.")
 
     token = secrets.token_urlsafe(32)
     now = utcnow()
@@ -57,6 +62,7 @@ def login(db: Session, name: str, funktion: str, rolle: Rolle, session_hours: in
         token_hash=_token_hash(token),
         angemeldet_at=now,
         gueltig_bis=now + timedelta(hours=session_hours),
+        zugang_id=zugang.id if zugang is not None else None,
     )
     db.add(anmeldung)
     db.commit()

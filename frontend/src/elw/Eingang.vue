@@ -7,6 +7,7 @@ import NachrichtDetail from "@/shared/NachrichtDetail.vue";
 import type { Me, Nachricht, Status } from "@/shared/types";
 import { useEingang } from "@/shared/useEingang";
 import Anmeldungen from "./Anmeldungen.vue";
+import Zugang from "./Zugang.vue";
 
 defineProps<{ me: Me }>();
 defineEmits<{ abmelden: [] }>();
@@ -20,6 +21,7 @@ const auswahl = computed(() => nachrichten.value.find((n) => n.id === auswahlId.
 const statusLaeuft = ref(false);
 const statusFehler = ref<string | null>(null);
 const anmeldungenOffen = ref(false);
+const zugangOffen = ref(false);
 
 function oeffne(n: Nachricht) {
   // Wer gerade Text in der Tabelle markiert (zum Kopieren), will die Nachricht nicht wechseln.
@@ -53,11 +55,13 @@ const anzahlFotos = (n: Nachricht) => n.anhaenge.filter((a) => a.art === "foto")
     <a class="secondary erfassen" href="/melder/" target="_blank" title="Melder-Ansicht in neuem Tab, z.B. für Meldungen per Funk oder Telefon">
       Nachricht erfassen
     </a>
-    <button class="secondary" @click="anmeldungenOffen = !anmeldungenOffen">Angemeldet</button>
+    <button class="secondary" @click="(zugangOffen = !zugangOffen), (anmeldungenOffen = false)">Zugang</button>
+    <button class="secondary" @click="(anmeldungenOffen = !anmeldungenOffen), (zugangOffen = false)">Angemeldet</button>
     <span class="wer">{{ me.funktion }} · {{ me.name }}</span>
     <button class="secondary" @click="$emit('abmelden')">Abmelden</button>
   </header>
   <Anmeldungen v-if="anmeldungenOffen" @schliessen="anmeldungenOffen = false" />
+  <Zugang v-if="zugangOffen" @schliessen="zugangOffen = false" />
 
   <div class="layout">
     <section class="liste">

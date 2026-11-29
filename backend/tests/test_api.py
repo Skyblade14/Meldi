@@ -6,6 +6,7 @@ from app.db import new_session
 from app.main import create_app
 from app.models import Anmeldung, Einsatz, Nachricht, Status
 from app.services import message_service
+from tests.conftest import login_daten
 
 
 def nachricht(**kw):
@@ -14,29 +15,29 @@ def nachricht(**kw):
 
 def test_login_legt_person_an_und_rolle_kommt_aus_der_anmeldung(app):
     with TestClient(app) as c:
-        r = c.post("/api/auth/login", json={"name": " Neue Person ", "rolle": "melder", "funktion": "EA Brand"})
+        r = c.post("/api/auth/login", json=login_daten(" Neue Person ", "melder", "EA Brand"))
         assert r.status_code == 200 and r.json()["name"] == "Neue Person"
         assert c.get("/api/auth/me").json()["rolle"] == "melder"
-        r = c.post("/api/auth/login", json={"name": "Neue Person", "rolle": "elw", "funktion": "ELW"})
+        r = c.post("/api/auth/login", json=login_daten("Neue Person", "elw", "ELW"))
         assert r.status_code == 200 and c.get("/api/auth/me").json()["rolle"] == "elw"
 
 
 def test_login_funktion_nur_fuer_beobachter_optional(app):
     with TestClient(app) as c:
-        assert c.post("/api/auth/login", json={"name": "A", "rolle": "melder"}).status_code == 422
-        r = c.post("/api/auth/login", json={"name": "A", "rolle": "beobachter"})
+        assert c.post("/api/auth/login", json=login_daten("A", "melder")).status_code == 422
+        r = c.post("/api/auth/login", json=login_daten("A", "beobachter"))
         assert r.status_code == 200 and r.json()["funktion"] == "Beobachter"
 
 
 def test_login_ohne_namen_abgewiesen(app):
     with TestClient(app) as c:
-        assert c.post("/api/auth/login", json={"name": "   ", "rolle": "beobachter"}).status_code == 422
+        assert c.post("/api/auth/login", json=login_daten("   ", "beobachter")).status_code == 422
 
 
 def test_login_beendet_bisherige_anmeldung(app, elw):
     with TestClient(app) as c:
-        c.post("/api/auth/login", json={"name": "Wechsel", "rolle": "melder", "funktion": "EA Brand"})
-        c.post("/api/auth/login", json={"name": "Wechsel", "rolle": "elw", "funktion": "ELW"})
+        c.post("/api/auth/login", json=login_daten("Wechsel", "melder", "EA Brand"))
+        c.post("/api/auth/login", json=login_daten("Wechsel", "elw", "ELW"))
     eintraege = [a for a in elw.get("/api/auth/anmeldungen").json() if a["name"] == "Wechsel"]
     assert [a["rolle"] for a in eintraege] == ["elw"]
 
@@ -176,7 +177,7 @@ def test_keine_caching_header_fuer_api(melder):
 
 def test_session_cookie_flags(app):
     with TestClient(app) as c:
-        r = c.post("/api/auth/login", json={"name": "Melder 1", "rolle": "melder", "funktion": "EA Brand"})
+        r = c.post("/api/auth/login", json=login_daten("Melder 1", "melder", "EA Brand"))
         cookie = r.headers["set-cookie"].lower()
     assert "httponly" in cookie and "samesite=strict" in cookie
 
@@ -280,7 +281,7 @@ def test_einsatz_oeffnen_legt_nur_einmal_an(tmp_path, monkeypatch):
     try:
         for _ in range(2):  # zweiter Start: derselbe Einsatz wird fortgesetzt
             with TestClient(create_app()) as c:
-                r = c.post("/api/auth/login", json={"name": "A", "rolle": "elw", "funktion": "ELW"})
+                r = c.post("/api/auth/login", json=login_daten("A", "elw", "ELW"))
                 assert r.json()["einsatz"] == "B3 Hauptstraße"
         assert (tmp_path / "einsaetze" / "abc123" / "meldi.db").is_file()
         assert not (tmp_path / "nas" / "meldi.db").exists()

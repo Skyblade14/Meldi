@@ -11,6 +11,11 @@ durch eine echte Zugangsprüfung.
 
 ## Teil A: Zugang per QR-Code
 
+> **Umgesetzt** (Branch `feature/zugang-qr`). Abweichungen vom Plan: Während der Sperre nach zu vielen Fehlversuchen
+> kommen gültige Codes weiter durch, nur falsche bekommen `429`. Sonst könnte jedes Gerät im Netz die Anmeldung für
+> alle blockieren. Außerdem übernimmt die App einen Code auch bei schon offener Seite (`hashchange`), weil ein zweiter
+> Scan mit demselben Pfad die Seite nicht neu lädt.
+
 ### A.1 Verhalten
 
 - Jeder Einsatz hat **drei Zugangscodes**, je einen für `melder`, `beobachter` und `elw`. Ein Code besteht aus 128 Bit

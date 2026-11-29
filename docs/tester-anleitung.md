@@ -10,6 +10,9 @@ Du brauchst:
 - eine Einladung zum Tailscale-Netz (bekommst du vom Testleiter)
 - die Datei `ca.crt` (bekommst du vom Testleiter, z. B. per Messenger oder Mail)
 - die Adresse des Testrechners (bekommst du vom Testleiter, in dieser Anleitung `ADRESSE` genannt)
+- den Melder-Link mit Zugangscode, als QR-Code oder Link (bekommst du vom Testleiter). Er sieht so aus:
+  `https://ADRESSE:8443/melder/#z=…`. Im Einsatz zeigt ihn das ELW, für den Test ist der Versand in Ordnung, weil nur
+  Übungsdaten im System sind.
 
 ## 1. Tailscale installieren
 
@@ -42,18 +45,23 @@ Ohne diesen Schritt warnt der Browser vor einer unsicheren Verbindung, und das M
 ## 3. Meldi öffnen
 
 1. Stelle sicher, dass Tailscale verbunden ist.
-2. Öffne im Browser (Chrome auf Android, Safari auf iPhone):
-   `https://ADRESSE:8443/melder/`
+2. Scanne den QR-Code mit der Kamera oder öffne den Melder-Link im Browser (Chrome auf Android, Safari auf iPhone).
+   Ohne den Code zeigt Meldi nur „Bitte den QR-Code im ELW scannen“.
 3. Gib deinen Namen ein, wähle deine Funktion und tippe auf **Anmelden**.
 4. Erlaube dem Browser den Zugriff aufs **Mikrofon**, wenn er fragt.
 
-Tipp: Lege ein Lesezeichen an oder wähle „Zum Home-Bildschirm“.
+Den Code entfernt Meldi nach dem Öffnen aus der Adresszeile. Ein Lesezeichen enthält ihn also nicht: Solange du
+angemeldet bist (24 Stunden), reicht es. Danach öffnest du wieder den Link vom Testleiter.
+
+Unter **Weiteren Melder hinzufügen** zeigt Meldi den Melder-Code als QR-Code. Ein anderer Tester kann ihn direkt von
+deinem Bildschirm scannen.
 
 ## Beobachter-Ansicht (nur lesen)
 
 Als Beobachter siehst du alle Nachrichten live, kannst aber nichts melden oder ändern.
 
-1. Öffne `https://ADRESSE:8443/beobachter/`
+1. Öffne den Beobachter-Link vom Testleiter (`https://ADRESSE:8443/beobachter/#z=…`). Der Melder-Link reicht dafür
+   nicht.
 2. Gib deinen Namen ein und tippe auf **Anmelden**.
 3. Lass einen zweiten Tester als Melder eine Nachricht absenden und prüfe, ob sie bei dir sofort erscheint.
    Prüfe auch die Statusanzeige und den Filter.
@@ -71,6 +79,7 @@ Bitte notiere bei Auffälligkeiten: Was hast du gesagt, was wurde erkannt, welch
 
 | Problem | Lösung |
 |---|---|
+| „Bitte den QR-Code im ELW scannen“ | Seite ohne Code geöffnet, neu geladen oder der Code wurde ersetzt. Den aktuellen Link vom Testleiter öffnen. |
 | Seite lädt nicht | Tailscale auf dem Handy öffnen und prüfen, ob „Verbunden“ angezeigt wird. Der Testrechner muss laufen. |
 | Zertifikatswarnung im Browser | Schritt 2 wiederholen. Auf dem iPhone den Schalter unter „Zertifikatsvertrauenseinstellungen“ prüfen. |
 | Mikrofon geht nicht | Mikrofonfreigabe für den Browser in den Handy-Einstellungen prüfen. Die Seite muss über `https://` geöffnet sein. |

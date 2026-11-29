@@ -16,6 +16,13 @@ export interface AktiveAnmeldung {
   angemeldet_at: string;
 }
 
+export interface Zugang {
+  rolle: Rolle;
+  /** Enthält den Code im Fragment. Nie speichern oder loggen. */
+  link: string;
+  erstellt_at: string;
+}
+
 export interface Funktion {
   id: number;
   name: string;

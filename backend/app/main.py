@@ -2,24 +2,23 @@
 
 import asyncio
 import logging
-import re
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
 from fastapi.staticfiles import StaticFiles
 
-from app.api import auth, health, messages, speech, uploads, ws
+from app.api import auth, health, messages, speech, uploads, ws, zugang
+from app.api.deps import GUELTIGER_HOST
 from app.config import Settings, get_settings
 from app.db import init_engine, new_session
 from app.migrations import upgrade_database
-from app.services import ablage, message_service, seed
+from app.services import ablage, auth_service, message_service, seed, zugang_service
 from app.services.notifier import Notifier
+from app.services.zugang_service import Fehlversuche
 from app.stt.base import SpeechToText
 from app.stt.whisper import FasterWhisperEngine
 
 log = logging.getLogger("meldi")
-
-GUELTIGER_HOST = re.compile(r"[A-Za-z0-9.\-]+(:\d+)?|\[[0-9A-Fa-f:]+\](:\d+)?")
 
 
 def content_security_policy(host: str) -> str:
@@ -72,6 +71,12 @@ def _einsatz_vorbereiten(settings: Settings) -> None:
             log.warning("Einsatzablage wird neu aufgebaut: %d Nachrichten", message_service.ablage_neu_aufbauen(db, einsatz))
 
 
+def _codes_sicherstellen() -> None:
+    with new_session() as db:
+        if einsatz := auth_service.aktiver_einsatz(db):
+            zugang_service.sicherstellen(db, einsatz)
+
+
 def create_app(settings: Settings | None = None, stt: SpeechToText | None = None, *, migrate: bool = True) -> FastAPI:
     settings = settings or get_settings()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -90,6 +95,8 @@ def create_app(settings: Settings | None = None, stt: SpeechToText | None = None
         log.info("Einsatzablage: %s", ablage.wurzel())
         if settings.einsatz_bezeichnung:
             _einsatz_vorbereiten(settings)
+        else:
+            _codes_sicherstellen()  # Entwicklung ohne Startfenster: alte Datenbank ohne Codes
         if app.state.stt is not None and not app.state.stt.ready:
             # Modell im Hintergrund laden, damit der Server sofort erreichbar ist.
             asyncio.get_running_loop().run_in_executor(None, _load_stt, app.state.stt)
@@ -98,6 +105,7 @@ def create_app(settings: Settings | None = None, stt: SpeechToText | None = None
     app = FastAPI(title="Meldi", lifespan=lifespan, docs_url="/api/docs", openapi_url="/api/openapi.json")
     app.state.stt = stt if stt is not None else build_stt(settings)
     app.state.notifier = Notifier()
+    app.state.fehlversuche = Fehlversuche()
 
     @app.middleware("http")
     async def security_headers(request: Request, call_next):
@@ -115,6 +123,7 @@ def create_app(settings: Settings | None = None, stt: SpeechToText | None = None
     app.include_router(speech.router)
     app.include_router(uploads.router)
     app.include_router(ws.router)
+    app.include_router(zugang.router)
 
     if settings.frontend_dist.is_dir():
         app.mount("/", StaticFiles(directory=settings.frontend_dist, html=True), name="frontend")

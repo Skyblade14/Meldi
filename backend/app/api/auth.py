@@ -1,6 +1,8 @@
-from fastapi import APIRouter, BackgroundTasks, HTTPException, Request, Response, status
+from typing import Annotated
 
-from app.api.deps import DB, SESSION_COOKIE, CurrentAnmeldung, ElwAnmeldung
+from fastapi import APIRouter, BackgroundTasks, Header, HTTPException, Request, Response, status
+
+from app.api.deps import DB, SESSION_COOKIE, CurrentAnmeldung, ElwAnmeldung, zugang_pruefen
 from app.config import get_settings
 from app.schemas.auth import AnmeldungOut, FunktionOut, LoginRequest, MeOut
 from app.services import auth_service
@@ -18,8 +20,17 @@ def _me(anmeldung) -> MeOut:
 
 
 @router.get("/funktionen", response_model=list[FunktionOut])
-def funktionen(db: DB) -> list[FunktionOut]:
-    """Funktionen des aktiven Einsatzes für die Auswahl beim Login (ohne Einsatzdetails)."""
+def funktionen(
+    request: Request, db: DB, code: Annotated[str | None, Header(alias="X-Meldi-Zugang", max_length=64)] = None
+) -> list[FunktionOut]:
+    """Funktionen des aktiven Einsatzes für die Auswahl beim Login.
+
+    Vor der Anmeldung nur mit gültigem Code. Er kommt als Header, damit er in keinem Zugriffslog landet.
+    """
+    if auth_service.resolve_session(db, request.cookies.get(SESSION_COOKIE)) is None:
+        if not code:
+            raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Nicht angemeldet")
+        zugang_pruefen(request, db, code)
     einsatz = auth_service.aktiver_einsatz(db)
     return [FunktionOut(id=f.id, name=f.name) for f in einsatz.funktionen] if einsatz else []
 
@@ -27,12 +38,15 @@ def funktionen(db: DB) -> list[FunktionOut]:
 @router.post("/login", response_model=MeOut)
 def login(body: LoginRequest, request: Request, response: Response, background: BackgroundTasks, db: DB) -> MeOut:
     settings = get_settings()
+    zugang = zugang_pruefen(request, db, body.zugang, body.rolle)  # vor dem Abmelden: Ein falscher Code ändert nichts
     # Wer die Ansicht wechselt, meldet sich neu an. Die alte Anmeldung darf nicht als aktiv stehen bleiben.
     if bisher := auth_service.resolve_session(db, request.cookies.get(SESSION_COOKIE)):
         auth_service.logout(db, bisher)
         background.add_task(request.app.state.notifier.trenne_anmeldung, bisher.id)
     try:
-        anmeldung, token = auth_service.login(db, body.name, body.funktion, body.rolle, settings.session_hours)
+        anmeldung, token = auth_service.login(
+            db, body.name, body.funktion, body.rolle, settings.session_hours, zugang
+        )
     except auth_service.LoginError as exc:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, str(exc)) from None
     response.set_cookie(
@@ -61,7 +75,7 @@ def logout(anmeldung: CurrentAnmeldung, request: Request, response: Response, ba
 
 @router.get("/anmeldungen", response_model=list[AnmeldungOut])
 def anmeldungen(anmeldung: ElwAnmeldung, db: DB) -> list[AnmeldungOut]:
-    """Wer gerade angemeldet ist. Ohne PIN ist das die einzige Sicht des ELW darauf, wer im System ist."""
+    """Wer gerade angemeldet ist. Wer nicht hierher gehört, fliegt über „Code ersetzen“ hinaus."""
     return [
         AnmeldungOut(name=a.user.name, rolle=a.rolle, funktion=a.funktion, angemeldet_at=a.angemeldet_at)
         for a in auth_service.aktive_anmeldungen(db, anmeldung.einsatz_id)

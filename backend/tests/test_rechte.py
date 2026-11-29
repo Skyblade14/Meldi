@@ -18,6 +18,7 @@ from app.models import Anmeldung, Einsatz, Nachricht
 from app.schemas.message import NachrichtCreate
 from app.services import message_service
 from app.services.seed import neuer_einsatz
+from tests.conftest import login_daten
 
 ALLE = {"ohne", "melder", "elw", "beobachter"}
 ANGEMELDET = {"melder", "elw", "beobachter"}
@@ -28,7 +29,7 @@ ELW = {"elw"}
 # Neuer Endpunkt? Hier eintragen, sonst scheitert test_jeder_endpunkt_steht_in_der_matrix.
 MATRIX: dict[tuple[str, str], set[str]] = {
     ("GET", "/api/health"): ALLE,
-    ("GET", "/api/auth/funktionen"): ALLE,
+    ("GET", "/api/auth/funktionen"): ANGEMELDET,  # vor der Anmeldung nur mit Code, siehe test_zugang.py
     ("POST", "/api/auth/login"): ALLE,
     ("GET", "/api/auth/me"): ANGEMELDET,
     ("POST", "/api/auth/logout"): ANGEMELDET,
@@ -42,7 +43,12 @@ MATRIX: dict[tuple[str, str], set[str]] = {
     ("GET", "/api/speech/status"): ANGEMELDET,
     ("POST", "/api/speech/transcribe"): MELDEN,
     ("POST", "/api/uploads/foto"): MELDEN,
+    ("GET", "/api/zugang"): MELDEN,
+    ("GET", "/api/zugang/{rolle}/qr.svg"): MELDEN,  # mit rolle=melder, die übrigen Codes zeigt nur das ELW
+    ("POST", "/api/zugang/{rolle}/ersetzen"): ELW,
 }
+# Passen nicht ins Rollenschema: nur mit dem Token des Startfensters, sonst 404 (test_zugang.py).
+NUR_STARTER = {("GET", "/api/zugang/starter")}
 WEBSOCKETS: dict[str, set[str]] = {"/api/ws/elw": LESEN}
 
 FUNKTION = {"melder": "EA Brand", "elw": "ELW", "beobachter": None}
@@ -50,7 +56,7 @@ NACHRICHT = {"an": "ELW", "inhalt": "Lage stabil"}
 
 
 def _anmelden(c: TestClient, name: str, rolle: str) -> TestClient:
-    r = c.post("/api/auth/login", json={"name": name, "rolle": rolle, "funktion": FUNKTION[rolle]})
+    r = c.post("/api/auth/login", json=login_daten(name, rolle, FUNKTION[rolle]))
     assert r.status_code == 200, r.text
     return c
 
@@ -74,19 +80,31 @@ def test_jeder_endpunkt_steht_in_der_matrix():
     module = [importlib.import_module(f"app.api.{m.name}") for m in pkgutil.iter_modules(app.api.__path__)]
     routen = [r for m in module if hasattr(m, "router") for r in m.router.routes]
     vorhanden = {(m, r.path) for r in routen if isinstance(r, APIRoute) for m in r.methods}
-    assert vorhanden == set(MATRIX)
+    assert vorhanden == set(MATRIX) | NUR_STARTER
     assert {r.path for r in routen if isinstance(r, WebSocketRoute)} == set(WEBSOCKETS)
 
 
 @pytest.mark.parametrize("rolle", sorted(ALLE))
 @pytest.mark.parametrize(("methode", "pfad"), sorted(MATRIX), ids=lambda x: x.replace("/api/", ""))
 def test_rechtematrix(client_als, nachricht_id, methode, pfad, rolle):
-    url = pfad.format(nachricht_id=nachricht_id, anhang_id=999)
+    url = pfad.format(nachricht_id=nachricht_id, anhang_id=999, rolle="melder")
     status = client_als(rolle).request(methode, url).status_code
     if rolle in MATRIX[methode, pfad]:
         assert status not in (401, 403)  # 404 oder 422 sind hier richtig: Die Anfrage ist bewusst leer
     else:
         assert status == (401 if rolle == "ohne" else 403)
+
+
+@pytest.mark.parametrize("rolle", sorted(ALLE))
+def test_nur_starter_ohne_token_unsichtbar(client_als, rolle):
+    for methode, pfad in NUR_STARTER:
+        assert client_als(rolle).request(methode, pfad).status_code == 404
+
+
+@pytest.mark.parametrize("code_rolle", ["elw", "beobachter"])
+def test_melder_zeigt_nur_den_melder_code(client_als, code_rolle):
+    assert client_als("melder").get(f"/api/zugang/{code_rolle}/qr.svg").status_code == 403
+    assert client_als("elw").get(f"/api/zugang/{code_rolle}/qr.svg").status_code == 200
 
 
 @pytest.mark.parametrize("rolle", sorted(ALLE))
