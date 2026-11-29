@@ -4,7 +4,7 @@ Stand: 29.11.2026 · Grundlage: [konzept-fernzugriff.md](konzept-fernzugriff.md)
 in einer neuen Session. Vorher `CLAUDE.md` lesen, die Regeln dort gelten unverändert.
 
 Zwei getrennte Pakete, je ein eigener Branch und Pull Request, **Teil A zuerst**. Vor jedem Merge
-`python tools/regression.py voll`. Beide Teile funktionieren ohne NetBird. Teil A ersetzt außerdem die freie Rollenwahl
+`python tools/regression.py voll`. Beide Teile funktionieren ohne Fernzugriff über Mobilfunk. Teil A ersetzt außerdem die freie Rollenwahl
 durch eine echte Zugangsprüfung.
 
 ---
@@ -69,7 +69,7 @@ Neue Tabelle `zugang`:
   `notifier.trenne_anmeldung` trennt. Logeintrag (`log.warning`) mit Rolle und Namen, nie mit Code.
 - `links(zugaenge, adresse) -> dict[Rolle, str]`
 - **Fehlversuche:** global, im Speicher, z.B. höchstens 20 falsche Codes pro Minute, danach `429` für 60 s und
-  `log.warning`. Global statt je IP, weil hinter Caddy und später NetBird die Client-IP nicht verlässlich ist. Bei
+  `log.warning`. Global statt je IP, weil der Server hinter Caddy und einem späteren Einstieg für den Mobilfunk die Client-IP nicht ohne Weiteres kennt. Bei
   128 Bit ist Raten ohnehin aussichtslos, die Grenze macht Angriffe vor allem im Log sichtbar.
 
 **`auth_service.login`** bekommt `zugang: Zugang | None = None` und schreibt `zugang_id`. Die Prüfung passiert in der
@@ -200,7 +200,7 @@ UI (`backend/tests/ui/`):
 ## Teil B: Zertifikat über deSEC
 
 Ziel: Die Handys im ELW-WLAN öffnen `https://<name>.dedyn.io/` ohne installiertes Zertifikat. Derselbe Name dient
-später für NetBird (Schritt 3 im Konzept).
+später für den Fernzugriff über Mobilfunk (Konzept, Abschnitt 6).
 
 ### B.1 Entscheidung: `lego` statt Caddy-Sonderbuild
 
@@ -217,7 +217,7 @@ unterstützt. Sonst gilt `--days`, siehe B.3. Version mindestens 7 Tage alt, wie
 
 1. Konto bei deSEC für die Feuerwehr (Funktionspostfach, das tatsächlich gelesen wird), Name unter `dedyn.io` anlegen.
 2. **Meldi nutzt die Subdomain `meldi.<name>.dedyn.io`**, nicht den Namen selbst. Am Namen selbst (Apex) erlaubt deSEC
-   keinen CNAME. Ein späterer Fernzugriff per CNAME auf einen Proxy (Konzept, Abschnitt 10) braucht also die Subdomain,
+   keinen CNAME. Ein späterer Fernzugriff per CNAME auf einen Proxy (Konzept, Abschnitt 6) braucht also die Subdomain,
    und die Adresse in QR-Codes und `hosts`-Einträgen bleibt dann gleich.
 3. **A-Record für `meldi.<name>` auf die feste WLAN-Adresse** des ELW-Rechners (DHCP-Reservierung im ELW-Router). Von
    Hand im deSEC-Webinterface, kein dynamisches Update. So braucht der Betrieb kein Internet für DNS.
@@ -333,8 +333,8 @@ Neue Datei **`deploy/Caddyfile.zertifikat`**:
 
 ## Nicht Teil dieses Plans
 
-- Fernzugriff über Mobilfunk (Schritt 3 ff. im Konzept). NetBird ist laut Recherche derzeit nicht tragfähig, siehe
-  Abschnitt 10 im Konzept.
-- Zusätzlicher Caddy-Port für den NetBird-Proxy
+- Fernzugriff über Mobilfunk (Schritt 3 ff. im Konzept, Vergleich der Transportwege in Abschnitt 6). Mit einem
+  eigenen Relay zeigt der A-Record später auf das Relay, das WLAN braucht dann einen lokalen DNS-Eintrag.
+- Zusätzlicher Caddy-Port mit PROXY protocol für den Einstieg
 - Anzeige oder Bearbeitung von `zertifikat.json` im Startfenster. Vorerst von Hand anlegen, eine Oberfläche ggf.
   später.
