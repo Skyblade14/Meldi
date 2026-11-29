@@ -201,6 +201,33 @@ stream {
 - **Bandbreite:** Fotos laufen vom Handy über den Download des Heimanschlusses und dann über dessen Upload ins ELW. Der
   Upload begrenzt also, wie schnell Fotos ankommen. Im Pilot messen.
 
+### 6.5 Ablage im Repository
+
+Die Dateien für das Relay liegen in diesem Repository unter `deploy/relay/`, nicht in einem eigenen. Beide Seiten des
+Tunnels müssen zusammenpassen (Tunnel-Adressen, Caddy-Port mit PROXY protocol, Name im nginx-`map`), und die Anleitung
+zum Neuaufbau (Abschnitt 6.4) ist so für jeden bei der Feuerwehr greifbar und versioniert.
+
+```
+deploy/relay/
+  README.md                    Einrichtung und Neuaufbau, Schritt für Schritt
+  einrichten.sh                Pakete, Schlüssel, Dateien, Dienste; mehrfach ausführbar
+  nginx-stream.conf            ssl_preread, limit_conn, PROXY protocol
+  nftables.conf                nur 443/tcp, 51820/udp, SSH aus dem Heimnetz; nichts ins Heimnetz
+  wg0.conf.vorlage
+deploy/wireguard-elw.conf.vorlage
+deploy/wg-neu-aufloesen.ps1    geplante Aufgabe zum Neuauflösen des Endpunkts (Abschnitt 6.3)
+```
+
+- **Nie ins Repository:** der echte deSEC-Name, die IP des Heimanschlusses, WireGuard-Schlüssel und deSEC-Tokens.
+  `einrichten.sh` erzeugt die Schlüssel auf dem Pi und fragt den Namen ab, die Vorlagen enthalten nur Platzhalter wie
+  `<name>`. Der Leak-Check lehnt öffentliche Adressen zusätzlich ab.
+- **Nicht im Windows-Paket:** `tools/paket.py` nimmt nur Dateien aus `VERSIONIERT` auf. `deploy/relay/` wird dort nicht
+  eingetragen, die beiden Dateien für den ELW-Rechner schon.
+- **Nur Linux:** `deploy/relay/` läuft bewusst nur auf dem Pi. Das als Ausnahme von „Code muss unter Windows laufen“ in
+  CLAUDE.md vermerken. `wg-neu-aufloesen.ps1` folgt den Regeln für `deploy/*.ps1` (ASCII, PowerShell 5.1).
+- **Prüfung in CI (optional):** nginx aus Ubuntu installieren und `nginx-stream.conf` mit `nginx -t` prüfen,
+  `einrichten.sh` mit `shellcheck`.
+
 ## 7. Datenschutz
 
 | Beteiligter | Sieht | Regelung |
@@ -223,8 +250,9 @@ Schritte 1 und 2 sind im [Umsetzungsplan](plan-zugang-zertifikat.md) ausgearbeit
 2. **Zertifikat über deSEC.** Handys im WLAN brauchen danach kein Zertifikat mehr.
 3. **Erreichbarkeitstest** ohne Meldi: Portfreigabe 443/tcp und 51820/udp auf einen Testrechner, Aufruf vom Handy über
    Mobilfunk. Zeigt, ob der Anbieter eingehende Verbindungen durchlässt.
-4. **Pilot Mobilfunk** mit Übungsdaten: Pi einrichten (Abschnitt 6.2), DynDNS, Tunnel vom ELW-Rechner. Wartezeiten,
-   Uploads und Verhalten bei LTE-Abrissen und IP-Wechsel mit Android und iPhone messen.
+4. **Pilot Mobilfunk** mit Übungsdaten: `deploy/relay/` anlegen (Abschnitt 6.5), Pi damit einrichten (Abschnitt 6.2),
+   DynDNS, Tunnel vom ELW-Rechner. Wartezeiten, Uploads und Verhalten bei LTE-Abrissen und IP-Wechsel mit Android und
+   iPhone messen.
 5. **Zustimmung der Gemeinde** und Abstimmung mit der/dem Datenschutzbeauftragten (Abschnitt 7).
 6. **Einbindung:**
    - Betriebsart WLAN oder Mobilfunk im Startfenster, passende Adresse in den QR-Codes, `mobil.<name>` im Zertifikat.
