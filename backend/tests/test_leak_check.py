@@ -71,3 +71,38 @@ def test_lokale_begriffe_ohne_gross_und_kleinschreibung(tmp_path):
     assert len(ergebnis) == 1
     assert ":2:" in ergebnis[0]
     assert "MUSTER" not in ergebnis[0]
+
+
+def dedyn(*teile: str) -> str:
+    """Setzt Namen erst zur Laufzeit zusammen, sonst schlüge die Prüfung bei dieser Datei selbst an."""
+    return ".".join([*teile, "dedyn", "io"])
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        dedyn("meldi", "ff-irgendwo"), dedyn("FF-Irgendwo"), dedyn("mobil", "ff-irgendwo"), dedyn("beispiel2"),
+        dedyn("meldi", "ff-übungsort"), dedyn("xbeispiel"), "\\.".join(["meldi", "ff-irgendwo", "dedyn", "io"]),
+    ],
+)
+def test_namen_unter_dedyn_fallen_auf(tmp_path, name):
+    ergebnis = befunde(tmp_path, "a.md", f"ok\nhttps://{name}/melder/\n")
+    assert len(ergebnis) == 1
+    assert ergebnis[0].endswith(":2: Name unter dedyn.io (Platzhalter: meldi.beispiel.dedyn.io)")
+    assert name.replace("\\", "").split(".")[-3].casefold() not in ergebnis[0].casefold()
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "https://meldi.<name>.dedyn.io/",
+        "<name>.dedyn.io",
+        "Name unter `dedyn.io` anlegen",
+        dedyn("meldi", "beispiel"),
+        dedyn("mobil", "beispiel"),
+        "\\.".join(["meldi", "beispiel", "dedyn", "io"]),
+        f"https://{dedyn('update')}/?hostname=mobil.<name>.dedyn.io",
+    ],
+)
+def test_platzhalter_unter_dedyn_bleiben_erlaubt(tmp_path, text):
+    assert befunde(tmp_path, "a.md", text) == []

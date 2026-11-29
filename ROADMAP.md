@@ -40,6 +40,18 @@ Die Funktionen sind gebaut und automatisch getestet, aber noch nicht auf den Zie
 - Melder-QR im Startfenster: Größe und Lesbarkeit vom Bildschirm mit verschiedenen Handys
 - Markieren und Kopieren nach EDP Web mit Edge, vor allem Fotos per Rechtsklick → „Bild kopieren“
 
+**Zertifikat über deSEC** ([docs/betrieb.md](docs/betrieb.md#https-zertifikat)):
+
+- Zertifikat mit einem echten deSEC-Konto holen, erst mit `letsencrypt-staging`, dann echt, danach den CAA-Eintrag
+  setzen und erneut holen
+- Erneuerung im Hintergrund (Zertifikat mit höchstens 30 Tagen Rest): Caddy startet neu, die Handys verbinden sich
+  selbst wieder, der Live-Kanal kommt zurück
+- Start ohne Internet mit fälligem bzw. fehlendem Zertifikat: lego läuft ohne Konsolenfenster und gibt nach 120 s auf,
+  der Start geht weiter
+- Rebind-Schutz des ELW-Routers: Ausnahme für den Namen, die Handys lösen ihn auf
+- `hosts`-Eintrag am ELW-Rechner: „Im Browser öffnen“ funktioniert auch ohne Internet
+- Android und iPhone öffnen die Seite ohne Warnung
+
 **Handys** (Android bestanden: HTTPS mit lokaler CA über `deploy/start-lan-test.sh`):
 
 - iPhone/Safari: HTTPS mit lokaler CA, Live-Kanal unter der CSP (Fund F4 in
@@ -71,8 +83,15 @@ weiteren Ausbau passieren, weil die Ergebnisse die Bedienung beeinflussen.
 
 - **Netzwerk:** Je Einsatz entweder ELW-WLAN oder Mobilfunk über ein Relay am Heimanschluss, siehe
   [Konzept Fernzugriff](docs/konzept-fernzugriff.md). Welcher Router bzw. Mobilfunktarif ist im ELW verbaut?
-- **HTTPS ohne Zertifikatsinstallation:** Let's Encrypt per DNS-Challenge über deSEC mit `lego`, siehe
-  [Umsetzungsplan, Teil B](docs/plan-zugang-zertifikat.md).
+- **Betrieb ohne Internet mit Let's-Encrypt-Zertifikat** (später gesondert betrachten, heutiger Stand in
+  [docs/betrieb.md](docs/betrieb.md#grenzen)):
+  - Namensauflösung: Ohne Internet erreichen die Handys den A-Record bei deSEC nicht. Entweder trägt der ELW-Router den
+    Namen lokal ein (hängt vom Router ab), oder der ELW-Rechner bietet einen eigenen kleinen DNS-Dienst an, den der
+    Router per DHCP verteilt.
+  - Laufzeit: Let's Encrypt verkürzt die Laufzeit der Zertifikate schrittweise auf etwa 45 Tage (bis 2028). Der
+    ELW-Rechner muss also regelmäßig mit Internet starten. Klären, wie das ohne Zutun klappt (z.B. im Gerätehaus) und
+    was passiert, wenn das Zertifikat im Einsatz abgelaufen ist.
+  - Verhalten der Handys in einem WLAN ohne Internet: Wechselt Android auf Mobilfunk, und kommt die Seite dann noch an?
 - Anleitung für die Handys (QR-Code scannen, nicht weitergeben)
 - Im Fahrzeug einrichten (eigenes WLAN-Passwort, kein Gastzugang) und mit Android und iPhone prüfen
 
@@ -104,8 +123,9 @@ Ziel: Meldi läuft auf dem echten ELW-Rechner mit NAS, Netz und Handys und ist e
 - **Datenordner prüfen:** Der Installer legt die Datenbanken nach `<Zielordner>\data`. Zielordner auf einem lokalen, von
   BitLocker erfassten Laufwerk wählen, nie die NAS. Das Startfenster zeigt den Pfad nicht an. Entscheiden, ob es das
   soll
-- **Eigene Caddy-Einstellungen:** `deploy\Caddyfile` und `caddy.exe` liegen im Versionsordner. Eine Umstellung auf Let's
-  Encrypt ginge beim nächsten Update verloren. Mit der Festlegung zu Netz und HTTPS lösen
+- **HTTPS einrichten:** deSEC-Konto mit Funktionspostfach, Name, A-Record auf die reservierte WLAN-Adresse, Token mit
+  Richtlinie, `zertifikat.json`, Ausnahme vom Rebind-Schutz, `hosts`-Eintrag und CAA-Eintrag
+  ([docs/betrieb.md](docs/betrieb.md#einrichtung-einmalig)). Wer liest die Warnmails von deSEC?
 - **Rechner absichern:** BitLocker, Windows-Firewall eingehend TCP 443 und 80 nur für das private Netz
 - **NAS einrichten:** Freigabe mit Schreiben und Löschen nur für das Konto des ELW-Rechners, Snapshots oder Papierkorb,
   Verschlüsselung, Laufwerk unter demselben Konto wie `meldi-start` verbinden
@@ -130,4 +150,5 @@ Ziel: Meldi läuft auf dem echten ELW-Rechner mit NAS, Netz und Handys und ist e
 | Nachricht im ELW korrigieren | Erkennungsfehler berichtigen, Original bleibt im Protokoll. Derzeit nicht nötig, korrigiert wird in EDP Web |
 | Rückmeldung an den Melder | „im ELW gelesen“ bzw. „erledigt“. Alternative: Der Melder schickt seine Telefonnummer mit, damit das ELW ihn erreicht |
 | Akustische und optische Signale | Bei neuen Nachrichten, konfigurierbar (z.B. nur für bestimmte Empfänger) |
-| Fernzugriff über Mobilfunk ohne VPN-App | Ein Relay am Heimanschluss eines Mitglieds (Raspberry Pi mit WireGuard und nginx, Name per deSEC-DynDNS) leitet TLS nur durch und sieht keine Inhalte. Kostenlos, Anschluss mit öffentlicher IPv4 geprüft. Der Zugang per QR-Code ist umgesetzt, das Zertifikat über deSEC geplant. [Konzept](docs/konzept-fernzugriff.md), [Plan](docs/plan-zugang-zertifikat.md) |
+| `zertifikat.json` im Startfenster anlegen | Statt von Hand im Editor. Lohnt sich erst, wenn mehr als ein ELW eingerichtet wird |
+| Fernzugriff über Mobilfunk ohne VPN-App | Ein Relay am Heimanschluss eines Mitglieds (Raspberry Pi mit WireGuard und nginx, Name per deSEC-DynDNS) leitet TLS nur durch und sieht keine Inhalte. Kostenlos, Anschluss mit öffentlicher IPv4 geprüft. Zugang per QR-Code und Zertifikat über deSEC sind umgesetzt. Es fehlen der zweite Name `mobil.<name>` und die Wahl der Betriebsart im Startfenster. [Konzept](docs/konzept-fernzugriff.md), [Plan](docs/plan-zugang-zertifikat.md) |

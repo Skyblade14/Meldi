@@ -4,7 +4,8 @@
     python tools/leak_check.py [DATEI ...]   ohne Angabe: alle versionierten Dateien
 
 Läuft als pre-commit-Hook und in GitHub Actions und ergänzt gitleaks, das nur Schlüssel und Passwörter erkennt.
-Konkrete Begriffe wie Namen oder Adressen gehören in `.leak-begriffe.local` (ein Begriff pro Zeile, gitignored),
+Namen unter `dedyn.io` (deSEC) fallen per Muster auf, erlaubt sind nur Platzhalter (`meldi.<name>.dedyn.io`,
+`meldi.beispiel.dedyn.io`). Der echte Name steht nur in `zertifikat.json` im Datenordner. Weitere konkrete Begriffe wie Namen oder Adressen gehören in `.leak-begriffe.local` (ein Begriff pro Zeile, gitignored),
 weil eine Liste im Repository selbst das Leck wäre. Treffer werden nur mit Datei und Zeile gemeldet, denn die Logs
 von GitHub Actions sind bei einem öffentlichen Repository öffentlich.
 """
@@ -22,6 +23,11 @@ MAX_BYTES = 1024 * 1024
 SCHLUESSEL_ENDUNGEN = {".pem", ".key", ".crt", ".csr", ".p12", ".pfx"}
 # Lookarounds, damit vierstellige Teile längerer Versionsnummern nicht als Adresse gelten.
 IPV4 = re.compile(r"(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}(?![\d.])")
+# Ganzer Name unter dedyn.io, auch mit Umlauten und mit maskierten Punkten (`\.` in Regex oder Matchern).
+# `<name>` als Platzhalter passt nicht, weil `>` kein Zeichen eines Namens ist.
+DEDYN = re.compile(r"(?<![\w.\\-])((?:[^\W_](?:[\w-]*[^\W_])?\\?\.)+dedyn\\?\.io)(?![\w-])", re.IGNORECASE)
+# Platzhalter für Doku und Tests sowie der öffentliche Update-Dienst von deSEC.
+DEDYN_ERLAUBT = ("beispiel.dedyn.io", "update.dedyn.io")
 
 
 def adresse_verraet_etwas(text: str) -> bool:
@@ -30,6 +36,11 @@ def adresse_verraet_etwas(text: str) -> bool:
         return not ipaddress.ip_address(text).is_private
     except ValueError:
         return False
+
+
+def dedyn_name_verraet_etwas(name: str) -> bool:
+    name = name.replace("\\", "").casefold()
+    return not any(name == erlaubt or name.endswith("." + erlaubt) for erlaubt in DEDYN_ERLAUBT)
 
 
 def verbotener_name(pfad: Path) -> bool:
@@ -52,6 +63,8 @@ def pruefe_datei(pfad: Path, begriffe: list[str]) -> list[str]:
     for nr, zeile in enumerate(daten.decode("utf-8", "replace").splitlines(), start=1):
         if any(adresse_verraet_etwas(treffer) for treffer in IPV4.findall(zeile)):
             befunde.append(f"{pfad}:{nr}: öffentliche oder Tailscale-Adresse")
+        if any(dedyn_name_verraet_etwas(treffer) for treffer in DEDYN.findall(zeile)):
+            befunde.append(f"{pfad}:{nr}: Name unter dedyn.io (Platzhalter: meldi.beispiel.dedyn.io)")
         klein = zeile.casefold()
         if any(begriff in klein for begriff in begriffe):
             befunde.append(f"{pfad}:{nr}: Begriff aus {BEGRIFFE_DATEI.name}")

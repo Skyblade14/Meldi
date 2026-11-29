@@ -20,6 +20,7 @@ BORDER: Paar = ("#d4d4d8", "#3f3f46")
 ACCENT: Paar = ("#b91c1c", "#ef4444")
 ON_ACCENT: Paar = ("#ffffff", "#0c0c0e")
 DANGER: Paar = ("#b91c1c", "#f87171")
+WARN: Paar = ("#b45309", "#fbbf24")
 
 # Die Website kennt keine Hover-Farbe für den Hauptknopf, CTkButton braucht eine.
 ACCENT_HOVER: Paar = ("#991b1b", "#dc2626")

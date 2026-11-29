@@ -7,8 +7,8 @@
     python tools/paket.py bauen [--ausgabe paket]       ZIP bauen, braucht ein aktuelles frontend/dist
     python tools/paket.py rauchtest ZIP                 Installieren, Update und Rückweg echt durchspielen (nur Windows)
 
-Das Paket enthält App, fertiges Frontend, uv und Caddy. Python und die Bibliotheken lädt der Installer auf dem
-ELW-Rechner, geprüft gegen die Hashes aus uv.lock.
+Das Paket enthält App, fertiges Frontend, uv, Caddy und lego (Zertifikat über deSEC). Python und die Bibliotheken lädt
+der Installer auf dem ELW-Rechner, geprüft gegen die Hashes aus uv.lock.
 """
 
 import argparse
@@ -49,6 +49,11 @@ WERKZEUGE = [
         {"caddy.exe": "deploy/bin/caddy.exe", "LICENSE": "lizenzen/caddy-LICENSE.txt"},
     ),
     Download(
+        "https://github.com/go-acme/lego/releases/download/v5.7.0/lego_v5.7.0_windows_amd64.zip",
+        "02b38d9cbdc11bead97f763d454b7c2f303fefaa0deea8a2857c594f66cba911",
+        {"lego.exe": "deploy/bin/lego.exe", "LICENSE": "lizenzen/lego-LICENSE.txt"},
+    ),
+    Download(
         "https://github.com/astral-sh/uv/releases/download/0.13.6/uv-x86_64-pc-windows-msvc.zip",
         "a2a8820d5eea32f08ef467ef3b7f66883a9b076d5737a2fc2fbb5f458d1bb50f",
         {"uv.exe": "deploy/bin/uv.exe"},
@@ -68,11 +73,12 @@ WERKZEUGE = [
 # Positivliste: Was hier nicht steht, kann nicht ins öffentliche Paket geraten.
 VERSIONIERT = (
     "LICENSE", "backend/alembic.ini", "backend/alembic/", "backend/app/", "backend/pyproject.toml", "backend/uv.lock",
-    "deploy/Caddyfile", "deploy/installieren.ps1",
+    "deploy/Caddyfile", "deploy/Caddyfile.zertifikat", "deploy/installieren.ps1",
 )
 PFLICHT = (
     "VERSION", "LICENSE", "installieren.cmd", "backend/alembic.ini", "backend/app/main.py", "backend/uv.lock",
-    "deploy/Caddyfile", "deploy/installieren.ps1", "deploy/bin/caddy.exe", "deploy/bin/uv.exe", "frontend/dist/index.html",
+    "deploy/Caddyfile", "deploy/Caddyfile.zertifikat", "deploy/installieren.ps1", "deploy/bin/caddy.exe",
+    "deploy/bin/lego.exe", "deploy/bin/uv.exe", "frontend/dist/index.html",
 )
 VERBOTENE_ENDUNGEN = {
     ".db", ".db-wal", ".db-shm", ".sqlite", ".sqlite3", ".pem", ".key", ".crt", ".csr", ".p12", ".pfx", ".pyc",
@@ -86,6 +92,8 @@ UNVEROEFFENTLICHT = "## Unveröffentlicht"
 # Entfernen, sobald die Bedingungen für den ersten echten Einsatz (ROADMAP.md) erfüllt sind.
 WARNUNG = """> **Achtung:** Meldi hat noch keine Zugangsprüfung. Jedes Gerät im WLAN oder VPN kann alle Nachrichten, Aufnahmen und
 > Fotos lesen. Diese Version ist nur für Tests und Übungen ohne echte Einsatzdaten gedacht."""
+# Dummy für den Rauchtest. Der Name ist der Platzhalter aus der Dokumentation, der Token gilt nirgends.
+RAUCHTEST_ZERTIFIKAT = {"namen": ["meldi.beispiel.dedyn.io"], "desec_token": "rauchtest-token"}
 INSTALLATION = """## Installation
 
 ZIP herunterladen, entpacken und `installieren.cmd` starten. Details stehen in `docs/betrieb.md`."""
@@ -287,7 +295,9 @@ def _pruefe_laufende_app(ziel: Path) -> None:
     _soll(entwicklung.returncode != 0, "Entwicklungspakete sind mitinstalliert")
 
     deploy = ziel / "aktiv" / "deploy"
-    subprocess.run([str(deploy / "bin" / "caddy.exe"), "validate", "--config", str(deploy / "Caddyfile")], check=True)
+    caddy = [str(deploy / "bin" / "caddy.exe"), "validate", "--adapter", "caddyfile"]
+    subprocess.run([*caddy, "--config", str(deploy / "Caddyfile")], check=True)
+    _pruefe_zertifikat_betrieb(ziel)
 
     port = 8765
     umgebung = {**os.environ, "MELDI_STT_ENABLED": "false", "MELDI_COOKIE_SECURE": "false"}
@@ -313,6 +323,66 @@ def _pruefe_laufende_app(ziel: Path) -> None:
         server.terminate()
         server.wait(30)
     _soll((ziel / "data" / "meldi.db").is_file(), "Die Datenbank liegt nicht im Datenordner")
+
+
+# Läuft im installierten Python. Ohne Netz: Mit einem brauchbaren Zertifikat startet das Startfenster lego gar nicht.
+_ZERTIFIKAT_PRUEFUNG = """
+import json, subprocess, sys
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+from cryptography import x509
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.x509.oid import NameOID
+
+from app.starter import prozesse, zertifikat
+from app.starter.ordner import Startauftrag
+
+data = Path(sys.argv[1])
+einstellungen = zertifikat.lade_einstellungen(data)
+name = einstellungen.host
+kommando = zertifikat.lego_kommando(einstellungen, data, [sys.argv[2]])
+assert not any("rauchtest-token" in teil for teil in kommando) and ["--domains", name] == kommando[kommando.index("--domains"):][:2], kommando
+
+crt, key = zertifikat.zertifikat_pfade(data)
+crt.parent.mkdir(parents=True, exist_ok=True)
+schluessel = ec.generate_private_key(ec.SECP256R1())
+inhaber = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, name)])
+jetzt = datetime.now(UTC)
+selbst = (
+    x509.CertificateBuilder().subject_name(inhaber).issuer_name(inhaber).public_key(schluessel.public_key())
+    .serial_number(x509.random_serial_number()).not_valid_before(jetzt - timedelta(hours=1))
+    .not_valid_after(jetzt + timedelta(days=60))
+    .add_extension(x509.SubjectAlternativeName([x509.DNSName(name)]), critical=False)
+    .sign(schluessel, hashes.SHA256())
+)
+crt.write_bytes(selbst.public_bytes(serialization.Encoding.PEM))
+key.write_bytes(schluessel.private_bytes(
+    serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()
+))
+
+dienste = prozesse.dienste_fuer(data, Startauftrag("r" * 32, "Rauchtest", data / "ablage"), lego=[sys.argv[2]])
+assert dienste.zertifikat.aktiv and dienste.host == name, dienste.zertifikat.anzeige()
+assert not dienste.erneuerung_noetig() and not (data / "logs" / "lego.log").exists()
+assert dienste.caddy.befehl.kommando[-1] == str(prozesse.CADDYFILE_ZERTIFIKAT), dienste.caddy.befehl.kommando
+for umgebung in (dienste.server.befehl.umgebung, dienste.caddy.befehl.umgebung):
+    assert "DESEC_TOKEN" not in umgebung
+assert dienste.server.befehl.umgebung["MELDI_ADRESSE"] == "https://" + name
+# Caddy mit genau der Datei und Umgebung, die auch das Startfenster nimmt
+validieren = [dienste.caddy.befehl.kommando[0], "validate", *dienste.caddy.befehl.kommando[2:]]
+subprocess.run(validieren, env=dienste.caddy.befehl.umgebung, check=True)
+print("Zertifikat-Betrieb bestanden")
+"""
+
+
+def _pruefe_zertifikat_betrieb(ziel: Path) -> None:
+    lego = ziel / "aktiv" / "deploy" / "bin" / "lego.exe"
+    version = subprocess.run([str(lego), "--version"], capture_output=True, text=True, check=True)
+    _soll("lego version" in version.stdout, "lego.exe meldet keine Version")
+    backend = ziel / "aktiv" / "backend"
+    python = backend / ".venv" / "Scripts" / "python.exe"
+    subprocess.run([str(python), "-c", _ZERTIFIKAT_PRUEFUNG, str(ziel / "data"), str(lego)], cwd=backend, check=True)
 
 
 def rauchtest(zip_datei: Path) -> None:
@@ -346,6 +416,8 @@ def rauchtest(zip_datei: Path) -> None:
     (einsatz / "vorlaeufig").mkdir(parents=True)
     (einsatz / "meldi.db").write_bytes(b"alt")
     (einsatz / "vorlaeufig" / "nie-abgesendet.bin").write_bytes(b"x")
+    einstellungen = ziel / "data" / "zertifikat.json"
+    einstellungen.write_text(json.dumps(RAUCHTEST_ZERTIFIKAT), encoding="utf-8")
 
     print("\n=== Update ===", flush=True)
     _installiere(neu, ziel)
@@ -353,6 +425,7 @@ def rauchtest(zip_datei: Path) -> None:
     sicherung = ziel / "data" / "sicherung" / alt_version / "einsaetze" / "rauchtest"
     _soll((sicherung / "meldi.db").read_bytes() == b"alt", "Die Datenbank wurde nicht gesichert")
     _soll(not (sicherung / "vorlaeufig").exists(), "Vorläufige Uploads gehören nicht in die Sicherung")
+    _soll(json.loads(einstellungen.read_text(encoding="utf-8")) == RAUCHTEST_ZERTIFIKAT, "zertifikat.json ist weg")
 
     print("\n=== Serverstart ===", flush=True)
     _pruefe_laufende_app(ziel)
