@@ -65,13 +65,10 @@ weiteren Ausbau passieren, weil die Ergebnisse die Bedienung beeinflussen.
 
 ## Netz und HTTPS
 
-- **Netzwerk festlegen:** ELW-WLAN, VPN oder beides? Welcher Router bzw. Mobilfunktarif ist im ELW verbaut?
-- **VPN:** Bevorzugt Tailscale, sofern die Lizenz die Nutzung durch die Feuerwehr erlaubt (Nutzungsbedingungen prüfen,
-  ggf. bezahlter Plan). Der Koordinationsserver sieht Metadaten (Geräte, IPs), aber keine Inhalte. Sonst WireGuard direkt
-  oder Headscale (selbstgehosteter Koordinationsserver).
-- **HTTPS ohne Zertifikatsinstallation:** Entweder Subdomain mit Let's Encrypt per DNS-Challenge und Caddy-Build mit
-  DNS-Modul (braucht eine Feuerwehr-Domain, deren DNS per API verwaltbar ist) oder mit Tailscale `tailscale cert` statt
-  eigener Domain.
+- **Netzwerk:** Je Einsatz entweder ELW-WLAN oder Mobilfunk über ein Relay am Heimanschluss, siehe
+  [Konzept Fernzugriff](docs/konzept-fernzugriff.md). Welcher Router bzw. Mobilfunktarif ist im ELW verbaut?
+- **HTTPS ohne Zertifikatsinstallation:** Let's Encrypt per DNS-Challenge über deSEC mit `lego`, siehe
+  [Umsetzungsplan, Teil B](docs/plan-zugang-zertifikat.md).
 - Anleitung für die Handys (QR-Code)
 - Im Fahrzeug einrichten (eigenes WLAN-Passwort, kein Gastzugang) und mit Android und iPhone prüfen
 
@@ -129,4 +126,4 @@ Ziel: Meldi läuft auf dem echten ELW-Rechner mit NAS, Netz und Handys und ist e
 | Nachricht im ELW korrigieren | Erkennungsfehler berichtigen, Original bleibt im Protokoll. Derzeit nicht nötig, korrigiert wird in EDP Web |
 | Rückmeldung an den Melder | „im ELW gelesen“ bzw. „erledigt“. Alternative: Der Melder schickt seine Telefonnummer mit, damit das ELW ihn erreicht |
 | Akustische und optische Signale | Bei neuen Nachrichten, konfigurierbar (z.B. nur für bestimmte Empfänger) |
-| Fernzugriff über Mobilfunk ohne VPN-App | Ein Einstieg leitet TLS nur durch, der Betreiber sieht keine Inhalte. Empfehlung für den Dauerbetrieb: eigenes Relay (WireGuard + nginx) bei einem deutschen Hoster, ca. 30–70 € im Jahr, kostenlos nur über einen Anschluss mit öffentlicher IPv4 am Feuerwehrhaus. Tailscale Funnel für einen Pilot mit Übungsdaten. NetBird schließt Notfalldienste aus. Zugang per QR-Code und Zertifikat über deSEC sind als Vorstufe geplant. [Konzept](docs/konzept-fernzugriff.md), [Plan](docs/plan-zugang-zertifikat.md) |
+| Fernzugriff über Mobilfunk ohne VPN-App | Ein Relay am Heimanschluss eines Mitglieds (Raspberry Pi mit WireGuard und nginx, Name per deSEC-DynDNS) leitet TLS nur durch und sieht keine Inhalte. Kostenlos, Anschluss mit öffentlicher IPv4 geprüft. Zugang per QR-Code und Zertifikat über deSEC sind als Vorstufe geplant. [Konzept](docs/konzept-fernzugriff.md), [Plan](docs/plan-zugang-zertifikat.md) |

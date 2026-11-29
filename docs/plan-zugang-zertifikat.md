@@ -69,7 +69,7 @@ Neue Tabelle `zugang`:
   `notifier.trenne_anmeldung` trennt. Logeintrag (`log.warning`) mit Rolle und Namen, nie mit Code.
 - `links(zugaenge, adresse) -> dict[Rolle, str]`
 - **Fehlversuche:** global, im Speicher, z.B. höchstens 20 falsche Codes pro Minute, danach `429` für 60 s und
-  `log.warning`. Global statt je IP, weil der Server hinter Caddy und einem späteren Einstieg für den Mobilfunk die Client-IP nicht ohne Weiteres kennt. Bei
+  `log.warning`. Global statt je IP, weil der Server hinter Caddy und dem späteren Relay für den Mobilfunk die Client-IP nicht ohne Weiteres kennt. Bei
   128 Bit ist Raten ohnehin aussichtslos, die Grenze macht Angriffe vor allem im Log sichtbar.
 
 **`auth_service.login`** bekommt `zugang: Zugang | None = None` und schreibt `zugang_id`. Die Prüfung passiert in der
@@ -218,12 +218,12 @@ unterstützt. Sonst gilt `--days`, siehe B.3. Version mindestens 7 Tage alt, wie
 
 1. Konto bei deSEC für die Feuerwehr (Funktionspostfach, das tatsächlich gelesen wird), Name unter `dedyn.io` anlegen.
 2. **Meldi nutzt die Subdomain `meldi.<name>.dedyn.io`**, nicht den Namen selbst. Am Namen selbst (Apex) erlaubt deSEC
-   keinen CNAME. Ein späterer Fernzugriff per CNAME auf einen Proxy (Konzept, Abschnitt 6) braucht also die Subdomain,
-   und die Adresse in QR-Codes und `hosts`-Einträgen bleibt dann gleich.
+   keinen CNAME. Außerdem bekommt der spätere Mobilfunk-Betrieb einen eigenen Namen daneben (`mobil.<name>`, Konzept,
+   Abschnitt 5), der per DynDNS auf das Relay zeigt.
 3. **A-Record für `meldi.<name>` auf die feste WLAN-Adresse** des ELW-Rechners (DHCP-Reservierung im ELW-Router). Von
    Hand im deSEC-Webinterface, kein dynamisches Update. So braucht der Betrieb kein Internet für DNS.
 4. **CAA-Eintrag** am Namen: `0 issue "letsencrypt.org; accounturi=<ACME-Konto von lego>; validationmethods=dns-01"`.
-   Dann bekommt niemand sonst ein Zertifikat für den Namen, auch kein späterer Proxy-Betreiber. Die Konto-URI steht
+   Dann bekommt niemand sonst ein Zertifikat für den Namen, auch nicht, wer später das Relay betreibt. Die Konto-URI steht
    nach dem ersten Lauf von lego in dessen Kontodaten. Die Reihenfolge (erst ohne CAA, dann mit) in `betrieb.md`
    beschreiben.
 5. **Token** mit Richtlinie nur für `_acme-challenge.meldi.<name>`, Typ TXT. Kein Token mit Rechten zur
@@ -337,10 +337,10 @@ Neue Datei **`deploy/Caddyfile.zertifikat`**:
 
 ## Nicht Teil dieses Plans
 
-- Fernzugriff über Mobilfunk (Schritt 3 ff. im Konzept, Vergleich der Transportwege in Abschnitt 6). Es gibt dann je
+- Fernzugriff über Mobilfunk (Schritt 3 ff. im Konzept, Relay am Heimanschluss in Abschnitt 6). Es gibt dann je
   Einsatz eine Betriebsart, WLAN oder Mobilfunk, mit je einem eigenen Namen. `meldi.<name>` bleibt der WLAN-Name aus
   diesem Plan. `zertifikat.json` und `lego` sollten deshalb so gebaut werden, dass später ein zweiter Name dazukommen
   kann (Liste statt Einzelwert ist billig, ein Umbau später nicht).
-- Zusätzlicher Caddy-Port mit PROXY protocol für den Einstieg
+- Zusätzlicher Caddy-Port mit PROXY protocol für das Relay
 - Anzeige oder Bearbeitung von `zertifikat.json` im Startfenster. Vorerst von Hand anlegen, eine Oberfläche ggf.
   später.
