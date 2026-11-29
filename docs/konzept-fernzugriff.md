@@ -1,6 +1,6 @@
 # Konzept: Fernzugriff über NetBird mit Zugang per QR-Code
 
-Stand: 29.11.2026 · Status: **Entwurf, nicht umgesetzt** · Verwandt: [Architektur](architecture.md) ·
+Stand: 29.11.2026 · Status: **Entwurf. NetBird derzeit nicht tragfähig (Abschnitt 10), Schritte 1 und 2 geplant** · Verwandt: [Architektur](architecture.md) ·
 [Betrieb](betrieb.md#netzwerk) · [Roadmap](../ROADMAP.md)
 
 ## 1. Ziel
@@ -51,7 +51,7 @@ QR-Code funktioniert so im WLAN und über Mobilfunk.
 |---|---|---|
 | Jemand im Internet, der die Adresse kennt | **Ja** | Ohne gültigen Zugangscode gibt der Server außer den statischen Dateien der App nichts heraus. Die Adresse ist nicht geheim: Zertifikate stehen in öffentlichen Certificate-Transparency-Logs. Zusätzlich lassen sich bei NetBird Länderfilter (nur Deutschland) und CrowdSec setzen, falls im Free-Plan verfügbar. |
 | NetBird liest mit oder protokolliert | **Inhalte ja, Metadaten nein** | NetBird sieht die IP-Adressen der Handys, den Hostnamen (SNI), Zeitpunkte und Datenmengen, aber keine Inhalte und kein Sitzungs-Cookie. |
-| NetBird schaltet sich aktiv dazwischen | **Weitgehend** | Dafür bräuchte NetBird ein Zertifikat für unseren Namen. Den DNS-Eintrag verwaltet aber deSEC, nicht NetBird. Ein falsch ausgestelltes Zertifikat stünde zudem öffentlich in den CT-Logs. Das ist stärker als bei Tailscale Funnel, wo der Anbieter auch die Domain verwaltet. |
+| NetBird schaltet sich aktiv dazwischen | **Mit CAA-Eintrag weitgehend** | Dafür bräuchte NetBird ein Zertifikat für unseren Namen. Weil der Verkehr per CNAME zu NetBird läuft, ginge das ohne Gegenmaßnahme per `http-01`/`tls-alpn-01`. Ein CAA-Eintrag, der nur unser ACME-Konto und `dns-01` erlaubt, verhindert das (Abschnitt 10.3). Ein falsch ausgestelltes Zertifikat stünde zudem öffentlich in den CT-Logs. |
 | deSEC (DNS) | Wie NetBird | deSEC könnte theoretisch ein Zertifikat ausstellen lassen, sieht aber keinen Verkehr. Auch das stünde in den CT-Logs. |
 | Hosting bei AWS (Unterauftragnehmer von NetBird, US-Konzern) | **Inhalte ja** | Durch die Durchleitung sieht auch AWS nur verschlüsselten Verkehr. Metadaten wie bei NetBird. |
 | Jemand mit dem QR-Code (Foto, Ausdruck, weitergeleitet) | **Nein, bis der Code wechselt** | Ein Code gilt nur für einen Einsatz und lässt sich im ELW sofort ersetzen (Abschnitt 4). |
@@ -123,8 +123,9 @@ Ohne Code zeigt die Startseite nur „Bitte QR-Code im ELW scannen“.
   des Startfensters. Caddy liest es als Datei. Ein Caddy-Sonderbuild mit DNS-Modul wäre mit fester Prüfsumme im Paket
   schwer zu halten. Der deSEC-Token wird auf die Challenge dieses einen Namens beschränkt und liegt lokal im
   Datenordner (`zertifikat.json`), nie im Repository.
-- Wie der Name auf den NetBird-Proxy zeigt (CNAME auf den Namen selbst oder auf eine Unter-Subdomain), hängt davon ab,
-  was deSEC erlaubt (Abschnitt 10).
+- Meldi nutzt eine Subdomain wie `meldi.<name>.dedyn.io`. Am Namen selbst erlaubt deSEC keinen CNAME, an der Subdomain
+  schon. So bleibt die Adresse gleich, wenn sie später per CNAME auf einen Proxy zeigt (Abschnitt 10.2).
+- Ein CAA-Eintrag erlaubt nur Let's Encrypt, nur das eigene ACME-Konto und nur `dns-01` (Abschnitt 10.3).
 - Die Erneuerung alle ~60 Tage braucht kurz Internet. Ohne Internet im Einsatz braucht der ELW-Router einen lokalen
   DNS-Eintrag. Router mit DNS-Rebind-Schutz (z.B. FritzBox) brauchen eine Ausnahme.
 
@@ -141,8 +142,9 @@ Dieser Schritt lohnt sich auch ohne NetBird: Er löst „HTTPS ohne Zertifikatsi
   offen ist.
 - **Proxy-Dienst:** TLS-Durchleitung auf `ELW-Rechner:<port>`, ohne NetBird-Anmeldung, mit Länderfilter Deutschland,
   falls verfügbar. Die Einrichtung wird in `betrieb.md` als Prüfliste festgehalten.
-- **Firewall:** Caddy muss Verbindungen über die NetBird-Schnittstelle annehmen. Die Regel in `betrieb.md` (eingehend
-  443 und 80 nur im privaten Netz) bekommt den Proxy-Port und die NetBird-Schnittstelle dazu.
+- **Firewall:** Caddy muss auf der NetBird-Schnittstelle lauschen, nicht nur auf `127.0.0.1`. Der NetBird-Client
+  öffnet in der Windows-Firewall alle Ports auf seiner IP. Was ankommt, regeln die NetBird-Richtlinien, die
+  Standardrichtlinie „All“ deshalb einschränken.
 - **Installer und Paket:** Ob der NetBird-Client ins Release-Paket kommt oder einmalig von Hand installiert wird, hängt
   von seiner Installationsart ab. Seine Version pflegt Dependabot nicht.
 - **Ohne Internet** läuft Meldi im ELW-WLAN weiter, nur der Fernzugriff fehlt.
@@ -197,17 +199,55 @@ Schritte 1 und 2 sind im [Umsetzungsplan](plan-zugang-zertifikat.md) ausgearbeit
 | Eigener Server mit frp, Pangolin oder selbst betriebenem NetBird | Ein Server mit öffentlicher IP kostet (ab ca. 4 € im Monat). Ausweg, falls die NetBird Cloud wegfällt. |
 | Direkt über IPv6 ins ELW | Deutsche Mobilfunknetze blockieren eingehende Verbindungen außer in Geschäftstarifen |
 
-## 10. Offene Fragen
+## 10. Ergebnis der Recherche (29.11.2026)
 
-Werden durch die laufende Recherche zu NetBird ergänzt.
+**NetBird ist für den Einsatz derzeit nicht tragfähig.** Für einen Test mit Übungsdaten wäre es denkbar. Die Schritte 1
+und 2 (Zugang per QR-Code, Zertifikat über deSEC) sind davon nicht betroffen und werden umgesetzt.
 
-| Frage | Stand |
+### 10.1 Blocker
+
+1. **Nutzungsbedingungen schließen Notfalldienste aus.** ToS § 3.1: „Reverse Proxy is not designed or intended for:
+   … Emergency services infrastructure; … Customer agree not to use Reverse Proxy in such high-risk activities.“ Eine
+   Melder-Software für Einsätze fällt sehr wahrscheinlich darunter. Ohne schriftliche Ausnahme kein Betrieb.
+2. **TLS-Durchleitung auf Port 443 ist in der NetBird Cloud defekt.** GitHub-Issue #6068 ist seit 04.05.2026 offen,
+   zuletzt bestätigt am 04.11.2026 für `eu1.netbird.services`. Der Fix (PR #6803) ist seit Juli nicht gemergt. Auf
+   anderen Ports (z.B. 10443) gemischte Berichte. Der Port stünde dann in der Adresse.
+
+### 10.2 Weitere Ergebnisse
+
+| Thema | Ergebnis |
 |---|---|
-| Ist der Reverse Proxy mit TLS-Durchleitung und eigener Domain im Free-Plan enthalten? | offen |
-| Welche Ports sind möglich (443?), und steht der Port in der Adresse? | offen |
-| Bandbreiten- und Verbindungsgrenzen | offen |
-| Unterstützt `netbird expose` die Durchleitung, sodass das Startfenster den Fernzugriff steuern kann? | offen |
-| Gilt der DPA im Free-Plan, und wie wird er abgeschlossen? | offen |
-| Wo laufen die Proxy-Server, und was protokolliert NetBird wie lange? | offen |
-| Erlaubt deSEC einen CNAME auf den NetBird-Proxy? | offen |
-| Caddy-Build mit deSEC-Modul? | entschieden: `lego` mit Datei-Zertifikat, siehe [Umsetzungsplan](plan-zugang-zertifikat.md) |
+| Free-Plan | Reverse Proxy, eigene Domains und TLS-Modus stehen nicht auf der Preisseite. Ein Nutzer berichtet vom Betrieb im Free-Plan. Ausdrücklich bestätigt ist nichts. |
+| Reife | Beta, in der Cloud erst seit Frühjahr 2026. Kein SLA, „best-effort“, Kündigung mit 14 Tagen Frist. Die Statusseite überwacht den Proxy nicht und zeigt seit Dezember 2025 mehrere Ausfälle des Managements von mehreren Stunden. Weitere offene Issues zu 502-Fehlern und TLS-Fehlern in der Cloud. |
+| Grenzen | „Shared, best-effort basis“, Bandbreite und Verbindungen dürfen begrenzt werden, „usage-based pricing“ möglich. Keine Zahlen. Leerlauf-Timeout 5 min, der Live-Kanal pingt alle 20 s. |
+| `netbird expose` | Kann TLS durchleiten, öffentlich ohne Anmeldung, lebt nur so lange wie der Prozess. Das passt grundsätzlich zum Startfenster. Fällt aber das NetBird-Management aus, endet die Freigabe. Keine Zugriffsbeschränkungen (Länder, IP). |
+| Windows-Client | Dienst als LocalSystem, Installation mit Adminrechten, unbeaufsichtigt per Setup-Key. Status per `netbird status --json`. Mindestens v0.76.0 (Sicherheitsfix). Caddy muss auf der NetBird-Schnittstelle lauschen. Der Client öffnet in der Windows-Firewall alle Ports auf der NetBird-IP, den Rest regeln die NetBird-Richtlinien. |
+| Standort | Proxy-Knoten `eu1.netbird.services` bei OVH (Deutschland), Relay und Management bei UpCloud (Frankfurt), Management zusätzlich mit Adressen außerhalb der EU. Unterauftragsverarbeiter-Liste nicht öffentlich lesbar. |
+| Protokolle | Je Verbindung: Zeit, Hostname, Dauer, Datenmengen, Quell-IP und daraus abgeleiteter Ort. In der Cloud 7 Tage aufbewahrt. |
+| DPA | In den ToS erwähnt (§ 13), Text nicht öffentlich, Geltung im Free-Plan unklar. Die ToS gelten für Unternehmer im Sinne des BGB. Vertragspartner wäre die Gemeinde. |
+| deSEC | Kein CNAME am Namen selbst (Apex), wohl aber an einer Subdomain: `meldi.<name>.dedyn.io CNAME eu1.netbird.services.`. Einzelne CNAMEs statt Wildcard, sonst greift er neben dem `_acme-challenge`-Eintrag nicht. Namen ohne Änderung über sechs Monate löscht deSEC nach Warnung per E-Mail. |
+
+### 10.3 Korrektur am Bedrohungsmodell
+
+Zeigt der Name per CNAME auf NetBird, läuft der Verkehr dorthin. NetBird könnte sich dann per `http-01` oder
+`tls-alpn-01` selbst ein Zertifikat für unseren Namen ausstellen lassen. Die Aussage in Abschnitt 3, dass dafür die
+DNS-Hoheit nötig wäre, stimmt so nicht. Abhilfe: ein **CAA-Eintrag** am Namen, der nur Let's Encrypt, nur unser
+ACME-Konto und nur `dns-01` erlaubt (`0 issue "letsencrypt.org; accounturi=…; validationmethods=dns-01"`). Das schützt
+auch ohne NetBird und ist deshalb in Schritt 2 eingeplant.
+
+### 10.4 Wie es weitergeht
+
+- **Fragen an NetBird** (per E-Mail, erst wenn der Fernzugriff wieder Thema ist):
+  1. Gilt der Ausschluss „Emergency services infrastructure“ auch für die Melder-Software einer Freiwilligen Feuerwehr?
+     Gibt es eine schriftliche Ausnahme?
+  2. Wann ist die TLS-Durchleitung auf Port 443 behoben (#6068, #6803)? Welche Ports gehen heute verlässlich?
+  3. Sind Reverse Proxy, eigene Domains, TLS-Modus und Zugriffsbeschränkungen im Free-Plan dauerhaft enthalten?
+     Geplante Preise und konkrete Grenzen?
+  4. DPA: Text, Abschluss, Geltung im Free-Plan, Unterauftragsverarbeiter (OVH?), Protokollierung über die 7 Tage
+     Access Logs hinaus
+  5. Konditionen für öffentliche Träger oder Gemeinnützige, Gemeinde als Vertragspartner
+- **Gleiche Frage an Tailscale stellen:** Die Bedingungen für Funnel auf Notfalldienste prüfen, bevor es zur
+  Rückfallebene wird.
+- **Bis dahin:** Betrieb nur im ELW-WLAN, mit QR-Zugang und deSEC-Zertifikat. Melder außer Reichweite melden per Funk.
+- **Alternative mit Kosten**, falls eine Freigabe ausbleibt: eigener Proxy-Knoten auf einem Server mit öffentlicher IP
+  (NetBird „Bring your own proxy“ oder frp). Damit liegen Standort, Protokolle und Bedingungen in eigener Hand.

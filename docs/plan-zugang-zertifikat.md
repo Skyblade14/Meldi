@@ -215,19 +215,32 @@ unterstützt. Sonst gilt `--days`, siehe B.3. Version mindestens 7 Tage alt, wie
 
 ### B.2 Einrichtung (einmalig, in `betrieb.md` beschreiben)
 
-1. Konto bei deSEC für die Feuerwehr (Funktionspostfach), Name unter `dedyn.io` anlegen.
-2. **A-Record auf die feste WLAN-Adresse** des ELW-Rechners (DHCP-Reservierung im ELW-Router). Von Hand im
-   deSEC-Webinterface, kein dynamisches Update. So braucht der Betrieb kein Internet für DNS.
-3. **Token** mit Richtlinie nur für `_acme-challenge.<name>`, Typ TXT. Kein Token mit Rechten zur Token-Verwaltung.
-4. Datei `<MELDI_DATA_DIR>/zertifikat.json` anlegen:
-   `{"name": "<name>.dedyn.io", "desec_token": "…", "email": "…"}`. Der Datenordner überlebt Updates, das löst
+1. Konto bei deSEC für die Feuerwehr (Funktionspostfach, das tatsächlich gelesen wird), Name unter `dedyn.io` anlegen.
+2. **Meldi nutzt die Subdomain `meldi.<name>.dedyn.io`**, nicht den Namen selbst. Am Namen selbst (Apex) erlaubt deSEC
+   keinen CNAME. Ein späterer Fernzugriff per CNAME auf einen Proxy (Konzept, Abschnitt 10) braucht also die Subdomain,
+   und die Adresse in QR-Codes und `hosts`-Einträgen bleibt dann gleich.
+3. **A-Record für `meldi.<name>` auf die feste WLAN-Adresse** des ELW-Rechners (DHCP-Reservierung im ELW-Router). Von
+   Hand im deSEC-Webinterface, kein dynamisches Update. So braucht der Betrieb kein Internet für DNS.
+4. **CAA-Eintrag** am Namen: `0 issue "letsencrypt.org; accounturi=<ACME-Konto von lego>; validationmethods=dns-01"`.
+   Dann bekommt niemand sonst ein Zertifikat für den Namen, auch kein späterer Proxy-Betreiber. Die Konto-URI steht
+   nach dem ersten Lauf von lego in dessen Kontodaten. Die Reihenfolge (erst ohne CAA, dann mit) in `betrieb.md`
+   beschreiben.
+5. **Token** mit Richtlinie nur für `_acme-challenge.meldi.<name>`, Typ TXT. Kein Token mit Rechten zur
+   Token-Verwaltung.
+6. Datei `<MELDI_DATA_DIR>/zertifikat.json` anlegen:
+   `{"name": "meldi.<name>.dedyn.io", "desec_token": "…", "email": "…"}`. Der Datenordner überlebt Updates, das löst
    nebenbei den Roadmap-Punkt „Eigene Caddy-Einstellungen gehen beim Update verloren“ für diesen Fall.
-5. Router: Ausnahme vom DNS-Rebind-Schutz für den Namen. Ohne Internet im Einsatz: lokaler DNS-Eintrag im Router,
+7. Router: Ausnahme vom DNS-Rebind-Schutz für den Namen. Ohne Internet im Einsatz: lokaler DNS-Eintrag im Router,
    falls er das kann. Auf dem ELW-Rechner selbst ein Eintrag in der `hosts`-Datei (Name → 127.0.0.1), damit die eigene
    Ansicht auch offline geht.
 
 Den echten Namen nie ins Repository schreiben, er gehört in `.leak-begriffe.local`. In Tests einen Platzhalter wie
 `meldi.example` verwenden.
+
+**Verfall bei deSEC:** Namen, die sechs Monate lang nicht geändert werden, löscht deSEC nach einer Warnung mit vier
+Wochen Frist. Jede Zertifikatserneuerung ändert den `_acme-challenge`-Eintrag und hält den Namen aktiv. Wird der
+ELW-Rechner länger nicht mit Internet gestartet, muss jemand auf die Warnung reagieren. In `betrieb.md` aufnehmen,
+ebenso im Startfenster als Hinweis, wenn die letzte erfolgreiche Erneuerung mehr als vier Monate zurückliegt.
 
 ### B.3 Startfenster
 
@@ -320,7 +333,8 @@ Neue Datei **`deploy/Caddyfile.zertifikat`**:
 
 ## Nicht Teil dieses Plans
 
-- NetBird (Schritt 3 ff. im Konzept). Die laufende Recherche ergänzt dort Abschnitt 10.
+- Fernzugriff über Mobilfunk (Schritt 3 ff. im Konzept). NetBird ist laut Recherche derzeit nicht tragfähig, siehe
+  Abschnitt 10 im Konzept.
 - Zusätzlicher Caddy-Port für den NetBird-Proxy
 - Anzeige oder Bearbeitung von `zertifikat.json` im Startfenster. Vorerst von Hand anlegen, eine Oberfläche ggf.
   später.
