@@ -14,7 +14,8 @@ Melder sollen den ELW auch außerhalb der WLAN-Reichweite über Mobilfunk erreic
 - Im ersten Betrieb entstehen **keine Kosten**.
 - Nur wer den QR-Code des ELW gescannt hat, kommt hinein. Das gilt auch im ELW-WLAN und erledigt den Roadmap-Punkt
   „Zugriff regeln“.
-- Ohne Mobilfunk läuft Meldi im ELW-WLAN weiter. Der Fernzugriff ist eine Ergänzung, keine Voraussetzung.
+- **Eine Betriebsart je Einsatz: entweder WLAN oder Mobilfunk.** Im WLAN-Betrieb braucht es kein Internet. Im
+  Mobilfunk-Betrieb gehen alle Handys über LTE und den Einstieg, auch die in der Nähe des ELW.
 
 ## 2. Grundprinzip: ein Einstieg, der TLS nur durchleitet
 
@@ -26,7 +27,7 @@ Handy (Mobilfunk)              Einstieg mit öffentlicher Adresse      ELW-Rechn
   │                                  │ weiter, sieht keinen Klartext     │   └▶ Caddy: TLS endet hier
   │◀──────────── Ende-zu-Ende-TLS zwischen Handy und Caddy ──────────────│   └▶ uvicorn 127.0.0.1:8000
 
-Handy (ELW-WLAN) ── direkt zum ELW-Rechner, auch ohne Internet ─────────▶ Caddy
+Betriebsart WLAN: Handy im ELW-WLAN ── direkt zum ELW-Rechner, ohne Internet ──▶ Caddy
 ```
 
 Der LTE-Router im ELW hat keine öffentliche IP. Deshalb baut der ELW-Rechner selbst eine ausgehende Verbindung zu
@@ -113,10 +114,12 @@ Ausgearbeitet im [Umsetzungsplan, Teil B](plan-zugang-zertifikat.md#teil-b-zerti
 - **CAA-Eintrag:** nur Let's Encrypt, nur das eigene ACME-Konto, nur `dns-01` (Abschnitt 3).
 - **Verfall:** Namen, die sechs Monate lang nicht geändert werden, löscht deSEC nach Warnung per E-Mail. Jede
   Zertifikatserneuerung zählt als Änderung.
-- **DNS im WLAN und im Mobilfunk:** Solange es nur das WLAN gibt, zeigt der A-Record auf die feste WLAN-Adresse des
-  ELW-Rechners. Mit einem eigenen Relay zeigt er auf das Relay. Dann braucht das WLAN einen lokalen DNS-Eintrag im
-  ELW-Router, sonst laufen auch WLAN-Handys über LTE und das Relay und hängen am Internet. Ob der Router im ELW das
-  kann, ist offen (Roadmap „Netzwerk festlegen“).
+- **Ein Name je Betriebsart:** `meldi.<name>.dedyn.io` zeigt dauerhaft auf die feste WLAN-Adresse des ELW-Rechners,
+  ein zweiter Name (z.B. `mobil.<name>.dedyn.io`) dauerhaft auf den Einstieg. Ein Zertifikat deckt beide ab. Das
+  Startfenster kennt die Betriebsart und setzt die Adresse in den QR-Codes entsprechend. So braucht es weder einen
+  lokalen DNS-Eintrag im Router noch ein Umschalten von DNS-Einträgen, das Internet bräuchte und von Handys und
+  Resolvern zwischengespeichert würde. Der ELW-Rechner selbst nutzt in beiden Betriebsarten den lokalen Weg
+  (`hosts`-Eintrag bzw. `localhost`).
 
 ## 6. Transportwege für den Mobilfunk
 
@@ -146,8 +149,8 @@ stream {
 ```
 
 - **Warum dieses Muster:** Standardsoftware aus Debian, automatisch aktualisiert (`unattended-upgrades`). Ein signierter
-  Windows-Client macht keinen Ärger mit dem Virenscanner. Roaming bei wechselnder LTE-IP ist eingebaut. Eine Adresse
-  und ein Zertifikat für WLAN und Mobilfunk. Kein Anbieter mit eigenen Bedingungen für Notfalldienste dazwischen.
+  Windows-Client macht keinen Ärger mit dem Virenscanner. Roaming bei wechselnder LTE-IP ist eingebaut. Eigene Namen
+  unter deSEC mit CAA-Schutz. Kein Anbieter mit eigenen Bedingungen für Notfalldienste dazwischen.
 - **Verglichene Alternativen:**
   - **frp:** Leitet ebenfalls durch und kann PROXY protocol. Virenscanner melden `frpc.exe` aber als HackTool, auf
     einem Gemeinde-PC womöglich das Aus. Bleibt Rückfallebene, falls WireGuard keine Adminrechte bekommt oder UDP
@@ -175,8 +178,9 @@ stream {
   Sichtkontrolle. SSH nur mit Schlüssel, Paketfilter nur für 443/tcp, 51820/udp und SSH. Protokolle datensparsam:
   `access_log off`, journald nur wenige Tage. Konto, Schlüssel und eine Anleitung zum Neuaufbau liegen bei der
   Gemeinde, nicht bei einer Einzelperson.
-- **Ausfall:** Nur Mobilfunk-Melder verlieren den Zugang, das WLAN läuft weiter (Abschnitt 5). Einen kalten Ersatz bei
-  einem zweiten Anbieter dokumentieren. Umgeschaltet wird über den A-Record bei deSEC.
+- **Ausfall:** Im Mobilfunk-Betrieb verlieren die Melder den Zugang. Rückfall ist der WLAN-Betrieb, dafür einen neuen
+  QR-Code ausgeben. Einen kalten Ersatz bei einem zweiten Anbieter dokumentieren, umgeschaltet wird über den A-Record
+  des Mobilfunk-Namens bei deSEC.
 
 ### 6.2 Tailscale Funnel
 
@@ -191,8 +195,8 @@ stream {
   - Reißt die Verbindung des Rechners zur Koordination ab, nimmt Tailscale ihn sofort als Ziel heraus. Funnel fehlt
     dann einige Minuten. Unter LTE ist das häufig.
   - Bandbreite nicht zugesagt. Ein offenes Issue meldet 20–40 KB/s, damit dauert ein Foto von 10 MB etwa vier Minuten.
-- **Adresse:** nur `<gerät>.<tailnet>.ts.net`, öffentlich in den CT-Logs. Der deSEC-Name gilt dann nur im WLAN, QR-Codes
-  bräuchten zwei Adressen. Tailscale verwaltet die Domain und setzt die DNS-Challenge selbst, ein CAA-Schutz wie in
+- **Adresse:** nur `<gerät>.<tailnet>.ts.net`, öffentlich in den CT-Logs. Im Mobilfunk-Betrieb steht dieser Name im
+  QR-Code statt des deSEC-Namens. Tailscale verwaltet die Domain und setzt die DNS-Challenge selbst, ein CAA-Schutz wie in
   Abschnitt 3 ist dort nicht möglich.
 - **Recht und Datenschutz:**
   - New Yorker Recht, Haftung bis 100 $, für kostenlose Konten Schiedsverfahren. Für eine Gemeinde heikel.
@@ -227,7 +231,7 @@ Technisch hätte der Ansatz gepasst: SNI-Routing, Zertifikat nur bei Caddy, CNAM
 | Notfalldienste in den Bedingungen ausgeschlossen | nein (Hetzner, netcup, Contabo geprüft) | nein | **ja** |
 | TLS endet auf dem ELW-Rechner | ja | ja | defekt auf 443 |
 | Schutz gegen fremdes Zertifikat (CAA) | ja | nein (Domain bei Tailscale) | ja |
-| Eine Adresse für WLAN und Mobilfunk | ja | nein | ja, ggf. mit Port |
+| Eigener Name mit CAA-Schutz | ja | nein (`ts.net`) | ja, ggf. mit Port |
 | Zuverlässigkeit unter LTE | WireGuard-Roaming, Hoster mit SLA | Ausfall bei jedem Abriss zur Koordination | Beta, Ausfälle |
 | Recht, Vertragspartner | deutscher Hoster, deutsches Recht | US-Recht, Schiedsverfahren | deutsches Recht |
 | Kosten | ca. 30–70 € im Jahr, 0 € über Feuerwehrhaus-Anschluss | 0 € nur mit Freigabe, sonst ca. 96 $ im Jahr | – |
@@ -266,6 +270,7 @@ Schritte 1 und 2 sind im [Umsetzungsplan](plan-zugang-zertifikat.md) ausgearbeit
 4. **Entscheidung der Gemeinde** über den Dauerbetrieb (Relay, Vertragspartner, Kosten) und Abstimmung mit der/dem
    Datenschutzbeauftragten.
 5. **Einbindung:**
+   - Betriebsart WLAN oder Mobilfunk im Startfenster, passende Adresse in den QR-Codes, zweiter Name im Zertifikat.
    - Status des Tunnels im Startfenster. Der WireGuard-Dienst läuft dauerhaft, weil das Steuern Adminrechte braucht.
    - Caddy-Port mit PROXY protocol.
    - Firewall, Prüfliste in `betrieb.md`, Anleitung zum Neuaufbau des Relays.

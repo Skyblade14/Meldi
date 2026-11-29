@@ -199,8 +199,9 @@ UI (`backend/tests/ui/`):
 
 ## Teil B: Zertifikat über deSEC
 
-Ziel: Die Handys im ELW-WLAN öffnen `https://<name>.dedyn.io/` ohne installiertes Zertifikat. Derselbe Name dient
-später für den Fernzugriff über Mobilfunk (Konzept, Abschnitt 6).
+Ziel: Die Handys im ELW-WLAN öffnen `https://meldi.<name>.dedyn.io/` ohne installiertes Zertifikat. Für den späteren
+Mobilfunk-Betrieb kommt ein zweiter Name dazu (Konzept, Abschnitte 5 und 6), deshalb ist alles auf eine Liste von
+Namen ausgelegt.
 
 ### B.1 Entscheidung: `lego` statt Caddy-Sonderbuild
 
@@ -228,7 +229,8 @@ unterstützt. Sonst gilt `--days`, siehe B.3. Version mindestens 7 Tage alt, wie
 5. **Token** mit Richtlinie nur für `_acme-challenge.meldi.<name>`, Typ TXT. Kein Token mit Rechten zur
    Token-Verwaltung.
 6. Datei `<MELDI_DATA_DIR>/zertifikat.json` anlegen:
-   `{"name": "meldi.<name>.dedyn.io", "desec_token": "…", "email": "…"}`. Der Datenordner überlebt Updates, das löst
+   `{"namen": ["meldi.<name>.dedyn.io"], "desec_token": "…", "email": "…"}`. Der erste Name ist der WLAN-Name. Ein
+   Zertifikat deckt alle Namen der Liste ab. Der Datenordner überlebt Updates, das löst
    nebenbei den Roadmap-Punkt „Eigene Caddy-Einstellungen gehen beim Update verloren“ für diesen Fall.
 7. Router: Ausnahme vom DNS-Rebind-Schutz für den Namen. Ohne Internet im Einsatz: lokaler DNS-Eintrag im Router,
    falls er das kann. Auf dem ELW-Rechner selbst ein Eintrag in der `hosts`-Datei (Name → 127.0.0.1), damit die eigene
@@ -249,7 +251,8 @@ Neues Modul **`app/starter/zertifikat.py`**, ohne Oberfläche, ohne FastAPI und 
 - `lade_einstellungen(data_dir) -> Einstellungen | None`: liest und prüft `zertifikat.json`. Fehlt die Datei, bleibt
   alles wie heute (`tls internal`).
 - `lego_kommando(einstellungen, data_dir, erneuern: bool) -> list[str]`: `lego --path <data_dir>/zertifikat --dns desec
-  --domains <name> [--email …] run|renew --days 30` (bzw. ARI, siehe B.1). Der Token nur in der Umgebung des
+  --domains <name1> [--domains <name2> …] [--email …] run|renew --days 30`. Ändert sich die Namensliste, neu mit
+  `run` ausstellen (bzw. ARI, siehe B.1). Der Token nur in der Umgebung des
   lego-Prozesses (`DESEC_TOKEN`), nie in der von Server oder Caddy.
 - `besorgen(...) -> Ergebnis`: läuft vor dem Start von Caddy im Hintergrund-Thread des Startfensters, mit Zeitgrenze
   (z.B. 120 s), Ausgabe ins Log unter `data/logs`. Ohne Zertifikat `run`, sonst `renew`.
@@ -263,7 +266,8 @@ Neues Modul **`app/starter/zertifikat.py`**, ohne Oberfläche, ohne FastAPI und 
 | Zertifikat gültig (frisch oder vorhanden, Erneuerung ggf. fehlgeschlagen) | `deploy/Caddyfile.zertifikat` | „Zertifikat gültig bis …“. Bei weniger als 14 Tagen und fehlgeschlagener Erneuerung gelb: „Erneuerung fehlgeschlagen, Internet prüfen“ |
 | kein gültiges Zertifikat | `deploy/Caddyfile` (lokale CA) | rot: „Kein Zertifikat: Handys ohne installiertes Zertifikat kommen nicht hinein“ |
 
-- `meldi_host()`: Ist `zertifikat.json` da, ist der Host deren `name`. `MELDI_ADRESSE` wird damit `https://<name>`.
+- `meldi_host()`: Ist `zertifikat.json` da, ist der Host deren erster Name (WLAN). `MELDI_ADRESSE` wird damit
+  `https://<erster Name>`. Die Wahl der Betriebsart kommt erst mit dem Fernzugriff.
 - Prüfung beim Start (nur Warnung): Löst der Name nicht auf eine eigene Adresse auf, erscheint „DNS-Eintrag zeigt nicht
   auf diesen Rechner“. Das nutzt den Namensdienst des Systems wie bisher `meldi_host()`.
 - Caddy liest Datei-Zertifikate nur beim Start. Erneuert wird also beim Start des Startfensters. Für Einsätze, die
@@ -303,7 +307,7 @@ Neue Datei **`deploy/Caddyfile.zertifikat`**:
   - Umgebungen: `DESEC_TOKEN` nur bei lego, nie bei Server oder Caddy
   - Entscheidungstabelle aus B.3 mit selbst erzeugten Zertifikaten (`cryptography`, abgelaufen, bald ablaufend,
     gültig) und einem Fake-lego (kleines Python-Skript als Kommando, Erfolg bzw. Fehler)
-  - `meldi_host()` nimmt den Namen aus `zertifikat.json`
+  - `meldi_host()` nimmt den ersten Namen aus `zertifikat.json`, ein Zertifikat für mehrere Namen wird mit allen `--domains` angefordert
 - `test_regeln.py`: In versionierten Dateien steht kein `dedyn.io`-Name außer dem Platzhalter. Das ergänzt
   `leak_check.py`, falls der das nicht schon abdeckt.
 - Kein UI-Test nötig, die Oberfläche der App ändert sich nicht.
@@ -333,8 +337,10 @@ Neue Datei **`deploy/Caddyfile.zertifikat`**:
 
 ## Nicht Teil dieses Plans
 
-- Fernzugriff über Mobilfunk (Schritt 3 ff. im Konzept, Vergleich der Transportwege in Abschnitt 6). Mit einem
-  eigenen Relay zeigt der A-Record später auf das Relay, das WLAN braucht dann einen lokalen DNS-Eintrag.
+- Fernzugriff über Mobilfunk (Schritt 3 ff. im Konzept, Vergleich der Transportwege in Abschnitt 6). Es gibt dann je
+  Einsatz eine Betriebsart, WLAN oder Mobilfunk, mit je einem eigenen Namen. `meldi.<name>` bleibt der WLAN-Name aus
+  diesem Plan. `zertifikat.json` und `lego` sollten deshalb so gebaut werden, dass später ein zweiter Name dazukommen
+  kann (Liste statt Einzelwert ist billig, ein Umbau später nicht).
 - Zusätzlicher Caddy-Port mit PROXY protocol für den Einstieg
 - Anzeige oder Bearbeitung von `zertifikat.json` im Startfenster. Vorerst von Hand anlegen, eine Oberfläche ggf.
   später.
