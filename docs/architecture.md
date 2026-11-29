@@ -43,8 +43,19 @@ ELW-Personal sieht sie sofort.
                  └───────────────────────────────────────────────────────────────────┘
 ```
 
-Externe Verbindungen gibt es **nur zur Einrichtung**: Whisper-Modelle herunterladen (`meldi download-model`)
-und ggf. Zertifikatserneuerung (Let's Encrypt). Im Einsatzbetrieb ist das System vollständig offline-fähig.
+Externe Verbindungen gibt es **nur zur Einrichtung und für das Zertifikat**:
+
+- Whisper-Modelle herunterladen (`meldi download-model`, bei der Installation).
+- **Zertifikatserneuerung**, nur mit `zertifikat.json` im Datenordner: `lego` spricht mit Let's Encrypt (ACME) und mit
+  der DNS-API von deSEC e.V., um den Challenge-Eintrag `_acme-challenge` zu setzen. Das passiert beim Start eines
+  Einsatzes, im laufenden Einsatz nur bei höchstens 7 Tagen Rest (einmal am Tag), und nur, wenn das Zertifikat fällig
+  ist. Übertragen werden die Namen, der Challenge-Eintrag, der
+  deSEC-Token (nur an deSEC) und ggf. die E-Mail-Adresse (nur an Let's Encrypt), keine Einsatzdaten. Schlägt es fehl,
+  läuft Meldi mit dem vorhandenen Zertifikat oder der lokalen CA weiter (Abschnitt 9,
+  [betrieb.md](betrieb.md#https-zertifikat)).
+
+Meldi prüft nie selbst auf Updates. Im Einsatzbetrieb ist das System vollständig offline-fähig. Ohne Internet lösen die
+Handys einen Namen bei deSEC allerdings nur über einen lokalen DNS-Eintrag im Router auf (Roadmap).
 
 ---
 
@@ -83,7 +94,7 @@ und ggf. Zertifikatserneuerung (Let's Encrypt). Im Einsatzbetrieb ist das System
 | `stt/` | Spracherkennung hinter einer Schnittstelle, unabhängig von Web und Datenbank | `base.py` (`SpeechToText`-Protokoll, `Transcript`), `whisper.py` (Engine, Audio-Dekodierung), `vocabulary.py` (Prompts), `postprocess.py` (Filter, Empfänger-Zuordnung) |
 | `models/` | Datenbankmodelle | `einsatz.py`, `user.py`, `zugang.py`, `message.py`, `anhang.py`, `audit.py` |
 | `schemas/` | Pydantic-Modelle der API (Ein-/Ausgabe) | `auth.py`, `zugang.py`, `message.py`, `speech.py` |
-| `starter/` | Startfenster (CustomTkinter): Einsatzordner wählen, Server und Caddy als Kindprozesse, Melder-QR-Code, Bestätigung beim Schließen. Kennt weder FastAPI noch die Datenbankmodelle | `ordner.py`, `prozesse.py`, `fenster.py`, `farben.py` |
+| `starter/` | Startfenster (CustomTkinter): Einsatzordner wählen, Server und Caddy als Kindprozesse, Zertifikat über lego, Melder-QR-Code, Bestätigung beim Schließen. Kennt weder FastAPI noch die Datenbankmodelle | `ordner.py`, `prozesse.py`, `zertifikat.py` (ohne Oberfläche), `fenster.py`, `farben.py` |
 | Querschnitt | Konfiguration, DB-Setup, App-Fabrik, CLI | `config.py`, `db.py`, `main.py` (`create_app`), `migrations.py`, `cli.py` |
 
 **Abhängigkeitsregel:** `api → services → models`; `api → stt`. `stt/` kennt weder FastAPI noch die Datenbank,
@@ -112,7 +123,7 @@ Kein Router, kein State-Management-Framework – bewusst klein gehalten.
 | Pfad | Zweck |
 |---|---|
 | `tools/stt_bench/` | Benchmark der Spracherkennung: synthetische Testaufnahmen (`synth.py`, lokale Piper-TTS) und Auswertung (`run.py`: Fehlerrate, Fachbegriffe, Empfänger-Zuordnung, Tempo) |
-| `deploy/` | `Caddyfile`, Startskripte für die Entwicklung (`start-dev.ps1`, `start-dev.sh`) |
+| `deploy/` | `Caddyfile` (lokale CA), `Caddyfile.zertifikat` (Zertifikat als Datei), Startskripte für die Entwicklung (`start-dev.ps1`, `start-dev.sh`) |
 
 ---
 
@@ -338,7 +349,8 @@ funktioniert. Mit echter Stimme und `large-v3-turbo` liegt die Wortfehlerrate be
 | Spracherkennung | Lokal mit Whisper. **Keine Web Speech API** (Chrome/Android sendet an Google, Safari an Apple). |
 | Externe Ressourcen | Keine CDNs, Schriften oder Telemetrie; erzwungen per CSP `default-src 'self'`. |
 | Offline | `MELDI_STT_LOCAL_FILES_ONLY=true`, `HF_HUB_OFFLINE=1` (in der Dienstkonfiguration gesetzt). |
-| Netz | uvicorn nur auf `127.0.0.1`; von außen ausschließlich über Caddy/HTTPS. |
+| Netz | uvicorn nur auf `127.0.0.1`; von außen ausschließlich über Caddy/HTTPS. Mit `zertifikat.json` ein Let's-Encrypt-Zertifikat für den WLAN-Namen (`meldi.<name>.dedyn.io`, zeigt auf die private WLAN-Adresse), sonst die lokale CA. Im Zertifikat-Betrieb stehen in den QR-Links immer der erste Name, nie eine IP. |
+| Zertifikat | `lego` holt es per DNS-01 über deSEC, kein offener Port. Der deSEC-Token steht nur in `zertifikat.json` und als `DESEC_TOKEN` in der Umgebung von lego, nie bei Server oder Caddy, nie auf der Kommandozeile oder im Log. Token-Richtlinie nur für TXT unter `_acme-challenge.meldi.<name>`. CAA-Eintrag: nur Let's Encrypt, nur das eigene ACME-Konto, nur `dns-01`. Der echte Name steht in keiner versionierten Datei (`tools/leak_check.py`). |
 | Anmeldung | **Zugang per QR-Code** je Einsatz und Rolle (4.1), serverseitig in `zugang_service` geprüft, auch für `GET /auth/funktionen`. Codes stehen nie im Log, in der Ablage oder im Browser-Speicher und nach dem Laden nicht mehr in der Adressleiste. Fehlversuche werden gezählt und geloggt. Das ELW sieht unter „Angemeldet“, wer im System ist, und kann jeden Code ersetzen. Namen sind weiter nicht geprüft. |
 | Session | Zufallstoken (256 bit) im Cookie `HttpOnly; Secure; SameSite=Strict`; in der DB nur SHA-256; Abmelden beendet serverseitig. |
 | Rechte | Die Rolle folgt aus dem Code. Serverseitig je Endpunkt (`ElwAnmeldung`, `LeseAnmeldung`, `MeldeAnmeldung` in `api/deps.py`); WebSocket prüft Rolle beim Verbindungsaufbau. Melder sehen nur eigene Nachrichten der aktuellen Anmeldung. |
@@ -391,7 +403,7 @@ Umgebungsvariablen mit Präfix `MELDI_` oder `backend/.env` (Vorlage: `backend/.
 | Unit | `tests/test_postprocess.py`, `test_audio.py` | Halluzinationsfilter, Empfänger-Zuordnung, Dekodierung von webm/opus, mp4/aac, ogg, wav |
 | API | `tests/test_api.py` | Anmeldung, Rechte, lfd. Nr., Audit, WebSocket, Transcribe (mit `FakeSTT`), Header |
 | Ablage | `tests/test_ablage.py`, `test_foto.py` | Ordner und Dateien je Nachricht, Übernahme/Löschen vorläufiger Uploads, Rollback, Sende-ID, fehlende Uploads, Fotos (GPS, Metadaten, Grenzen) |
-| Startfenster | `tests/test_starter.py` | Ordner analysieren, Kennungsdatei, Kindprozesse (ohne Tk) |
+| Startfenster | `tests/test_starter.py` | Ordner analysieren, Kennungsdatei, Kindprozesse (ohne Tk), Zertifikat mit Fake-lego und selbst erzeugten Zertifikaten |
 | Migrationen | `tests/test_migrations.py` | Upgrade/Downgrade gegen eine Datenbank mit Daten (Fremdschlüssel bei Batch-Migrationen) |
 | Modell (langsam) | `tests/test_whisper.py` | Echte Erkennung + Stille ohne Halluzination (`MELDI_TEST_WHISPER=1`) |
 | Qualität | `tools/stt_bench` | Modellvergleich auf Testaufnahmen |
@@ -462,8 +474,10 @@ zusätzlich zur Datenbank als Ordner abgelegt (`services/ablage.py`):
 │        └── LAN ── ELW-Rechner (Windows)             │
 │                    ├─ Startfenster (meldi-start)    │
 │                    │   ├─ Kind: Caddy   :443/:80      │
-│                    │   └─ Kind: uvicorn 127.0.0.1:8000│
-│                    ├─ data/ (einsaetze/, models/)     │
+│                    │   ├─ Kind: uvicorn 127.0.0.1:8000│
+│                    │   └─ Kind: lego (nur bei Bedarf) │
+│                    ├─ data/ (einsaetze/, models/,     │
+│                    │         zertifikat/)             │
 │                    └─ Kabel ── NAS (Einsatzablage)    │
 └─────────────────────────────────────────────────────┘
          ┆ optional: WireGuard-VPN für Melder außer WLAN-Reichweite
@@ -474,7 +488,38 @@ zusätzlich zur Datenbank als Ordner abgelegt (`services/ablage.py`):
 | Frage | Empfehlung | Details |
 |---|---|---|
 | Wie erreichen die Handys den ELW? | PoC: ELW-WLAN. Größere Einsatzstellen: WireGuard-VPN. **Kein offener Port** (Mobilfunk meist ohne feste/öffentliche IP; sonst Daten offen im Internet). | [betrieb.md](betrieb.md#netzwerk) |
-| Woher kommt das Zertifikat? | PoC: lokale CA (`tls internal`). Betrieb mit Privathandys: eigene Subdomain + Let's Encrypt per DNS-Challenge (keine Installation auf den Handys). | [betrieb.md](betrieb.md#https-zertifikat) |
+| Woher kommt das Zertifikat? | Betrieb mit Privathandys: `meldi.<name>.dedyn.io` + Let's Encrypt per DNS-Challenge über deSEC, geholt von `lego` (keine Installation auf den Handys, E15). Rückfall und Testgeräte: lokale CA (`tls internal`). | [betrieb.md](betrieb.md#https-zertifikat) |
+
+**Zertifikat über deSEC** (`starter/zertifikat.py`, nur mit `zertifikat.json`):
+
+| Datei | Inhalt |
+|---|---|
+| `deploy/bin/lego.exe` | lego v5.7.0 (MIT), offizielles Release mit Prüfsumme in `WERKZEUGE` (`tools/paket.py`), Lizenz unter `lizenzen/lego-LICENSE.txt` |
+| `deploy/Caddyfile.zertifikat` | Seite `https://{$MELDI_HOST}` mit `tls {$MELDI_TLS_CERT} {$MELDI_TLS_KEY}`, `https://localhost` weiter mit `tls internal`. Teil ab `encode` gleich wie in `deploy/Caddyfile` |
+| `<MELDI_DATA_DIR>/zertifikat.json` | `namen` (der erste ist der WLAN-Name), `desec_token`, optional `email` und `server`. Von Hand angelegt, überlebt Updates |
+| `<MELDI_DATA_DIR>/zertifikat/` | von lego: `accounts/` (ACME-Konto), `certificates/meldi.crt` (mit Zwischenzertifikat) und `meldi.key` |
+| `<MELDI_DATA_DIR>/logs/lego.log` | Ausgabe von lego |
+
+Ablauf beim Start eines Einsatzes:
+
+- Ohne `zertifikat.json` wie bisher `deploy/Caddyfile`. Ist sie fehlerhaft, ebenso, mit roter Meldung.
+- `lego --log.format text run --accept-tos --path <data>/zertifikat --dns desec --cert.name meldi --domains <name> …
+  [--email …] [--server …] --force-cert-domains --no-random-sleep --renew-days 30`, Token als `DESEC_TOKEN`.
+  `--force-cert-domains` stellt bei geänderter Namensliste neu aus, ARI bleibt an.
+- Ohne brauchbares Zertifikat (fehlt, abgelaufen, erster Name fehlt, Staging ohne Staging-Server) läuft lego vor dem
+  Start von Caddy, höchstens 180 s und abbrechbar („Ohne Zertifikat starten“, Schließen). Liegt schon ein Zertifikat
+  da, mit `--renew-force`. Klappt es nicht, startet Caddy mit der lokalen CA. lego läuft unter Windows wie Server und
+  Caddy in einem Job-Objekt, `DESEC_PROPAGATION_TIMEOUT=90` liegt klar unter jeder Zeitgrenze.
+- Mit brauchbarem Zertifikat startet Caddy sofort mit `Caddyfile.zertifikat`. Bei höchstens 30 Tagen Rest oder
+  geänderter Namensliste erneuert lego danach im Hintergrund. Weil Caddy Datei-Zertifikate nur beim Start liest,
+  startet das Startfenster Caddy nach einer Erneuerung neu (Zeitgrenze 600 s). Im laufenden Einsatz erneuert es nur
+  bei höchstens 7 Tagen Rest, höchstens einmal am Tag. Sonst startet lego gar nicht.
+- Caddy bekommt `MELDI_HOST` (erster Name, auch gegen ein gesetztes `MELDI_HOST`), `MELDI_TLS_CERT` und `MELDI_TLS_KEY`
+  (mit Schrägstrichen). `MELDI_ADRESSE` für die QR-Links wird `https://<erster Name>`.
+- Anzeige im Startfenster, im Takt neu bewertet: Gültigkeit, rot nach Ablauf, gelbe Hinweise unter 14 Tagen Rest, bei
+  einem Staging-Zertifikat, bei einem Namen, der am ELW-Rechner nicht auf eine eigene Adresse oder `127.x` auflöst
+  (Prüfung höchstens 3 s), und bei einem Zertifikat älter als 120 Tage (deSEC löscht Namen nach sechs Monaten ohne
+  Änderung).
 
 ---
 
@@ -488,7 +533,7 @@ zusätzlich zur Datenbank als Ordner abgelegt (`services/ablage.py`):
 | E4 | **faster-whisper `large-v3-turbo`, int8, CPU** | Mit echter Stimme deutlich genauer als kleinere Modelle, ~3 s pro Meldung bei 8 Threads (siehe Messung) | Kleinere Whisper-Modelle (mehr Fehler), `large-v3` (nicht genauer, 50 % langsamer), andere Engines (schwächer bei Fachbegriffen) |
 | E5 | **Python/FastAPI + SQLite** | Whisper-Ökosystem in Python; SQLite ohne Serverbetrieb, eine Datei, WAL reicht für einen ELW | PostgreSQL (Betriebsaufwand), Node-Backend (Whisper-Anbindung umständlich) |
 | E6 | **Kein Docker**, Start über das Startfenster | Office-PC mit Windows; der Server soll genau so lange laufen, wie das Fenster offen ist | Docker Compose; Windows-Dienste (laufen ohne Fenster weiter) |
-| E7 | **Caddy** als TLS-Proxy | Eine Datei, automatisches HTTPS (lokale CA oder Let's Encrypt), auch unter Windows | nginx (Zertifikatsverwaltung manuell), TLS in uvicorn |
+| E7 | **Caddy** als TLS-Proxy | Eine Datei, lokale CA eingebaut, nimmt ein Zertifikat auch als Datei (E15), läuft unter Windows | nginx (Zertifikatsverwaltung manuell), TLS in uvicorn |
 | E8 | **Vue 3 ohne UI-Framework** | Kleine Bundles für Handys, keine externen Ressourcen, wenig Abhängigkeiten | React/Komponentenbibliotheken |
 | E9 | **Serverzeit maßgeblich**, Handyzeit informativ | Handyuhren weichen ab; eine Zeitquelle für die Dokumentation | Handyzeit als Erfassungszeit |
 | E10 | **Audit append-only** statt Überschreiben | Nachvollziehbarkeit wie beim Vordruck (Durchschläge) | Nur „zuletzt geändert“ |
@@ -496,6 +541,7 @@ zusätzlich zur Datenbank als Ordner abgelegt (`services/ablage.py`):
 | E12 | **Datenbank lokal, Ablage auf der NAS** | SQLite im WAL-Modus braucht ein lokales Laufwerk; die lesbare Einsatzakte gehört auf die NAS | Datenbank auf der NAS |
 | E13 | **Ablage ohne Puffer** | Die NAS steht per Kabel neben dem Rechner; bei Ausfall wird ein lokaler Einsatz geöffnet | Erst lokal sichern, dann auf die NAS übertragen |
 | E14 | **Zugang per QR-Code je Einsatz und Rolle** | Nichts zu merken oder zu verwalten, Codes verfallen mit dem Einsatz, das ELW gibt sie aus und kann sie ersetzen. Funktioniert ohne Benutzerliste auch mit Kräften anderer Wehren | PIN je Benutzer (bis Phase 4, Benutzerverwaltung nötig), freie Rollenwahl ohne Prüfung (Phase 5) |
+| E15 | **lego mit Datei-Zertifikat** statt Caddy-Build mit DNS-Modul | Das offizielle Caddy-Release enthält kein deSEC-Modul. Ein eigenes Build mit `xcaddy` bräuchte Go und ließe sich nicht als offizielles Release mit fester Prüfsumme in `WERKZEUGE` halten. lego (Provider `desec`) kommt wie Caddy und uv als offizielles Release mit Prüfsumme ins Paket. Nur lego sieht den deSEC-Token. Preis: Caddy liest Datei-Zertifikate nur beim Start, nach einer Erneuerung startet das Startfenster Caddy neu | Caddy mit DNS-Modul (`xcaddy` oder Download mit Plugin von caddyserver.com), Challenge per `http-01`/`tls-alpn-01` (offener Port, im ELW-WLAN von außen nicht erreichbar) |
 
 ---
 
@@ -506,7 +552,9 @@ zusätzlich zur Datenbank als Ordner abgelegt (`services/ablage.py`):
 | Fachbegriffe/Dialekt schlecht erkannt | Melder müssen mehr tippen | Echte Aufnahmen sammeln, Vokabular erweitern, ggf. Fine-Tuning |
 | ELW-Rechner langsamer als gemessen | Wartezeit > 5 s | Auf Zielhardware messen (≥ 8 Threads); Warteschlange im UI sichtbar |
 | Ähnlich klingende Empfänger (Einsatzleitwagen ↔ Einsatzleiter) | Falscher Empfänger übernommen | Melder sieht Ergebnis vor dem Senden; Sprachregelung „ELW“; ggf. höhere Schwelle |
-| HTTPS mit Privathandys | Ohne vertrautes Zertifikat kein Mikrofon | Let's-Encrypt-Variante umsetzen |
+| HTTPS mit Privathandys | Ohne vertrautes Zertifikat kein Mikrofon | Let's Encrypt über deSEC (E15). Schlägt das Holen fehl, Rückfall auf die lokale CA mit roter Meldung im Startfenster |
+| Zertifikat oder Name verfällt | Startet der ELW-Rechner lange nicht mit Internet, läuft das Zertifikat ab (Let's Encrypt verkürzt bis 2028 auf 45 Tage), und deSEC löscht den Namen nach sechs Monaten ohne Änderung | Erneuerung bei jedem Start ab 30 Tagen Rest, gelbe Hinweise im Startfenster, Warnmail von deSEC an ein gelesenes Funktionspostfach |
+| Einsatz ohne Internet | Die Handys lösen den Namen bei deSEC nicht auf | Lokaler DNS-Eintrag im Router, sonst offen (Roadmap) |
 | Caddy-Konfiguration und Windows-Skripte noch nicht auf Zielsystem getestet | Inbetriebnahme hakt | Test auf ELW-Rechner (Roadmap) |
 | Weitergegebener QR-Code | Wer ein Foto des Codes hat, kommt bis zum Einsatzende hinein; Namen sind nicht geprüft | Kurzanleitung: nicht per Messenger, Ausdrucke vernichten. ELW prüft „Angemeldet“ und ersetzt den Code bei Verdacht |
 | Gelöschter Einsatzordner | Audio und Fotos verloren, Texte neu schreibbar | NAS-Rechte, Snapshots, Warnung im Startfenster, Neuaufbau |
