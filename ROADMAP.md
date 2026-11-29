@@ -1,6 +1,6 @@
 # Roadmap
 
-Stand: 09.11.2026 · Architektur: [docs/architecture.md](docs/architecture.md) · Betrieb: [docs/betrieb.md](docs/betrieb.md)
+Stand: 29.11.2026 · Architektur: [docs/architecture.md](docs/architecture.md) · Betrieb: [docs/betrieb.md](docs/betrieb.md)
 
 Hier stehen nur offene Themen. Was fertig ist, steht im Code, in der Doku und in der Git-Historie.
 
@@ -129,3 +129,4 @@ Ziel: Meldi läuft auf dem echten ELW-Rechner mit NAS, Netz und Handys und ist e
 | Nachricht im ELW korrigieren | Erkennungsfehler berichtigen, Original bleibt im Protokoll. Derzeit nicht nötig, korrigiert wird in EDP Web |
 | Rückmeldung an den Melder | „im ELW gelesen“ bzw. „erledigt“. Alternative: Der Melder schickt seine Telefonnummer mit, damit das ELW ihn erreicht |
 | Akustische und optische Signale | Bei neuen Nachrichten, konfigurierbar (z.B. nur für bestimmte Empfänger) |
+| Fernzugriff über NetBird (TLS-Durchleitung), Zugang per QR-Code | Handys erreichen das ELW über Mobilfunk ohne VPN-App und ohne Kosten, der Anbieter sieht keine Inhalte. Der QR-Zugangscode regelt zugleich den Zugriff im WLAN. Entwurf: [docs/konzept-fernzugriff.md](docs/konzept-fernzugriff.md) |
