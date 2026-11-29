@@ -22,6 +22,8 @@ müssen nicht vorhanden sein.
    - legt die Verknüpfung „Meldi“ auf dem Desktop an,
    - fragt nach der Firewall-Regel: eingehend TCP 443 und 80, **nur für das private Netz**.
 3. Wird der Rechner unter einer anderen Adresse erreicht als seiner ersten IP, die Umgebungsvariable `MELDI_HOST` setzen.
+   Mit einem Zertifikat über deSEC gilt stattdessen der erste Name aus `zertifikat.json` (siehe
+   [HTTPS-Zertifikat](#https-zertifikat)).
 4. NAS einrichten (siehe [NAS](#nas)).
 
 **Ablage auf dem Rechner:**
@@ -31,6 +33,7 @@ müssen nicht vorhanden sein.
 | `C:\Meldi\versionen\<Version>\` | App mit eigenem `.venv`. Die letzten drei Versionen bleiben erhalten |
 | `C:\Meldi\aktiv` | Verweis auf die laufende Version |
 | `C:\Meldi\data\` | Datenbanken, Modelle, Logs, Sicherungen. `data\` meint unten immer diesen Ordner |
+| `C:\Meldi\data\zertifikat.json`, `data\zertifikat\` | Nur mit Zertifikat über deSEC: Einstellungen mit Token, Konto und Zertifikat von lego |
 | `C:\Meldi\python\`, `C:\Meldi\uv-cache\` | Python und Paket-Zwischenspeicher, lassen sich neu herunterladen |
 
 **Modell ohne Internet:** Den Ordner `data\models\` eines anderen Rechners vor der Installation nach `C:\Meldi\data\models\`
@@ -52,7 +55,8 @@ Stand bleibt unter `data\sicherung\vor-rueckweg-<Zeit>\` liegen.
 ### Aus dem Quellcode (Entwicklung)
 
 Braucht uv und Node.js: `npm ci; npm run build` in `frontend\`, `uv sync` und `uv run meldi download-model` in `backend\`,
-`caddy.exe` nach `deploy\bin\`. Gestartet wird über `backend\.venv\Scripts\meldi-start.exe`.
+`caddy.exe` nach `deploy\bin\`, für das Zertifikat über deSEC auch `lego.exe` (oder lego im `PATH`). Gestartet wird
+über `backend\.venv\Scripts\meldi-start.exe`.
 
 ## Einsatz starten
 
@@ -123,12 +127,15 @@ bleibt lokal.
 
 ## HTTPS-Zertifikat
 
-Browser geben das Mikrofon nur über HTTPS frei.
+Browser geben das Mikrofon nur über HTTPS frei. Für Privathandys ist Variante B gedacht: Das Startfenster holt ein
+Zertifikat von Let's Encrypt, dem die Handys ohne Installation vertrauen. Ohne Einrichtung oder wenn das nicht klappt,
+nimmt Caddy die lokale Zertifizierungsstelle (Variante A).
 
-### Variante A: lokale Zertifizierungsstelle (PoC, Testgeräte)
+### Variante A: lokale Zertifizierungsstelle (Rückfall, Testgeräte)
 
 `deploy/Caddyfile` nutzt `tls internal`. Caddy erzeugt dabei eine eigene Zertifizierungsstelle. Deren
-Root-Zertifikat muss einmalig auf jedem Gerät installiert werden.
+Root-Zertifikat muss einmalig auf jedem Gerät installiert werden. So startet Caddy, wenn es keine `zertifikat.json`
+gibt (Variante B) oder kein brauchbares Zertifikat.
 
 **Wo das Root-Zertifikat liegt:**
 - Windows: `%AppData%\Caddy\pki\authorities\local\root.crt`
@@ -143,22 +150,135 @@ installieren → CA-Zertifikat*
 
 Für Privathandys im Dauerbetrieb ist das unpraktisch.
 
-### Variante B: eigene Subdomain + Let's Encrypt (empfohlen für Privathandys)
+### Variante B: Let's Encrypt über deSEC (empfohlen für Privathandys)
 
 **Prinzip:**
-- Beispiel: `melder.ff-beispiel.de`. Der DNS-Eintrag zeigt auf die **private** IP des ELW-Rechners,
-  also seine Adresse im WLAN bzw. VPN.
-- Das Zertifikat wird per DNS-API bestätigt. Dafür muss **kein Port geöffnet** werden.
-- Handys vertrauen dem Zertifikat ohne jede Installation.
+- Die Handys öffnen `https://meldi.<name>.dedyn.io/`. Der Name zeigt auf die **private** Adresse des ELW-Rechners im
+  ELW-WLAN. deSEC e.V. betreibt `dedyn.io` kostenlos.
+- Das Startfenster holt das Zertifikat mit `lego` (`deploy\bin\lego.exe`, im Paket enthalten) per DNS-Challenge: lego
+  legt bei deSEC kurz einen TXT-Eintrag unter `_acme-challenge.meldi.<name>` an, Let's Encrypt prüft ihn. Dafür muss
+  **kein Port geöffnet** werden.
+- Caddy liefert das Zertifikat als Datei aus (`deploy/Caddyfile.zertifikat`). Am ELW-Rechner selbst geht
+  `https://localhost` weiter mit der lokalen Zertifizierungsstelle.
+- Internet braucht nur lego, und nur, wenn das Zertifikat fällig ist. Dabei gehen keine Einsatzdaten hinaus, nur die
+  Namen und der Challenge-Eintrag. Im Betrieb ist das die einzige Verbindung nach außen, das Sprachmodell kommt nur
+  bei der Installation. Auf Updates prüft Meldi nie.
 
-**Voraussetzungen und Einschränkungen:**
-- Caddy braucht ein Build mit dem DNS-Modul des eigenen Anbieters (z.B. Hetzner, Cloudflare, IONOS). Das
-  Build gibt es auf caddyserver.com/download mit dem passenden Plugin.
-- Die Erneuerung alle ~60 Tage braucht kurz Internet.
-- Router mit DNS-Rebind-Schutz (z.B. FritzBox) brauchen eine Ausnahme für die Domain.
-- Ohne Internet im Einsatz muss der ELW-Router den Namen lokal auflösen (lokaler DNS-Eintrag).
+#### Einrichtung (einmalig)
 
-**Umstellung:** Im `Caddyfile` die `tls internal`-Zeile durch den auskommentierten `tls { dns … }`-Block ersetzen.
+1. **deSEC-Konto** auf desec.io für die Feuerwehr anlegen, mit einem **Funktionspostfach, das gelesen wird**: Dort
+   kommt die Warnung vor dem Verfall an (siehe unten). Je Konto gibt es einen Namen direkt unter `dedyn.io`. Einen
+   neutralen Namen ohne Bezug zu Feuerwehr oder Ort wählen, denn Zertifikate stehen in öffentlichen
+   Certificate-Transparency-Logs.
+2. **Subdomain** `meldi.<name>.dedyn.io` verwenden, nicht den Namen selbst. Daneben bekommt der spätere
+   Mobilfunk-Betrieb `mobil.<name>` ([Konzept Fernzugriff](konzept-fernzugriff.md)). Subdomains zählen bei deSEC nicht
+   als weiterer Name.
+3. **Feste Adresse:** Im ELW-Router eine DHCP-Reservierung für den ELW-Rechner einrichten. Im deSEC-Webinterface einen
+   A-Record für `meldi.<name>` auf diese WLAN-Adresse anlegen, von Hand und ohne DynDNS.
+4. **Token** bei deSEC anlegen, ohne Recht zur Token-Verwaltung. Mit Token-Richtlinien beschränken: eine
+   Standard-Richtlinie ohne Schreibrecht und eine mit Schreibrecht nur für Domain `<name>.dedyn.io`, Subname
+   `_acme-challenge.meldi`, Typ `TXT`. So kann der Token weder den A-Record noch andere Namen ändern.
+5. **`zertifikat.json`** in `data\` anlegen (UTF-8, der Windows-Editor reicht):
+
+   ```json
+   {
+     "namen": ["meldi.<name>.dedyn.io"],
+     "desec_token": "<Token aus Schritt 4>",
+     "email": "<Funktionspostfach>"
+   }
+   ```
+
+   | Feld | Pflicht | Bedeutung |
+   |---|---|---|
+   | `namen` | ja | Liste mit mindestens einem DNS-Namen. Der erste ist der WLAN-Name: Mit ihm beginnen die Links in den QR-Codes, auch wenn `MELDI_HOST` gesetzt ist. Ein Zertifikat gilt für alle Namen der Liste |
+   | `desec_token` | ja | Token aus Schritt 4 |
+   | `email` | nein | Kontaktadresse des Kontos bei Let's Encrypt. Wenn, dann ein Funktionspostfach, nie eine private Adresse |
+   | `server` | nein | ACME-Server als Kurzname oder `https://`-Adresse, z.B. `letsencrypt-staging` zum Ausprobieren. Ohne Angabe Let's Encrypt |
+
+   Die Datei liegt im Datenordner und bleibt bei Updates erhalten. Ist sie fehlerhaft, nennt das Startfenster den Grund,
+   nie den Token.
+6. **Router:** Im ELW-Router eine Ausnahme vom DNS-Rebind-Schutz für `meldi.<name>.dedyn.io` eintragen (FRITZ!Box:
+   *Heimnetz → Netzwerk → Netzwerkeinstellungen*). Sonst verwirft der Router die Antwort mit der privaten Adresse, und
+   die Handys finden den Rechner nicht.
+7. **`hosts`-Eintrag** am ELW-Rechner: `C:\Windows\System32\drivers\etc\hosts` als Administrator öffnen und die Zeile
+   `127.0.0.1 meldi.<name>.dedyn.io` ergänzen. Dann öffnet „Im Browser öffnen“ die ELW-Ansicht auch ohne Internet und
+   ohne Router.
+8. **Erster Start mit Internet:** Einen Übungseinsatz starten. Das Startfenster zeigt „Zertifikat wird geholt…“, danach
+   „Zertifikat: gültig bis …“ und die Adresse `https://meldi.<name>.dedyn.io/`. Ein Handy im ELW-WLAN öffnet die Seite
+   ohne Warnung.
+9. **CAA-Eintrag erst jetzt:** Er erlaubt nur Let's Encrypt, nur das eigene Konto und nur die DNS-Challenge. Dann
+   bekommt niemand sonst ein Zertifikat für den Namen, auch nicht, wer später das Relay betreibt. Die Konto-URI entsteht
+   beim ersten Lauf von lego, deshalb diese Reihenfolge. Sie steht im Feld `accountURL` (unter `registration`) in
+   `data\zertifikat\accounts\acme-v02.api.letsencrypt.org\<email>\account.json`. Ohne `email` heißt der Ordner
+   `noemail@example.com`. Im deSEC-Webinterface am Namen selbst (Subname leer, gilt so auch für `meldi.<name>` und
+   später `mobil.<name>`) eintragen:
+
+   ```
+   0 issue "letsencrypt.org; accounturi=<accountURL>; validationmethods=dns-01"
+   ```
+
+   Ein neues Konto bei Let's Encrypt braucht danach einen neuen CAA-Eintrag. Das passiert, wenn `email` oder `server`
+   in `zertifikat.json` geändert wird oder `data\zertifikat\accounts\` verloren geht.
+
+#### Was das Startfenster beim Start tut
+
+Bei jedem Einsatzstart liest das Startfenster `zertifikat.json` und das vorhandene Zertifikat
+(`data\zertifikat\certificates\meldi.crt` und `.key`). Brauchbar ist es, wenn es noch gilt und den ersten Namen enthält.
+Ein Test-Zertifikat (Staging) ist nur brauchbar, solange `server` in `zertifikat.json` Staging ist.
+
+| Lage | Was passiert | Zeile „Zertifikat“ |
+|---|---|---|
+| keine `zertifikat.json` | Variante A, wie ohne Einrichtung | nicht angezeigt |
+| `zertifikat.json` fehlerhaft | Variante A, lego läuft nicht. Rote Meldung | „lokale Zertifizierungsstelle“ |
+| brauchbar, mehr als 30 Tage Rest, Namen unverändert | Caddy startet mit dem Zertifikat. lego startet nicht, kein Internet nötig | „gültig bis …“ |
+| brauchbar, höchstens 30 Tage Rest oder Namensliste geändert | Caddy startet sofort mit dem vorhandenen Zertifikat. lego erneuert danach im Hintergrund. Bei Erfolg startet Caddy kurz neu, die Handys verlieren kurz die Verbindung und bauen sie selbst wieder auf | „gültig bis …, wird erneuert…“, bei Misserfolg „…, Erneuerung fehlgeschlagen: …“ |
+| kein brauchbares Zertifikat | lego läuft vor dem Start, höchstens 180 s („Zertifikat wird geholt…“). „Ohne Zertifikat starten“ oder Schließen des Fensters bricht ab. Ein vorhandenes, unbrauchbares Zertifikat stellt lego neu aus. Bei Misserfolg Variante A, rote Meldung | „gültig bis …“ bzw. „keins, lokale Zertifizierungsstelle“ |
+
+lego schreibt nach `data\logs\lego.log`, die Erneuerung im Hintergrund gibt nach 600 s auf. Beim Schließen des
+Startfensters bricht ein laufendes lego ab. Meldet lego Erfolg, passt das Zertifikat aber nicht (z.B. fehlt ein Name),
+zeigt das Fenster das als fehlgeschlagene Erneuerung. Im laufenden Einsatz erneuert Meldi nur, wenn das Zertifikat in
+höchstens 7 Tagen abläuft, höchstens einmal am Tag und mit kurzem Neustart von Caddy. Der Rechner sollte also in den
+letzten 30 Tagen vor Ablauf einmal mit Internet starten. Let's Encrypt verkürzt die Laufzeit bis 2028 schrittweise auf 45 Tage, die 30 Tage sind
+dafür schon ausgelegt.
+
+#### Meldungen im Startfenster
+
+| Meldung | Bedeutung | Was tun |
+|---|---|---|
+| rot: „zertifikat.json fehlerhaft: …“ | Die Datei ist kein gültiges JSON, nicht UTF-8 oder ein Feld fehlt bzw. ist ungültig | Datei nach dem genannten Grund korrigieren, Startfenster schließen und neu öffnen |
+| rot: „Kein Zertifikat: Handys ohne installiertes Zertifikat kommen nicht hinein (…)“ | lego hat kein Zertifikat bekommen, in Klammern die Ursache. Es läuft Variante A | Internet prüfen, `data\logs\lego.log` lesen, Token und Namen prüfen, dann neu starten. Bis dahin kommen nur Handys mit installiertem Root-Zertifikat hinein |
+| rot: „Zertifikat abgelaufen: …“ | Das Zertifikat ist im laufenden Betrieb abgelaufen, die Handys zeigen eine Warnung | Internet herstellen, Meldi erneuert dann innerhalb eines Tages selbst, oder neu starten |
+| gelb: „Erneuerung fehlgeschlagen, Internet prüfen.“ | Das Zertifikat gilt noch weniger als 14 Tage, die Erneuerung hat nicht geklappt | Bald mit Internet neu starten, die Ursache steht in der Zeile „Zertifikat“ und in `lego.log` |
+| gelb: „Zertifikat läuft am … ab.“ | Weniger als 14 Tage Rest, noch kein Versuch fehlgeschlagen | Mit Internet starten |
+| gelb: „Test-Zertifikat (Staging): Handys vertrauen ihm nicht.“ | `server` ist Staging | Nach dem Ausprobieren `server` entfernen |
+| gelb: „DNS-Eintrag zeigt nicht auf diesen Rechner (…)“ | Der Name löst am ELW-Rechner weder auf eine eigene Adresse noch auf `127.0.0.1` auf | A-Record bei deSEC und WLAN-Adresse (DHCP-Reservierung) vergleichen, `hosts`-Eintrag prüfen |
+| gelb: „Das Zertifikat wurde seit über vier Monaten nicht erneuert. …“ | Das Zertifikat ist älter als 120 Tage, deSEC droht den Namen zu löschen | Mit Internet starten oder auf die Warnmail von deSEC reagieren |
+
+Die DNS-Prüfung nutzt den Namensdienst des ELW-Rechners und wartet höchstens 3 s. Mit dem `hosts`-Eintrag ist sie immer erfüllt. Ob die Handys
+den Namen auflösen, zeigt nur ein Test mit einem Handy.
+
+#### Verfall bei deSEC
+
+Namen, die sechs Monate lang nicht geändert werden, löscht deSEC nach einer Warnmail mit vier Wochen Frist. Jede
+Erneuerung des Zertifikats ändert den `_acme-challenge`-Eintrag und hält den Namen aktiv. Wird der ELW-Rechner länger
+nicht mit Internet gestartet, muss jemand auf die Warnmail reagieren, sonst sind Name und A-Record weg.
+
+#### Ausprobieren ohne Rate-Limits
+
+Let's Encrypt stellt für dieselben Namen nur wenige Zertifikate pro Woche aus. Zum Ausprobieren von Token, Router und
+Ablauf deshalb erst `"server": "letsencrypt-staging"` in `zertifikat.json` setzen. Die Testzertifikate kennen die
+Handys nicht, die Warnung im Browser ist dann richtig. Das vor dem CAA-Eintrag tun: Das Testkonto hat eine andere
+Konto-URI, mit CAA-Eintrag scheitert es. Danach `server` entfernen: Meldi erkennt das Testzertifikat und holt beim
+nächsten Start ein echtes.
+
+Die Grenzen von deSEC für Änderungen (u.a. 15 je Minute, 100 je Stunde) spielen für Meldi keine Rolle.
+
+#### Grenzen
+
+- **Ohne Internet** lösen die Handys den Namen nicht auf, denn der A-Record liegt bei deSEC. Das geht dann nur mit
+  einem lokalen DNS-Eintrag im ELW-Router, falls er das kann. Noch nicht gelöst, siehe [Roadmap](../ROADMAP.md).
+- **Aufruf per IP** ergibt eine Zertifikatswarnung, das Zertifikat gilt nur für die Namen. Die QR-Codes enthalten
+  immer den Namen.
 
 ## Einsatzbetrieb
 
@@ -166,6 +286,10 @@ Für Privathandys im Dauerbetrieb ist das unpraktisch.
   `HF_HUB_DISABLE_TELEMETRY=1`.
 - Die Logs liegen unter `data\logs\`.
 - Ob das Modell geladen ist, zeigt das Startfenster.
+- Mit Zertifikat über deSEC verbindet sich lego mit Let's Encrypt und deSEC, aber nur, wenn das Zertifikat fällig ist.
+  Ohne Internet gibt es vor dem Start nach höchstens 180 s auf (oder sofort mit „Ohne Zertifikat starten“), der
+  Einsatz läuft trotzdem (siehe
+  [HTTPS-Zertifikat](#was-das-startfenster-beim-start-tut)).
 
 ## Datenschutz im Betrieb
 
@@ -177,6 +301,9 @@ Für Privathandys im Dauerbetrieb ist das unpraktisch.
   Datenschutzbeauftragten festlegen. Bis es eine Exportfunktion gibt, wird die Datei manuell gesichert bzw. gelöscht.
 - `data\sicherung\` enthält nach jedem Update Kopien aller Einsatz-Datenbanken. Wer einen Einsatz löscht, muss ihn auch dort
   löschen.
+- `data\zertifikat.json` enthält den deSEC-Token, `data\zertifikat\` die privaten Schlüssel von Zertifikat und
+  Let's-Encrypt-Konto. Nicht kopieren, verschicken oder in einen Fehlerbericht hängen. Server und Caddy sehen den Token
+  nie, er steht in keinem Log.
 - `MELDI_STT_KEEP_AUDIO` im Einsatz **niemals** aktivieren. Testaufnahmen in `data\audio\` nach der
   Auswertung löschen.
 
@@ -193,3 +320,7 @@ Dokumentation und lässt sich einfach kopieren, z.B. nach dem Einsatz auf einen 
 
 Die Datenbank eines Einsatzes ist `data\einsaetze\<kennung>\meldi.db`. Zusammen mit `-wal` und `-shm` sichern, oder
 bei geschlossenem Startfenster kopieren. Die Modelle in `data\models\` lassen sich jederzeit neu herunterladen.
+
+`data\zertifikat.json` und `data\zertifikat\` verschlüsselt mitsichern. Ein Zertifikat holt lego jederzeit neu, ein
+verlorenes Let's-Encrypt-Konto aber bedeutet einen neuen CAA-Eintrag (Schritt 9 unter
+[Einrichtung](#einrichtung-einmalig)).

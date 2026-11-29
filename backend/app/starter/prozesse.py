@@ -8,13 +8,17 @@ import shutil
 import socket
 import subprocess
 import sys
+import threading
 import urllib.error
 import urllib.request
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
 from app.config import BACKEND_DIR, PROJECT_DIR
+from app.starter import job, zertifikat
+from app.starter.job import Job
 from app.starter.ordner import Startauftrag
 
 log = logging.getLogger("meldi.starter")
@@ -24,105 +28,30 @@ HEALTH_URL = "http://127.0.0.1:8000/api/health"
 ZUGANG_URL = "http://127.0.0.1:8000/api/zugang/starter"
 LOKALE_ADRESSE = "http://localhost:8000/"
 STARTER_TOKEN = "MELDI_STARTER_TOKEN"
+CADDYFILE = PROJECT_DIR / "deploy" / "Caddyfile"
+CADDYFILE_ZERTIFIKAT = PROJECT_DIR / "deploy" / "Caddyfile.zertifikat"
 # Eine Windows-Proxy-Einstellung darf die Abfrage von localhost nicht umleiten.
 _OHNE_PROXY = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 
 if WINDOWS:
-    import ctypes
     import msvcrt
-    from ctypes import wintypes
-
-    _kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
-    _kernel32.CreateJobObjectW.argtypes = (ctypes.c_void_p, wintypes.LPCWSTR)
-    _kernel32.CreateJobObjectW.restype = wintypes.HANDLE
-    _kernel32.SetInformationJobObject.argtypes = (wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD)
-    _kernel32.SetInformationJobObject.restype = wintypes.BOOL
-    _kernel32.AssignProcessToJobObject.argtypes = (wintypes.HANDLE, wintypes.HANDLE)
-    _kernel32.AssignProcessToJobObject.restype = wintypes.BOOL
-    _kernel32.TerminateJobObject.argtypes = (wintypes.HANDLE, wintypes.UINT)
-    _kernel32.TerminateJobObject.restype = wintypes.BOOL
-    _kernel32.CloseHandle.argtypes = (wintypes.HANDLE,)
-    _kernel32.CloseHandle.restype = wintypes.BOOL
-    _kernel32.SetThreadExecutionState.argtypes = (wintypes.DWORD,)
-    _kernel32.SetThreadExecutionState.restype = wintypes.DWORD
-
-    class _BasicLimits(ctypes.Structure):
-        _fields_ = [
-            ("PerProcessUserTimeLimit", ctypes.c_longlong),
-            ("PerJobUserTimeLimit", ctypes.c_longlong),
-            ("LimitFlags", wintypes.DWORD),
-            ("MinimumWorkingSetSize", ctypes.c_size_t),
-            ("MaximumWorkingSetSize", ctypes.c_size_t),
-            ("ActiveProcessLimit", wintypes.DWORD),
-            ("Affinity", ctypes.c_size_t),
-            ("PriorityClass", wintypes.DWORD),
-            ("SchedulingClass", wintypes.DWORD),
-        ]
-
-    class _IoCounters(ctypes.Structure):
-        _fields_ = [(name, ctypes.c_ulonglong) for name in (
-            "ReadOperationCount", "WriteOperationCount", "OtherOperationCount",
-            "ReadTransferCount", "WriteTransferCount", "OtherTransferCount",
-        )]
-
-    class _ExtendedLimits(ctypes.Structure):
-        _fields_ = [
-            ("BasicLimitInformation", _BasicLimits),
-            ("IoInfo", _IoCounters),
-            ("ProcessMemoryLimit", ctypes.c_size_t),
-            ("JobMemoryLimit", ctypes.c_size_t),
-            ("PeakProcessMemoryUsed", ctypes.c_size_t),
-            ("PeakJobMemoryUsed", ctypes.c_size_t),
-        ]
 else:
     import fcntl
 
-_JOB_EXTENDED_LIMITS = 9
-_KILL_ON_JOB_CLOSE = 0x2000
 _ES_CONTINUOUS = 0x80000000
 _ES_SYSTEM_REQUIRED = 0x00000001
-
-
-class _Job:
-    """Windows-Job-Objekt je Kindprozess.
-
-    `python.exe` einer venv ist nur ein Starter, der echte Interpreter läuft als dessen Kind. TerminateProcess träfe
-    nur den Starter. Über den Job endet der ganze Baum, auch wenn das Startfenster selbst abstürzt.
-    """
-
-    def __init__(self, prozess: subprocess.Popen) -> None:
-        handle = _kernel32.CreateJobObjectW(None, None)
-        if not handle:
-            raise ctypes.WinError(ctypes.get_last_error())
-        grenzen = _ExtendedLimits()
-        grenzen.BasicLimitInformation.LimitFlags = _KILL_ON_JOB_CLOSE
-        if not _kernel32.SetInformationJobObject(
-            handle, _JOB_EXTENDED_LIMITS, ctypes.byref(grenzen), ctypes.sizeof(grenzen)
-        ) or not _kernel32.AssignProcessToJobObject(handle, int(prozess._handle)):
-            fehler = ctypes.WinError(ctypes.get_last_error())
-            _kernel32.CloseHandle(handle)
-            raise fehler
-        self._handle = handle
-
-    def beende(self) -> None:
-        _kernel32.TerminateJobObject(self._handle, 1)
-
-    def schliesse(self) -> None:
-        if self._handle:
-            _kernel32.CloseHandle(self._handle)
-            self._handle = None
 
 
 def standby_verhindern() -> None:
     """Muss aus dem Tk-Hauptthread kommen: Der Zustand gilt pro Thread und endet mit ihm."""
     if WINDOWS:
-        _kernel32.SetThreadExecutionState(_ES_CONTINUOUS | _ES_SYSTEM_REQUIRED)
+        job.kernel32.SetThreadExecutionState(_ES_CONTINUOUS | _ES_SYSTEM_REQUIRED)
 
 
 def standby_erlauben() -> None:
     if WINDOWS:
-        _kernel32.SetThreadExecutionState(_ES_CONTINUOUS)
+        job.kernel32.SetThreadExecutionState(_ES_CONTINUOUS)
 
 
 class StarterSperre:
@@ -166,7 +95,7 @@ class Kind:
         self.befehl = befehl
         self.logdatei = log_dir / f"{befehl.name}.log"
         self._prozess: subprocess.Popen | None = None
-        self._job: _Job | None = None
+        self._job: Job | None = None
 
     @property
     def laeuft(self) -> bool:
@@ -193,7 +122,7 @@ class Kind:
             )
         if WINDOWS:
             try:
-                self._job = _Job(self._prozess)
+                self._job = Job(self._prozess)
             except OSError:
                 log.exception("Job-Objekt für %s nicht angelegt", self.befehl.name)
 
@@ -220,22 +149,38 @@ class Kind:
 
 class Dienste:
     def __init__(
-        self, server: Befehl, caddy: Befehl | None, log_dir: Path, host: str = "localhost", token: str = ""
+        self,
+        server: Befehl,
+        caddy: Befehl | None,
+        log_dir: Path,
+        host: str = "localhost",
+        token: str = "",
+        zertifikat: zertifikat.Stand | None = None,
     ) -> None:
         self.server = Kind(server, log_dir)
         self.caddy = Kind(caddy, log_dir) if caddy is not None else None
         self.host = host
         self.token = token  # holt beim Server die Links mit den Zugangscodes ab
         self.caddy_fehler: str | None = None if caddy is not None else "Caddy nicht gefunden"
+        self.zertifikat = zertifikat  # None ohne zertifikat.json
+        self._sperre = threading.Lock()
+        self._abbruch = threading.Event()  # beendet eine laufende Erneuerung samt lego beim Beenden
+        self._erneuerung = threading.Lock()  # gehalten, solange lego im Betrieb läuft
+        self._caddy_wechsel = False
+
+    @property
+    def caddy_laeuft(self) -> bool:
+        """Auch während des Neustarts nach einer Erneuerung, damit er nicht als Absturz erscheint."""
+        return self.caddy is not None and (self.caddy.laeuft or self._caddy_wechsel)
 
     @property
     def adresse(self) -> str:
         # Der Server lauscht nur auf Loopback. Ohne Caddy ist er nur am ELW-Rechner direkt erreichbar.
-        return f"https://{self.host}/" if self.caddy is not None and self.caddy.laeuft else LOKALE_ADRESSE
+        return f"https://{self.host}/" if self.caddy_laeuft else LOKALE_ADRESSE
 
     @property
     def abgestuerzt(self) -> bool:
-        return not self.server.laeuft or (self.caddy is not None and not self.caddy.laeuft)
+        return not self.server.laeuft or (self.caddy is not None and not self.caddy_laeuft)
 
     def _starte_caddy(self) -> None:
         if self.caddy is None:
@@ -253,16 +198,59 @@ class Dienste:
         self._starte_caddy()
 
     def neu_starten(self) -> None:
-        if not self.server.laeuft:
-            self.server.starte()
-        if self.caddy is not None and not self.caddy.laeuft:
-            self._starte_caddy()
+        with self._sperre:  # nicht gleichzeitig mit caddy_neu_starten oder stoppen
+            if self._abbruch.is_set():
+                return
+            if not self.server.laeuft:
+                self.server.starte()
+            if self.caddy is not None and not self.caddy.laeuft:
+                self._starte_caddy()
+
+    def erneuerung_noetig(self, jetzt: datetime | None = None) -> bool:
+        return self.zertifikat is not None and not self._abbruch.is_set() and self.zertifikat.erneuern_noetig(jetzt)
+
+    def zertifikat_erneuern(
+        self, jetzt: datetime | None = None, zeitgrenze: float = zertifikat.ZEITGRENZE_HINTERGRUND
+    ) -> None:
+        """Im Hintergrund während des Betriebs, damit ein Start ohne Internet nicht an lego hängt."""
+        if not self._erneuerung.acquire(blocking=False):
+            return  # läuft schon
+        try:
+            if not self.erneuerung_noetig(jetzt):
+                return
+            assert self.zertifikat is not None
+            if self.zertifikat.erneuere(self._abbruch, jetzt, zeitgrenze):
+                self.caddy_neu_starten()
+        finally:
+            self._erneuerung.release()
+
+    def caddy_neu_starten(self) -> None:
+        """Caddy liest Datei-Zertifikate nur beim Start, ein laufender Prozess behielte das alte.
+
+        Die Handys verlieren dabei kurz die Verbindung und bauen sie selbst wieder auf. Der Wechsel zählt nicht als
+        Absturz, sonst meldete der Takt des Startfensters ihn als solchen.
+        """
+        with self._sperre:
+            if self.caddy is None or self._abbruch.is_set():
+                return
+            self._caddy_wechsel = True
+            try:
+                self.caddy.stoppe()
+                self._starte_caddy()
+            finally:
+                self._caddy_wechsel = False
 
     def stoppen(self, frist: float = 10) -> None:
-        # Caddy zuerst, damit während des Herunterfahrens keine neuen Anfragen mehr ankommen.
-        if self.caddy is not None:
-            self.caddy.stoppe(frist)
-        self.server.stoppe(frist)
+        # lego prüft das Ereignis alle paar Zehntelsekunden und wird dann beendet. Kurz darauf warten, damit es nie
+        # verwaist weiterläuft.
+        self._abbruch.set()
+        if self._erneuerung.acquire(timeout=frist):
+            self._erneuerung.release()
+        with self._sperre:  # wartet einen laufenden Neustart von Caddy ab
+            # Caddy zuerst, damit während des Herunterfahrens keine neuen Anfragen mehr ankommen.
+            if self.caddy is not None:
+                self.caddy.stoppe(frist)
+            self.server.stoppe(frist)
 
 
 def python_fuer_kindprozess() -> str:
@@ -295,6 +283,7 @@ def server_umgebung(
         "PYTHONIOENCODING": "utf-8",
     })
     umgebung.pop("MELDI_ABLAGE_NEU_AUFBAUEN", None)
+    umgebung.pop(zertifikat.TOKEN_VARIABLE, None)
     if auftrag.neu_aufbauen:
         umgebung["MELDI_ABLAGE_NEU_AUFBAUEN"] = "true"
     return umgebung
@@ -307,12 +296,25 @@ def server_kommando() -> list[str]:
     ]
 
 
-def caddy_kommando() -> list[str] | None:
+def caddy_kommando(datei: Path = CADDYFILE) -> list[str] | None:
     gebuendelt = PROJECT_DIR / "deploy" / "bin" / "caddy.exe"
     gefunden = str(gebuendelt) if gebuendelt.is_file() else shutil.which("caddy")
     if gefunden is None:
         return None
-    return [gefunden, "run", "--config", str(PROJECT_DIR / "deploy" / "Caddyfile")]
+    return [gefunden, "run", "--adapter", "caddyfile", "--config", str(datei)]
+
+
+def caddy_umgebung(
+    host: str, stand: zertifikat.Stand | None = None, basis: dict[str, str] | None = None
+) -> dict[str, str]:
+    geheim = {STARTER_TOKEN, zertifikat.TOKEN_VARIABLE, "MELDI_TLS_CERT", "MELDI_TLS_KEY"}
+    umgebung = {k: v for k, v in (os.environ if basis is None else basis).items() if k not in geheim}
+    umgebung["MELDI_HOST"] = host
+    if stand is not None and stand.aktiv:
+        crt, key = zertifikat.zertifikat_pfade(stand.data_dir)
+        # Schrägstriche: Im Caddyfile würden Backslashes sonst als Escape-Zeichen gelesen.
+        umgebung |= {"MELDI_TLS_CERT": crt.as_posix(), "MELDI_TLS_KEY": key.as_posix()}
+    return umgebung
 
 
 def meldi_host(umgebung: dict[str, str] | None = None) -> str:
@@ -334,16 +336,30 @@ def adresse_fuer(host: str, mit_caddy: bool) -> str:
     return f"https://{host}/" if mit_caddy else LOKALE_ADRESSE
 
 
-def dienste_fuer(data_dir: Path, auftrag: Startauftrag) -> Dienste:
-    host = meldi_host()
-    kommando = caddy_kommando()
+def dienste_fuer(
+    data_dir: Path,
+    auftrag: Startauftrag,
+    *,
+    melde: Callable[[str], None] | None = None,
+    lego: list[str] | None = None,
+    abbruch: threading.Event | None = None,
+) -> Dienste:
+    """Kann ohne brauchbares Zertifikat bis zu `zertifikat.ZEITGRENZE_START` dauern, daher nur im Hintergrund.
+
+    `abbruch` beendet ein laufendes lego sofort, dann geht es mit der lokalen Zertifizierungsstelle weiter.
+    """
+    log_dir = data_dir / "logs"
+    stand = zertifikat.beim_start(data_dir, log_dir, melde=melde, programm=lego, abbruch=abbruch)
+    # Im Zertifikat-Betrieb immer der erste Name, auch gegen ein gesetztes MELDI_HOST: Das Zertifikat gilt nur für
+    # seine Namen, ein anderer Host in den QR-Links endete auf den Handys in einer Zertifikatswarnung.
+    host = stand.host if stand.aktiv else meldi_host()
+    kommando = caddy_kommando(CADDYFILE_ZERTIFIKAT if stand.aktiv else CADDYFILE)
     # Je Start neu und nur für den Server, nie in os.environ: Caddy und andere Kindprozesse sollen es nicht sehen.
     token = secrets.token_urlsafe(32)
     umgebung = server_umgebung(data_dir, auftrag, token=token, adresse=adresse_fuer(host, kommando is not None))
     server = Befehl("server", server_kommando(), umgebung, BACKEND_DIR)
-    caddy_umgebung = {k: v for k, v in os.environ.items() if k != STARTER_TOKEN} | {"MELDI_HOST": host}
-    caddy = Befehl("caddy", kommando, caddy_umgebung, PROJECT_DIR) if kommando else None
-    return Dienste(server, caddy, data_dir / "logs", host, token)
+    caddy = Befehl("caddy", kommando, caddy_umgebung(host, stand), PROJECT_DIR) if kommando else None
+    return Dienste(server, caddy, log_dir, host, token, stand if stand.konfiguriert else None)
 
 
 def _hole_json(anfrage: str | urllib.request.Request, timeout: float) -> dict | None:

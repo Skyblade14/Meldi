@@ -5,6 +5,11 @@ Abschnitt mit Version und Datum.
 
 ## Unveröffentlicht
 
+- HTTPS ohne Zertifikat auf den Handys: Mit einer `zertifikat.json` im Datenordner holt das Startfenster über deSEC
+  ein Zertifikat von Let's Encrypt für einen eigenen Namen unter `dedyn.io` und erneuert es beim Start, wenn es fällig
+  ist. Das Paket enthält dafür lego. Ohne die Datei bleibt alles wie bisher. Klappt das Holen nicht, nimmt Caddy die
+  lokale Zertifizierungsstelle. Das Startfenster zeigt die Gültigkeit und warnt, wenn die Erneuerung fehlschlägt oder
+  der Name nicht auf den Rechner zeigt. Einrichtung in `docs/betrieb.md`.
 - Zugang per QR-Code: Jeder Einsatz hat je einen Code für Melder, Beobachter und ELW. Ohne gültigen Code ist keine
   Anmeldung möglich. Das Startfenster zeigt den Melder-Code, die ELW-Ansicht unter „Zugang“ alle drei, und Melder geben
   ihren Code über „Weiteren Melder hinzufügen“ weiter. Das ELW kann jeden Code ersetzen, wer mit dem alten angemeldet

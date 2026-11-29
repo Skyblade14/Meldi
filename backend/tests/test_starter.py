@@ -8,7 +8,7 @@ import sys
 import textwrap
 import threading
 import time
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from types import SimpleNamespace
@@ -18,6 +18,7 @@ import pytest
 from app.config import PROJECT_DIR
 from app.starter import ordner as o
 from app.starter import prozesse as p
+from app.starter import zertifikat as z
 from app.starter.ordner import OrdnerArt, Startauftrag
 
 KENNUNG = "a" * 32
@@ -419,7 +420,7 @@ def test_server_umgebung_mit_token_und_adresse(tmp_path):
 @pytest.mark.parametrize("mit_caddy", [True, False])
 def test_token_nur_beim_server_und_adresse_wie_angezeigt(tmp_path, monkeypatch, mit_caddy):
     monkeypatch.setattr(p, "meldi_host", lambda: "192.168.8.10")
-    monkeypatch.setattr(p, "caddy_kommando", lambda: [sys.executable, "-c", "pass"] if mit_caddy else None)
+    monkeypatch.setattr(p, "caddy_kommando", lambda *_: [sys.executable, "-c", "pass"] if mit_caddy else None)
     monkeypatch.delenv("MELDI_STARTER_TOKEN", raising=False)
     d = p.dienste_fuer(tmp_path, Startauftrag(KENNUNG, "Brand", tmp_path / "nas"))
     assert len(d.token) >= 40
@@ -433,7 +434,7 @@ def test_token_nur_beim_server_und_adresse_wie_angezeigt(tmp_path, monkeypatch, 
 
 
 def test_caddy_erbt_kein_altes_token(tmp_path, monkeypatch):
-    monkeypatch.setattr(p, "caddy_kommando", lambda: [sys.executable, "-c", "pass"])
+    monkeypatch.setattr(p, "caddy_kommando", lambda *_: [sys.executable, "-c", "pass"])
     monkeypatch.setenv("MELDI_STARTER_TOKEN", "alt")
     d = p.dienste_fuer(tmp_path, Startauftrag(KENNUNG, "Brand", tmp_path / "nas"))
     assert "MELDI_STARTER_TOKEN" not in d.caddy.befehl.umgebung
@@ -568,6 +569,9 @@ def test_betriebsansicht_zeigt_adresse_datenpfad_und_schrift(tmp_path, monkeypat
             abgestuerzt=False,
             adresse="https://192.168.8.10/",
             token="t",
+            zertifikat=None,
+            caddy_laeuft=False,
+            erneuerung_noetig=lambda: False,
         )
         ansicht.zeige_betrieb()
         ansicht._wird_beendet = True  # keine weiteren Takte
@@ -591,5 +595,760 @@ def test_betriebsansicht_zeigt_adresse_datenpfad_und_schrift(tmp_path, monkeypat
         ansicht.dienste.adresse = "http://localhost:8000/"  # Caddy läuft nicht: direkt zum Server
         oeffnen.invoke()
         assert geoeffnet[-1] == "http://localhost:8000/elw/#z=e"
+    finally:
+        root.destroy()
+
+
+
+# --- Zertifikat über deSEC ---------------------------------------------------------------------------------
+
+NAME = "meldi.beispiel.dedyn.io"
+MOBIL = "mobil.beispiel.dedyn.io"
+TOKEN = "geheim-Token_4711!"
+JETZT = datetime.now(UTC)
+STAGING_AUSSTELLER = "(STAGING) Ersatz Eggplant E1"
+STAGING_URL = "https://acme-staging-v02.api.letsencrypt.org/directory"
+
+# Stellvertreter für lego, gesteuert über FAKE_LEGO: erfolg (Zertifikat für alle --domains an den festen Pfad),
+# nur_erster, falscher_name, nichts (Erfolg ohne Zertifikat), fehler, haengt.
+FAKE_LEGO = """
+import json, os, sys, time
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+argumente = sys.argv[1:]
+with open(os.environ["FAKE_LEGO_PROTOKOLL"], "a", encoding="utf-8") as f:
+    f.write(json.dumps({
+        "argv": argumente,
+        "token": os.environ.get("DESEC_TOKEN"),
+        "propagation": os.environ.get("DESEC_PROPAGATION_TIMEOUT"),
+    }) + "\\n")
+art = os.environ.get("FAKE_LEGO", "erfolg")
+print("lego startet", flush=True)
+if art == "haengt":
+    time.sleep(30)
+if art == "fehler":
+    print("acme: error", flush=True)
+    sys.exit(1)
+if art == "nichts":
+    sys.exit(0)
+
+from cryptography import x509
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.x509.oid import NameOID
+
+namen = [argumente[i + 1] for i, a in enumerate(argumente) if a == "--domains"]
+if art == "nur_erster":
+    namen = namen[:1]
+if art == "falscher_name":
+    namen = ["anders.beispiel.dedyn.io"]
+ordner = Path(argumente[argumente.index("--path") + 1]) / "certificates"
+ordner.mkdir(parents=True, exist_ok=True)
+schluessel = ec.generate_private_key(ec.SECP256R1())
+name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, namen[0])])
+jetzt = datetime.now(UTC)
+zertifikat = (
+    x509.CertificateBuilder().subject_name(name).issuer_name(name).public_key(schluessel.public_key())
+    .serial_number(x509.random_serial_number()).not_valid_before(jetzt - timedelta(hours=1))
+    .not_valid_after(jetzt + timedelta(days=90))
+    .add_extension(x509.SubjectAlternativeName([x509.DNSName(n) for n in namen]), critical=False)
+    .sign(schluessel, hashes.SHA256())
+)
+(ordner / "meldi.crt").write_bytes(zertifikat.public_bytes(serialization.Encoding.PEM))
+(ordner / "meldi.key").write_bytes(schluessel.private_bytes(
+    serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()
+))
+print("fertig", flush=True)
+"""
+
+
+def _einstellungen(data_dir: Path, **daten) -> Path:
+    pfad = data_dir / "zertifikat.json"
+    pfad.write_text(json.dumps({"namen": [NAME], "desec_token": TOKEN} | daten), encoding="utf-8")
+    return pfad
+
+
+def _zertifikat(
+    data_dir: Path, namen=(NAME,), tage=89, ab_tage=1, kette=False, aussteller="Meldi Test"
+) -> z.Zertifikatsdaten:
+    """Selbst signiert, Laufzeit relativ zu JETZT. Mit `kette` folgt ein zweites Zertifikat wie das Zwischenzertifikat."""
+    from cryptography import x509
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
+    from cryptography.x509.oid import NameOID
+
+    def erzeuge(san, ab, bis):
+        schluessel = ec.generate_private_key(ec.SECP256R1())
+        inhaber = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "meldi")])
+        herausgeber = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, aussteller)])
+        bauer = (
+            x509.CertificateBuilder().subject_name(inhaber).issuer_name(herausgeber)
+            .public_key(schluessel.public_key()).serial_number(x509.random_serial_number())
+            .not_valid_before(ab).not_valid_after(bis)
+        )
+        if san:
+            bauer = bauer.add_extension(x509.SubjectAlternativeName([x509.DNSName(n) for n in san]), critical=False)
+        return schluessel, bauer.sign(schluessel, hashes.SHA256())
+
+    schluessel, zertifikat = erzeuge(namen, JETZT - timedelta(days=ab_tage), JETZT + timedelta(days=tage))
+    pem = zertifikat.public_bytes(serialization.Encoding.PEM)
+    if kette:
+        pem += erzeuge(["zwischen.beispiel.dedyn.io"], JETZT, JETZT + timedelta(days=900))[1].public_bytes(
+            serialization.Encoding.PEM
+        )
+    crt, key = z.zertifikat_pfade(data_dir)
+    crt.parent.mkdir(parents=True, exist_ok=True)
+    crt.write_bytes(pem)
+    key.write_bytes(schluessel.private_bytes(
+        serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()
+    ))
+    return z.lies_zertifikat(crt)
+
+
+@pytest.fixture
+def fake_lego(tmp_path, monkeypatch):
+    """Kommando für lego und Protokoll seiner Aufrufe. Art per `fake_lego.art = "fehler"` usw."""
+    skript = tmp_path / "fake_lego.py"
+    skript.write_text(FAKE_LEGO, encoding="utf-8")
+    protokoll = tmp_path / "fake_lego.jsonl"
+    monkeypatch.setenv("FAKE_LEGO_PROTOKOLL", str(protokoll))
+    monkeypatch.delenv("FAKE_LEGO", raising=False)
+
+    class Fake:
+        kommando = [sys.executable, str(skript)]
+
+        @property
+        def art(self):
+            return os.environ.get("FAKE_LEGO", "erfolg")
+
+        @art.setter
+        def art(self, wert):
+            monkeypatch.setenv("FAKE_LEGO", wert)
+
+        @property
+        def aufrufe(self) -> list[dict]:
+            if not protokoll.exists():
+                return []
+            return [json.loads(zeile) for zeile in protokoll.read_text(encoding="utf-8").splitlines()]
+
+    return Fake()
+
+
+@pytest.fixture
+def kein_dns(monkeypatch):
+    """Tests laufen ohne Netz: Jede Namensauflösung scheitert."""
+    def fehler(_):
+        raise OSError("kein DNS im Test")
+
+    monkeypatch.setattr(z.socket, "gethostbyname_ex", fehler)
+
+
+def _stand(data_dir: Path, zertifikat=None, **felder) -> z.Stand:
+    felder = {"einstellungen": z.Einstellungen((NAME,), TOKEN), "aktiv": True, "dns_ok": True} | felder
+    return z.Stand(data_dir, data_dir / "logs", zertifikat=zertifikat, **felder)
+
+
+def _paare(argv: list[str]) -> list[tuple[str, str]]:
+    return list(zip(argv, argv[1:]))
+
+
+def test_ohne_zertifikat_json_keine_einstellungen(tmp_path):
+    assert z.lade_einstellungen(tmp_path) is None
+
+
+@pytest.mark.parametrize("inhalt", [
+    "kein json",
+    f'{{"namen": ["{NAME}"], "desec_token": "{TOKEN}"',  # Klammer fehlt, Fehler direkt hinter dem Token
+    "[]",
+    json.dumps({"desec_token": TOKEN}),
+    json.dumps({"namen": [], "desec_token": TOKEN}),
+    json.dumps({"namen": NAME, "desec_token": TOKEN}),
+    json.dumps({"namen": [42], "desec_token": TOKEN}),
+    json.dumps({"namen": ["kein name"], "desec_token": TOKEN}),
+    json.dumps({"namen": [TOKEN], "desec_token": TOKEN}),  # verwechselt
+    json.dumps({"namen": ["-meldi.beispiel.dedyn.io"], "desec_token": TOKEN}),
+    json.dumps({"namen": ["192.168.8.10"], "desec_token": TOKEN}),
+    json.dumps({"namen": ["localhost"], "desec_token": TOKEN}),
+    json.dumps({"namen": [NAME]}),
+    json.dumps({"namen": [NAME], "desec_token": "  "}),
+    json.dumps({"namen": [NAME], "desec_token": 4711}),
+    json.dumps({"namen": [NAME], "desec_token": TOKEN, "email": "keine adresse"}),
+    json.dumps({"namen": [NAME], "desec_token": TOKEN, "email": ["a@b.de"]}),
+    json.dumps({"namen": [NAME], "desec_token": TOKEN, "server": "http://acme.beispiel.dedyn.io/"}),
+])
+def test_fehlerhafte_zertifikat_json(tmp_path, inhalt):
+    (tmp_path / "zertifikat.json").write_text(inhalt, encoding="utf-8")
+    with pytest.raises(z.EinstellungsFehler) as fehler:
+        z.lade_einstellungen(tmp_path)
+    assert TOKEN not in str(fehler.value) and str(fehler.value)
+
+
+def test_zertifikat_json_nicht_utf8(tmp_path):
+    (tmp_path / "zertifikat.json").write_bytes(b'{"namen": ["\xff"]}')
+    with pytest.raises(z.EinstellungsFehler, match="UTF-8"):
+        z.lade_einstellungen(tmp_path)
+
+
+@pytest.mark.parametrize("daten, erwartet", [
+    ({}, ((NAME,), None, None)),
+    ({"namen": [f" {NAME.upper()} ", MOBIL, NAME]}, ((NAME, MOBIL), None, None)),
+    ({"email": "elw@beispiel.dedyn.io", "server": "letsencrypt-staging"},
+     ((NAME,), "elw@beispiel.dedyn.io", "letsencrypt-staging")),
+    ({"email": "", "server": None}, ((NAME,), None, None)),
+])
+def test_gueltige_zertifikat_json(tmp_path, daten, erwartet):
+    _einstellungen(tmp_path, **daten)
+    e = z.lade_einstellungen(tmp_path)
+    assert (e.namen, e.email, e.server) == erwartet
+    assert e.desec_token == TOKEN and e.host == NAME
+
+
+def test_zertifikat_json_mit_bom(tmp_path):
+    (tmp_path / "zertifikat.json").write_bytes(
+        b"\xef\xbb\xbf" + json.dumps({"namen": [NAME], "desec_token": TOKEN}).encode()
+    )
+    assert z.lade_einstellungen(tmp_path).namen == (NAME,)
+
+
+def test_token_steht_nicht_in_repr():
+    e = z.Einstellungen((NAME,), TOKEN, "elw@beispiel.dedyn.io")
+    assert TOKEN not in repr(e) and TOKEN not in str(e)
+    assert TOKEN not in repr(z.Stand(Path("d"), Path("l"), einstellungen=e))
+
+
+@pytest.mark.parametrize("server, staging", [
+    (None, False), ("letsencrypt", False), ("letsencrypt-staging", True), (STAGING_URL, True),
+])
+def test_staging_server_erkennen(server, staging):
+    assert z.Einstellungen((NAME,), TOKEN, server=server).staging is staging
+
+
+@pytest.mark.parametrize("email, server", [(None, None), ("elw@beispiel.dedyn.io", "letsencrypt-staging")])
+def test_lego_kommando(tmp_path, email, server):
+    e = z.Einstellungen((NAME, MOBIL), TOKEN, email, server)
+    k = z.lego_kommando(e, tmp_path, ["lego"])
+    assert k[:4] == ["lego", "--log.format", "text", "run"]  # globale Optionen vor `run`
+    assert TOKEN not in " ".join(k)
+    paare = _paare(k)
+    assert [b for a, b in paare if a == "--domains"] == [NAME, MOBIL]
+    assert ("--cert.name", "meldi") in paare and ("--dns", "desec") in paare
+    assert ("--path", str(tmp_path / "zertifikat")) in paare
+    assert ("--renew-days", str(z.ERNEUERN_TAGE)) in paare and z.ERNEUERN_TAGE == 30
+    assert {"--accept-tos", "--force-cert-domains", "--no-random-sleep"} <= set(k)
+    assert "--renew-force" not in k
+    assert (("--email", email) in paare) == (email is not None) and ("--email" in k) == (email is not None)
+    assert (("--server", server) in paare) == (server is not None) and ("--server" in k) == (server is not None)
+    assert z.lego_kommando(e, tmp_path, ["lego"], erzwingen=True)[-1] == "--renew-force"
+
+
+def test_token_nur_in_der_umgebung_von_lego(tmp_path):
+    e = z.Einstellungen((NAME,), TOKEN)
+    lego = z.lego_umgebung(e, {"PATH": "x", "MELDI_STARTER_TOKEN": "s"})
+    assert lego == {"PATH": "x", "DESEC_TOKEN": TOKEN, "DESEC_PROPAGATION_TIMEOUT": str(z.PROPAGATION_TIMEOUT)}
+
+    basis = {"PATH": "x", "DESEC_TOKEN": "alt", "MELDI_STARTER_TOKEN": "s"}
+    server = p.server_umgebung(tmp_path, Startauftrag(KENNUNG, "Brand", tmp_path), basis)
+    assert "DESEC_TOKEN" not in server
+    stand = _stand(tmp_path)
+    for caddy in (p.caddy_umgebung(NAME, stand, basis), p.caddy_umgebung("192.168.8.10", None, basis)):
+        assert "DESEC_TOKEN" not in caddy and "MELDI_STARTER_TOKEN" not in caddy and TOKEN not in caddy.values()
+
+
+def test_zeitgrenzen_passen_zusammen():
+    # lego soll selbst mit einer Meldung aufgeben, bevor die Zeitgrenze es abschießt.
+    assert z.PROPAGATION_TIMEOUT < z.ZEITGRENZE_START < z.ZEITGRENZE_HINTERGRUND
+    assert z.ZEITGRENZE_START - z.PROPAGATION_TIMEOUT >= 60
+
+
+def test_caddy_umgebung_im_zertifikat_betrieb(tmp_path):
+    u = p.caddy_umgebung(NAME, _stand(tmp_path), {})
+    crt, key = z.zertifikat_pfade(tmp_path)
+    assert u == {"MELDI_HOST": NAME, "MELDI_TLS_CERT": crt.as_posix(), "MELDI_TLS_KEY": key.as_posix()}
+    assert "\\" not in u["MELDI_TLS_CERT"]
+    assert p.caddy_umgebung("192.168.8.10", None, {"MELDI_TLS_CERT": "alt"}) == {"MELDI_HOST": "192.168.8.10"}
+
+
+def test_lies_zertifikat(tmp_path):
+    daten = _zertifikat(tmp_path, namen=(NAME, MOBIL), tage=60, kette=True)
+    assert daten.namen == {NAME, MOBIL} and not daten.staging
+    assert daten.gueltig_bis.tzinfo is not None
+    assert abs(daten.gueltig_bis - (JETZT + timedelta(days=60))) < timedelta(seconds=1)
+    assert z.gueltig_bis(z.zertifikat_pfade(tmp_path)[0]) == daten.gueltig_bis
+    kaputt = tmp_path / "kaputt.crt"
+    kaputt.write_text("kein Zertifikat", encoding="utf-8")
+    assert z.lies_zertifikat(kaputt) is None and z.lies_zertifikat(tmp_path / "fehlt.crt") is None
+    assert _zertifikat(tmp_path, aussteller=STAGING_AUSSTELLER).staging
+
+
+def test_zertifikat_ohne_schluessel_zaehlt_nicht(tmp_path):
+    _zertifikat(tmp_path)
+    z.zertifikat_pfade(tmp_path)[1].unlink()
+    assert z.vorhandenes_zertifikat(tmp_path) is None
+
+
+@pytest.mark.parametrize("zertifikat, namen, server, brauchbar, erneuern", [
+    (None, (NAME,), None, False, True),
+    ({"tage": -1}, (NAME,), None, False, True),  # abgelaufen
+    ({"namen": (MOBIL,)}, (NAME,), None, False, True),  # gilt nicht für den WLAN-Namen
+    ({"namen": ()}, (NAME,), None, False, True),  # ohne SAN
+    ({"tage": 89}, (NAME,), None, True, False),  # frisch
+    ({"tage": 31}, (NAME,), None, True, False),
+    ({"tage": 30}, (NAME,), None, True, True),  # Erneuerungsfenster
+    ({"tage": 5}, (NAME,), None, True, True),  # bald ablaufend
+    ({"namen": (NAME,)}, (NAME, MOBIL), None, True, True),  # Name dazugekommen
+    ({"namen": (NAME, MOBIL)}, (NAME,), None, True, True),  # Name weggefallen
+    ({"namen": (MOBIL, NAME)}, (NAME, MOBIL), None, True, False),  # Reihenfolge egal
+    ({"aussteller": STAGING_AUSSTELLER}, (NAME,), None, False, True),  # Staging, aber echter Server verlangt
+    ({"aussteller": STAGING_AUSSTELLER}, (NAME,), "letsencrypt", False, True),
+    ({"aussteller": STAGING_AUSSTELLER}, (NAME,), "letsencrypt-staging", True, False),  # zum Ausprobieren
+    ({"aussteller": STAGING_AUSSTELLER}, (NAME,), STAGING_URL, True, False),
+    ({}, (NAME,), "letsencrypt-staging", True, False),  # echtes Zertifikat taugt immer
+])
+def test_entscheidung(tmp_path, zertifikat, namen, server, brauchbar, erneuern):
+    daten = _zertifikat(tmp_path, **zertifikat) if zertifikat is not None else None
+    lage = z.lage(z.Einstellungen(namen, TOKEN, server=server), daten, JETZT)
+    assert (lage.brauchbar, lage.erneuern) == (brauchbar, erneuern)
+    assert (lage.ursache is None) == (brauchbar and not erneuern)
+
+
+# --- besorgen ---
+
+
+def test_besorgen_abbruch_beendet_lego(tmp_path, fake_lego):
+    fake_lego.art = "haengt"
+    abbruch = threading.Event()
+    abbruch.set()
+    beginn = time.monotonic()
+    ergebnis = z.besorgen(z.Einstellungen((NAME,), TOKEN), tmp_path, tmp_path / "logs", 60,
+                          programm=fake_lego.kommando, abbruch=abbruch)
+    assert ergebnis == z.Ergebnis(False, "abgebrochen")
+    assert time.monotonic() - beginn < 10  # das Fake schliefe 30 s
+    assert b"--- abgebrochen ---" in (tmp_path / "logs" / "lego.log").read_bytes()
+
+
+def test_besorgen_lego_nicht_startbar(tmp_path):
+    ergebnis = z.besorgen(z.Einstellungen((NAME,), TOKEN), tmp_path, tmp_path / "logs",
+                          programm=[str(tmp_path / "gibtsnicht")])
+    assert not ergebnis.erfolgreich and ergebnis.meldung.startswith("lego konnte nicht gestartet werden")
+
+
+def test_besorgen_log_nicht_anlegbar(tmp_path, fake_lego):
+    (tmp_path / "logs").write_bytes(b"")  # eine Datei, wo der Ordner hin soll
+    ergebnis = z.besorgen(z.Einstellungen((NAME,), TOKEN), tmp_path, tmp_path / "logs", programm=fake_lego.kommando)
+    assert not ergebnis.erfolgreich and ergebnis.meldung.startswith("Log für lego nicht anlegbar")
+    assert fake_lego.aufrufe == []
+
+
+# --- Ablauf beim Start ---
+
+
+def test_ohne_brauchbares_zertifikat_holt_lego_es_vor_dem_start(tmp_path, fake_lego, kein_dns):
+    _einstellungen(tmp_path, namen=[NAME, MOBIL])
+    gemeldet: list[str] = []
+    stand = z.beim_start(tmp_path, tmp_path / "logs", melde=gemeldet.append, programm=fake_lego.kommando)
+    assert stand.aktiv and stand.erneuerung.erfolgreich and gemeldet == ["Zertifikat wird geholt…"]
+    assert stand.zertifikat.namen == {NAME, MOBIL}
+    assert not stand.erneuern_noetig()
+    (aufruf,) = fake_lego.aufrufe
+    assert aufruf["token"] == TOKEN and TOKEN not in " ".join(aufruf["argv"])
+    assert aufruf["propagation"] == str(z.PROPAGATION_TIMEOUT)
+    assert [b for a, b in _paare(aufruf["argv"]) if a == "--domains"] == [NAME, MOBIL]
+    assert "--renew-force" not in aufruf["argv"]  # es gab noch keins
+    log = (tmp_path / "logs" / "lego.log").read_bytes()
+    assert b"--- Start" in log and b"fertig" in log and TOKEN.encode() not in log
+    anzeige = stand.anzeige()
+    assert anzeige.zeile.startswith("gültig bis ")
+    assert [m.text for m in anzeige.meldungen] == [f"DNS-Eintrag zeigt nicht auf diesen Rechner ({NAME})."]
+
+
+@pytest.mark.parametrize("vorher", [
+    {"namen": ("anders.beispiel.dedyn.io",)},
+    {"aussteller": STAGING_AUSSTELLER},
+    {"tage": -1},
+    "ohne_schluessel",
+])
+def test_unbrauchbares_vorhandenes_zertifikat_wird_erzwungen(tmp_path, fake_lego, kein_dns, vorher):
+    _einstellungen(tmp_path)
+    _zertifikat(tmp_path, **(vorher if isinstance(vorher, dict) else {}))
+    if vorher == "ohne_schluessel":
+        z.zertifikat_pfade(tmp_path)[1].unlink()
+    stand = z.beim_start(tmp_path, tmp_path / "logs", programm=fake_lego.kommando)
+    assert stand.aktiv and not stand.zertifikat.staging
+    (aufruf,) = fake_lego.aufrufe
+    assert aufruf["argv"][-1] == "--renew-force"
+
+
+@pytest.mark.parametrize("art, ursache", [
+    ("fehler", "lego endete mit Code 1"),
+    ("haengt", "keine Antwort nach"),
+    ("nichts", "lego meldet Erfolg, das Zertifikat ist aber nicht brauchbar (noch keins geholt)"),
+    ("falscher_name", f"lego meldet Erfolg, das Zertifikat ist aber nicht brauchbar (gilt nicht für {NAME})"),
+])
+def test_lego_scheitert_vor_dem_start(tmp_path, fake_lego, kein_dns, art, ursache):
+    _einstellungen(tmp_path)
+    fake_lego.art = art
+    beginn = time.monotonic()
+    stand = z.beim_start(tmp_path, tmp_path / "logs", programm=fake_lego.kommando, zeitgrenze=0.5)
+    assert time.monotonic() - beginn < 10  # die Zeitgrenze greift, das Fake schliefe 30 s
+    assert not stand.aktiv and not stand.erneuerung.erfolgreich and not stand.erneuern_noetig()
+    anzeige = stand.anzeige()
+    assert anzeige.zeile == "keins, lokale Zertifizierungsstelle"
+    ((stufe, text),) = [(m.stufe, m.text) for m in anzeige.meldungen]
+    assert stufe == z.Stufe.FEHLER
+    assert text.startswith("Kein Zertifikat: Handys ohne installiertes Zertifikat kommen nicht hinein (" + ursache)
+
+
+def test_ohne_zertifikat_starten_bricht_lego_ab(tmp_path, fake_lego, kein_dns):
+    _einstellungen(tmp_path)
+    fake_lego.art = "haengt"
+    abbruch = threading.Event()
+    abbruch.set()  # „Ohne Zertifikat starten“ gedrückt
+    stand = z.beim_start(tmp_path, tmp_path / "logs", programm=fake_lego.kommando, abbruch=abbruch)
+    assert not stand.aktiv and stand.erneuerung == z.Ergebnis(False, "abgebrochen")
+
+
+def test_lego_erfolg_aber_zweiter_name_fehlt_ist_sichtbar(tmp_path, fake_lego, kein_dns):
+    _einstellungen(tmp_path, namen=[NAME, MOBIL])
+    fake_lego.art = "nur_erster"
+    stand = z.beim_start(tmp_path, tmp_path / "logs", programm=fake_lego.kommando)
+    assert stand.aktiv and not stand.erneuerung.erfolgreich  # brauchbar für den WLAN-Namen
+    assert "passt aber noch nicht (Namen passen nicht zu zertifikat.json)" in stand.anzeige().zeile
+    assert not stand.erneuern_noetig()  # nicht gleich noch einmal
+
+
+def test_lego_nicht_gefunden(tmp_path, monkeypatch, kein_dns):
+    _einstellungen(tmp_path)
+    monkeypatch.setattr(z, "lego_programm", lambda: None)
+    stand = z.beim_start(tmp_path, tmp_path / "logs")
+    assert not stand.aktiv and stand.erneuerung.meldung == "lego nicht gefunden"
+
+
+def test_frisches_zertifikat_startet_lego_nicht(tmp_path, fake_lego, kein_dns):
+    _einstellungen(tmp_path)
+    _zertifikat(tmp_path, tage=60)
+    stand = z.beim_start(tmp_path, tmp_path / "logs", programm=fake_lego.kommando)
+    assert stand.aktiv and stand.erneuerung is None and not stand.erneuern_noetig()
+    d = p.Dienste(_befehl(tmp_path, LAEUFT), None, tmp_path / "logs", NAME, zertifikat=stand)
+    d.zertifikat_erneuern()
+    assert fake_lego.aufrufe == []
+
+
+def test_staging_zum_ausprobieren(tmp_path, kein_dns, fake_lego):
+    _einstellungen(tmp_path, server="letsencrypt-staging")
+    _zertifikat(tmp_path, tage=60, aussteller=STAGING_AUSSTELLER)
+    stand = z.beim_start(tmp_path, tmp_path / "logs", programm=fake_lego.kommando)
+    assert stand.aktiv and fake_lego.aufrufe == []
+    texte = [(m.stufe, m.text) for m in stand.anzeige().meldungen]
+    assert (z.Stufe.WARNUNG, "Test-Zertifikat (Staging): Handys vertrauen ihm nicht.") in texte
+
+
+# --- Erneuerung im Betrieb ---
+
+
+def test_erneuerung_nach_dem_start_startet_caddy_neu(tmp_path, fake_lego, kein_dns):
+    _einstellungen(tmp_path)
+    alt = _zertifikat(tmp_path, tage=20)
+    stand = z.beim_start(tmp_path, tmp_path / "logs", programm=fake_lego.kommando)
+    assert stand.aktiv and stand.erneuern_noetig() and fake_lego.aufrufe == []  # Start wartet nicht auf lego
+
+    d = p.Dienste(_befehl(tmp_path, LAEUFT), _befehl(tmp_path, LAEUFT, name="caddy"), tmp_path / "logs", NAME,
+                  zertifikat=stand)
+    d.starten()
+    try:
+        vorher = d.caddy._prozess.pid
+        assert d.erneuerung_noetig()
+        d.zertifikat_erneuern()
+        (aufruf,) = fake_lego.aufrufe
+        assert "--renew-force" not in aufruf["argv"]  # das alte war brauchbar
+        assert stand.zertifikat.gueltig_bis > alt.gueltig_bis and not d.erneuerung_noetig()
+        assert d.caddy_laeuft and d.caddy._prozess.pid != vorher and not d.abgestuerzt
+    finally:
+        d.stoppen(5)
+
+
+@pytest.mark.parametrize("art, tage, gelb, meldung", [
+    ("fehler", 20, False, "lego endete mit Code 1"),
+    ("fehler", 10, True, "lego endete mit Code 1"),
+    ("nichts", 20, False, "lego meldet Erfolg, das Zertifikat passt aber noch nicht (läuft am"),  # unverändert
+])
+def test_fehlgeschlagene_erneuerung_blockiert_nichts(tmp_path, fake_lego, kein_dns, art, tage, gelb, meldung):
+    _einstellungen(tmp_path)
+    alt = _zertifikat(tmp_path, tage=tage)
+    fake_lego.art = art
+    stand = z.beim_start(tmp_path, tmp_path / "logs", programm=fake_lego.kommando)
+    stand.dns_ok = True
+    assert stand.erneuere() is False  # kein Neustart von Caddy
+    assert stand.aktiv and stand.zertifikat == alt and not stand.erneuern_noetig()
+    anzeige = stand.anzeige()
+    assert f"Erneuerung fehlgeschlagen: {meldung}" in anzeige.zeile
+    meldungen = [(m.stufe, m.text) for m in anzeige.meldungen]
+    assert meldungen == ([(z.Stufe.WARNUNG, "Erneuerung fehlgeschlagen, Internet prüfen.")] if gelb else [])
+
+
+def test_erneuerung_liefert_falschen_namen(tmp_path, fake_lego, kein_dns):
+    _einstellungen(tmp_path)
+    alt = _zertifikat(tmp_path, tage=20)
+    fake_lego.art = "falscher_name"
+    stand = z.beim_start(tmp_path, tmp_path / "logs", programm=fake_lego.kommando)
+    assert stand.erneuere() is False and stand.zertifikat == alt  # Caddy behält das alte
+    assert "nicht brauchbar (gilt nicht für" in stand.erneuerung.meldung
+
+
+def test_stoppen_beendet_laufende_erneuerung(tmp_path, fake_lego, kein_dns):
+    _einstellungen(tmp_path)
+    _zertifikat(tmp_path, tage=20)
+    fake_lego.art = "haengt"
+    stand = z.beim_start(tmp_path, tmp_path / "logs", programm=fake_lego.kommando)
+    caddy = _befehl(tmp_path, LAEUFT, name="caddy")
+    d = p.Dienste(_befehl(tmp_path, LAEUFT), caddy, tmp_path / "logs", NAME, zertifikat=stand)
+    d.starten()
+    faden = threading.Thread(target=d.zertifikat_erneuern)
+    faden.start()
+    try:
+        log = tmp_path / "logs" / "lego.log"
+        _warte_bis(lambda: log.exists() and b"lego startet" in log.read_bytes())
+        assert stand.erneuert_gerade and "wird erneuert" in stand.anzeige().zeile
+        beginn = time.monotonic()
+        d.stoppen(5)
+        assert time.monotonic() - beginn < 10  # das Fake schliefe 30 s
+    finally:
+        faden.join(10)
+    assert not faden.is_alive()
+    assert stand.erneuerung == z.Ergebnis(False, "abgebrochen")
+    assert not d.caddy.laeuft and not d.server.laeuft  # kein Neustart nach dem Beenden
+    assert not d.erneuerung_noetig()
+
+
+def test_zertifikat_laeuft_im_betrieb_ab(tmp_path):
+    daten = _zertifikat(tmp_path, tage=20)
+    stand = _stand(tmp_path, daten, letzter_versuch=JETZT)
+    assert stand.anzeige(JETZT).meldungen == ()
+    bald = stand.anzeige(daten.gueltig_bis - timedelta(days=10))
+    assert bald.zeile.startswith("gültig bis ")
+    assert [m.stufe for m in bald.meldungen] == [z.Stufe.WARNUNG] and "läuft am" in bald.meldungen[0].text
+    abgelaufen = stand.anzeige(daten.gueltig_bis + timedelta(hours=1))
+    assert abgelaufen.zeile.startswith("abgelaufen am ")
+    assert [m.stufe for m in abgelaufen.meldungen] == [z.Stufe.FEHLER]
+
+
+@pytest.mark.parametrize("rest_tage, versuch_vor_stunden, erwartet", [
+    (20, 48, False),  # im Einsatz keine Erneuerung ohne Not
+    (7, 48, True),  # kurz vor dem Ablauf
+    (7, 12, False),  # höchstens einmal am Tag
+    (-1, 25, True),  # schon abgelaufen
+])
+def test_erneuerung_im_einsatz_nur_im_notfall(tmp_path, rest_tage, versuch_vor_stunden, erwartet):
+    daten = _zertifikat(tmp_path, tage=40)
+    jetzt = daten.gueltig_bis - timedelta(days=rest_tage)
+    stand = _stand(tmp_path, daten, letzter_versuch=jetzt - timedelta(hours=versuch_vor_stunden))
+    assert stand.erneuern_noetig(jetzt) is erwartet
+
+
+def test_notfall_erneuerung_im_betrieb(tmp_path, fake_lego):
+    _einstellungen(tmp_path)
+    daten = _zertifikat(tmp_path, tage=40)
+    jetzt = daten.gueltig_bis - timedelta(days=5)
+    stand = _stand(tmp_path, daten, letzter_versuch=jetzt - timedelta(days=2), programm=fake_lego.kommando)
+    d = p.Dienste(_befehl(tmp_path, LAEUFT), _befehl(tmp_path, LAEUFT, name="caddy"), tmp_path / "logs", NAME,
+                  zertifikat=stand)
+    d.starten()
+    try:
+        vorher = d.caddy._prozess.pid
+        d.zertifikat_erneuern(jetzt)
+        assert len(fake_lego.aufrufe) == 1 and stand.letzter_versuch == jetzt
+        assert d.caddy._prozess.pid != vorher and stand.zertifikat != daten
+        assert not d.erneuerung_noetig(jetzt + timedelta(hours=1))
+    finally:
+        d.stoppen(5)
+
+
+def test_caddy_wechsel_zaehlt_nicht_als_absturz(tmp_path):
+    d = p.Dienste(_befehl(tmp_path, LAEUFT), _befehl(tmp_path, LAEUFT, name="caddy"), tmp_path / "logs", NAME)
+    d.starten()
+    try:
+        d.caddy.stoppe(5)
+        assert d.abgestuerzt and not d.caddy_laeuft
+        d._caddy_wechsel = True
+        assert not d.abgestuerzt and d.caddy_laeuft and d.adresse == f"https://{NAME}/"
+        d._caddy_wechsel = False
+    finally:
+        d.stoppen(5)
+    d.caddy_neu_starten()  # nach dem Beenden kein neuer Caddy
+    d.neu_starten()
+    assert not d.caddy.laeuft and not d.server.laeuft
+
+
+# --- Dienste ---
+
+
+def test_dienste_im_zertifikat_betrieb(tmp_path, monkeypatch, fake_lego, kein_dns):
+    _einstellungen(tmp_path, namen=[NAME, MOBIL])
+    _zertifikat(tmp_path, namen=(NAME, MOBIL), tage=60)
+    monkeypatch.setattr(p, "caddy_kommando", lambda datei: [sys.executable, "-c", "pass", str(datei)])
+    monkeypatch.setenv("MELDI_HOST", "192.168.8.10")  # das Zertifikat gilt nur für seine Namen
+    monkeypatch.setenv("DESEC_TOKEN", "alt")
+    d = p.dienste_fuer(tmp_path, Startauftrag(KENNUNG, "Brand", tmp_path / "nas"), lego=fake_lego.kommando)
+    assert fake_lego.aufrufe == []
+    assert d.host == NAME and d.zertifikat.aktiv
+    assert d.server.befehl.umgebung["MELDI_ADRESSE"] == f"https://{NAME}"
+    assert d.caddy.befehl.kommando[-1] == str(p.CADDYFILE_ZERTIFIKAT)
+    caddy = d.caddy.befehl.umgebung
+    assert caddy["MELDI_HOST"] == NAME and caddy["MELDI_TLS_CERT"].endswith("certificates/meldi.crt")
+    for umgebung in (d.server.befehl.umgebung, caddy):
+        assert "DESEC_TOKEN" not in umgebung and TOKEN not in umgebung.values()
+
+
+def test_dienste_mit_fehlerhafter_zertifikat_json(tmp_path, monkeypatch, fake_lego):
+    (tmp_path / "zertifikat.json").write_text(json.dumps({"namen": [NAME], "desec_token": ""}), encoding="utf-8")
+    monkeypatch.setattr(p, "caddy_kommando", lambda datei: [sys.executable, "-c", "pass", str(datei)])
+    monkeypatch.setattr(p, "meldi_host", lambda: "192.168.8.10")
+    d = p.dienste_fuer(tmp_path, Startauftrag(KENNUNG, "Brand", tmp_path / "nas"), lego=fake_lego.kommando)
+    assert fake_lego.aufrufe == [] and d.host == "192.168.8.10"
+    assert d.caddy.befehl.kommando[-1] == str(p.CADDYFILE) and "MELDI_TLS_CERT" not in d.caddy.befehl.umgebung
+    ((stufe, text),) = [(m.stufe, m.text) for m in d.zertifikat.anzeige().meldungen]
+    assert stufe == z.Stufe.FEHLER and "desec_token" in text
+
+
+def test_dienste_ohne_zertifikat_json_wie_bisher(tmp_path, monkeypatch):
+    monkeypatch.setattr(p, "caddy_kommando", lambda datei: [sys.executable, "-c", "pass", str(datei)])
+    monkeypatch.setattr(p, "meldi_host", lambda: "192.168.8.10")
+    d = p.dienste_fuer(tmp_path, Startauftrag(KENNUNG, "Brand", tmp_path / "nas"))
+    assert d.zertifikat is None and d.host == "192.168.8.10" and not d.erneuerung_noetig()
+    assert d.caddy.befehl.kommando[-1] == str(p.CADDYFILE)
+    assert not (tmp_path / "logs" / "lego.log").exists()
+
+
+def test_caddy_kommando_nennt_den_adapter(monkeypatch):
+    monkeypatch.setattr(p.shutil, "which", lambda _: "/usr/bin/caddy")
+    monkeypatch.setattr(p, "PROJECT_DIR", Path("/gibtsnicht"))
+    assert p.caddy_kommando(p.CADDYFILE_ZERTIFIKAT) == [
+        "/usr/bin/caddy", "run", "--adapter", "caddyfile", "--config", str(p.CADDYFILE_ZERTIFIKAT)
+    ]
+
+
+# --- DNS ---
+
+
+@pytest.mark.parametrize("adressen, erwartet", [
+    (["192.168.8.10"], True),  # eigene WLAN-Adresse
+    (["127.0.0.1"], True),  # hosts-Eintrag am ELW-Rechner
+    (["192.168.9.99"], False),
+    (None, False),  # löst nicht auf
+])
+def test_dns_pruefung(adressen, erwartet):
+    def resolver(name):
+        if name != NAME:  # der eigene Rechnername
+            return ("elw", [], ["192.168.8.10", "10.0.0.5"])
+        if adressen is None:
+            raise OSError("NXDOMAIN")
+        return (name, [], adressen)
+
+    assert z.dns_zeigt_hierher(NAME, resolver) is erwartet
+
+
+def test_dns_pruefung_haengt_nicht(tmp_path, fake_lego):
+    los = threading.Event()
+
+    def haengt(_):
+        los.wait(10)
+        raise OSError("offline")
+
+    try:
+        beginn = time.monotonic()
+        assert z.dns_zeigt_hierher(NAME, haengt, zeitgrenze=0.1) is False
+        _einstellungen(tmp_path)
+        _zertifikat(tmp_path, tage=60)
+        stand = z.beim_start(tmp_path, tmp_path / "logs", programm=fake_lego.kommando, resolver=haengt,
+                             dns_zeitgrenze=0.1)
+        assert time.monotonic() - beginn < 5
+        assert stand.aktiv and stand.dns_ok is False
+    finally:
+        los.set()
+
+
+@pytest.mark.parametrize("ab_tage, hinweis", [(100, False), (121, True)])
+def test_desec_hinweis_nach_vier_monaten(tmp_path, ab_tage, hinweis):
+    stand = _stand(tmp_path, _zertifikat(tmp_path, ab_tage=ab_tage, tage=20))
+    texte = [m.text for m in stand.anzeige(JETZT).meldungen if m.stufe == z.Stufe.WARNUNG]
+    assert any("deSEC" in t for t in texte) is hinweis
+
+
+def test_caddyfiles_teilen_den_gemeinsamen_teil():
+    def gemeinsam(datei: str) -> list[str]:
+        zeilen = [zeile.strip() for zeile in (PROJECT_DIR / "deploy" / datei).read_text(encoding="utf-8").splitlines()]
+        start = zeilen.index("encode gzip")
+        return zeilen[start:zeilen.index("reverse_proxy 127.0.0.1:8000", start) + 1]
+
+    assert gemeinsam("Caddyfile") == gemeinsam("Caddyfile.zertifikat")
+    text = (PROJECT_DIR / "deploy" / "Caddyfile.zertifikat").read_text(encoding="utf-8")
+    assert 'tls "{$MELDI_TLS_CERT}" "{$MELDI_TLS_KEY}"' in text and "default_sni {$MELDI_HOST}" in text
+
+
+# --- Startfenster ---
+
+
+def _fenster(tmp_path):
+    tk = pytest.importorskip("tkinter")
+    ctk = pytest.importorskip("customtkinter")
+
+    from app.starter import farben
+    from app.starter.fenster import Fenster
+
+    farben.anwenden()
+    try:
+        root = ctk.CTk()
+    except tk.TclError:
+        pytest.skip("kein Display")
+    root.withdraw()
+    return root, Fenster(root, tmp_path), ctk
+
+
+def test_betriebsansicht_zeigt_zertifikat_und_gelbe_hinweise(tmp_path):
+    root, ansicht, ctk = _fenster(tmp_path)
+    try:
+        ansicht.auftrag = Startauftrag(KENNUNG, "Brand", tmp_path / "ablage")
+        stand = _stand(tmp_path, _zertifikat(tmp_path, tage=60), dns_ok=False)
+        ansicht.dienste = SimpleNamespace(
+            server=SimpleNamespace(laeuft=True, exitcode=None, logdatei="server.log"),
+            caddy=SimpleNamespace(laeuft=False, exitcode=None, logdatei="caddy.log"),
+            caddy_laeuft=True,  # Neustart nach Erneuerung: kein Absturz
+            caddy_fehler=None, abgestuerzt=False, adresse=f"https://{NAME}/", token="t", zertifikat=stand,
+            erneuerung_noetig=lambda: False,
+        )
+        ansicht.zeige_betrieb()
+        ansicht._wird_beendet = True
+        felder = [k.get() for k in ansicht.rahmen.winfo_children() if isinstance(k, ctk.CTkEntry)]
+        assert felder[-1].startswith("gültig bis ") and felder[-2] == "läuft"
+        assert ansicht.hinweis.cget("text") == f"DNS-Eintrag zeigt nicht auf diesen Rechner ({NAME})."
+        assert ansicht.hinweis.winfo_manager() == "grid" and ansicht.warnung.cget("text") == ""
+        stand.dns_ok = True
+        ansicht._aktualisiere()
+        assert ansicht.hinweis.winfo_manager() == ""
+    finally:
+        root.destroy()
+
+
+def test_startansicht_ohne_zertifikat_starten_und_schliessen(tmp_path):
+    root, ansicht, _ = _fenster(tmp_path)
+    try:
+        ansicht.hinweis_var.set("Neuer Einsatz.")
+        ansicht._startet = True
+        ansicht._fortschritt = "Zertifikat wird geholt…"
+        ansicht._zeige_fortschritt()
+        assert ansicht.hinweis_var.get() == "Zertifikat wird geholt…"
+        assert ansicht.ohne_zertifikat_knopf.winfo_manager() == "grid"
+        ansicht.ohne_zertifikat_knopf.invoke()
+        assert ansicht._start_abbruch.is_set()
+
+        ansicht._start_abbrechen()  # z.B. nach einem Startfehler
+        assert ansicht.hinweis_var.get() == "Neuer Einsatz."
+        assert ansicht.ohne_zertifikat_knopf.winfo_manager() == ""
+
+        ansicht._startet = True
+        ansicht._start_abbruch = threading.Event()
+        ansicht.schliessen()  # bricht lego ab, das Fenster schließt nach dem Start-Thread
+        assert ansicht._start_abbruch.is_set() and ansicht._schliessen_nach_start
+        assert root.winfo_exists()
     finally:
         root.destroy()

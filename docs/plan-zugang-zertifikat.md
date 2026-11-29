@@ -215,9 +215,9 @@ fester Prüfsumme in `WERKZEUGE` zu halten. Stattdessen holt **`lego`** (go-acme
 seit v3.7) das Zertifikat. Caddy liest es als Datei (`tls <cert> <key>`). `lego.exe` kommt wie Caddy und uv als
 offizielles Release mit Prüfsumme ins Paket.
 
-Beim Umsetzen prüfen: genauer Name des Windows-Assets, ob `--email` in der gewählten Version optional ist (sonst ein
-Funktionspostfach der Feuerwehr, nie eine private Adresse) und ob `renew` die ARI-Steuerung von Let's Encrypt
-unterstützt. Sonst gilt `--days`, siehe B.3. Version mindestens 7 Tage alt, wie bei den anderen Werkzeugen.
+Umgesetzt mit lego v5.7.0 (`lego_v5.7.0_windows_amd64.zip`). `--email` ist optional (wenn, dann ein Funktionspostfach
+der Feuerwehr, nie eine private Adresse). lego v5 hat kein `renew` mehr: `run` stellt aus oder erneuert selbst, wenn
+`--renew-days` erreicht ist oder Let's Encrypt es per ARI verlangt. ARI bleibt an.
 
 ### B.2 Einrichtung (einmalig, in `betrieb.md` beschreiben)
 
@@ -229,25 +229,27 @@ unterstützt. Sonst gilt `--days`, siehe B.3. Version mindestens 7 Tage alt, wie
    Hand im deSEC-Webinterface, kein dynamisches Update. So braucht der Betrieb kein Internet für DNS.
 4. **CAA-Eintrag** am Namen: `0 issue "letsencrypt.org; accounturi=<ACME-Konto von lego>; validationmethods=dns-01"`.
    Dann bekommt niemand sonst ein Zertifikat für den Namen, auch nicht, wer später das Relay betreibt. Die Konto-URI steht
-   nach dem ersten Lauf von lego in dessen Kontodaten. Die Reihenfolge (erst ohne CAA, dann mit) in `betrieb.md`
-   beschreiben.
+   nach dem ersten Lauf von lego in `<data>/zertifikat/accounts/<Server-Host>/<email oder noemail@example.com>/account.json`
+   (Feld `registration.accountURL`). Die Reihenfolge (erst ohne CAA, dann mit) steht in `betrieb.md`.
 5. **Token** mit Richtlinie nur für `_acme-challenge.meldi.<name>`, Typ TXT. Kein Token mit Rechten zur
    Token-Verwaltung.
 6. Datei `<MELDI_DATA_DIR>/zertifikat.json` anlegen:
-   `{"namen": ["meldi.<name>.dedyn.io"], "desec_token": "…", "email": "…"}`. Der erste Name ist der WLAN-Name. Ein
+   `{"namen": ["meldi.<name>.dedyn.io"], "desec_token": "…", "email": "…"}`, optional `"server"` (z.B.
+   `letsencrypt-staging` zum Ausprobieren ohne Rate-Limits). `email` ist optional. Der erste Name ist der WLAN-Name. Ein
    Zertifikat deckt alle Namen der Liste ab. Der Datenordner überlebt Updates, das löst
    nebenbei den Roadmap-Punkt „Eigene Caddy-Einstellungen gehen beim Update verloren“ für diesen Fall.
 7. Router: Ausnahme vom DNS-Rebind-Schutz für den Namen. Ohne Internet im Einsatz: lokaler DNS-Eintrag im Router,
    falls er das kann. Auf dem ELW-Rechner selbst ein Eintrag in der `hosts`-Datei (Name → 127.0.0.1), damit die eigene
    Ansicht auch offline geht.
 
-Den echten Namen nie ins Repository schreiben, er gehört in `.leak-begriffe.local`. In Tests einen Platzhalter wie
-`meldi.example` verwenden.
+Den echten Namen nie ins Repository schreiben, er steht nur in `zertifikat.json` im Datenordner. `tools/leak_check.py`
+lehnt jeden Namen unter `dedyn.io` ab, außer Platzhaltern wie `meldi.<name>.dedyn.io` und `meldi.beispiel.dedyn.io`
+(für Tests).
 
 **Verfall bei deSEC:** Namen, die sechs Monate lang nicht geändert werden, löscht deSEC nach einer Warnung mit vier
 Wochen Frist. Jede Zertifikatserneuerung ändert den `_acme-challenge`-Eintrag und hält den Namen aktiv. Wird der
 ELW-Rechner länger nicht mit Internet gestartet, muss jemand auf die Warnung reagieren. In `betrieb.md` aufnehmen,
-ebenso im Startfenster als Hinweis, wenn die letzte erfolgreiche Erneuerung mehr als vier Monate zurückliegt.
+ebenso im Startfenster als Hinweis, wenn das vorhandene Zertifikat älter als 120 Tage ist.
 
 ### B.3 Startfenster
 
@@ -255,12 +257,14 @@ Neues Modul **`app/starter/zertifikat.py`**, ohne Oberfläche, ohne FastAPI und 
 
 - `lade_einstellungen(data_dir) -> Einstellungen | None`: liest und prüft `zertifikat.json`. Fehlt die Datei, bleibt
   alles wie heute (`tls internal`).
-- `lego_kommando(einstellungen, data_dir, erneuern: bool) -> list[str]`: `lego --path <data_dir>/zertifikat --dns desec
-  --domains <name1> [--domains <name2> …] [--email …] run|renew --days 30`. Ändert sich die Namensliste, neu mit
-  `run` ausstellen (bzw. ARI, siehe B.1). Der Token nur in der Umgebung des
-  lego-Prozesses (`DESEC_TOKEN`), nie in der von Server oder Caddy.
-- `besorgen(...) -> Ergebnis`: läuft vor dem Start von Caddy im Hintergrund-Thread des Startfensters, mit Zeitgrenze
-  (z.B. 120 s), Ausgabe ins Log unter `data/logs`. Ohne Zertifikat `run`, sonst `renew`.
+- `lego_kommando(einstellungen, data_dir, programm) -> list[str]`: `lego --log.format text run --accept-tos --path
+  <data_dir>/zertifikat --dns desec --cert.name meldi --domains <name1> [--domains <name2> …] [--email …] [--server …]
+  --force-cert-domains --no-random-sleep --renew-days 30`. `--force-cert-domains` stellt bei geänderter Namensliste neu
+  aus. Der Token nur in der Umgebung des lego-Prozesses (`DESEC_TOKEN`), nie in der von Server oder Caddy.
+- `besorgen(...) -> Ergebnis`: im Hintergrund-Thread des Startfensters, mit Zeitgrenze (vor dem Start 180 s und
+  abbrechbar, im Betrieb 600 s, `DESEC_PROPAGATION_TIMEOUT=90`), unter Windows im Job-Objekt, Ausgabe nach
+  `data/logs/lego.log`. Immer `run`, lego entscheidet selbst, ob es erneuert. Ein vorhandenes, unbrauchbares
+  Zertifikat (Schlüssel fehlt, falscher Name, Staging) mit `--renew-force`.
 - `gueltig_bis(pfad) -> datetime | None`: Ablaufdatum über `cryptography.x509`. Dafür `cryptography` als Abhängigkeit
   aufnehmen, es ist verbreitet und hat Wheels für Windows. Die Standardbibliothek kann X.509 nicht lesen.
 - **Entscheidung über den Betrieb:**
@@ -268,15 +272,20 @@ Neues Modul **`app/starter/zertifikat.py`**, ohne Oberfläche, ohne FastAPI und 
 | Lage | Caddy | Anzeige im Startfenster |
 |---|---|---|
 | keine `zertifikat.json` | `deploy/Caddyfile` wie heute | wie heute |
-| Zertifikat gültig (frisch oder vorhanden, Erneuerung ggf. fehlgeschlagen) | `deploy/Caddyfile.zertifikat` | „Zertifikat gültig bis …“. Bei weniger als 14 Tagen und fehlgeschlagener Erneuerung gelb: „Erneuerung fehlgeschlagen, Internet prüfen“ |
-| kein gültiges Zertifikat | `deploy/Caddyfile` (lokale CA) | rot: „Kein Zertifikat: Handys ohne installiertes Zertifikat kommen nicht hinein“ |
+| Zertifikat brauchbar, mehr als 30 Tage Rest, Namen unverändert | `deploy/Caddyfile.zertifikat`, lego startet nicht | „gültig bis …“ |
+| Zertifikat brauchbar, höchstens 30 Tage Rest oder Namen geändert | `deploy/Caddyfile.zertifikat` sofort, lego danach im Hintergrund, bei Erfolg Caddy-Neustart | „gültig bis …, wird erneuert…“. Bei weniger als 14 Tagen und fehlgeschlagener Erneuerung gelb: „Erneuerung fehlgeschlagen, Internet prüfen“ |
+| kein brauchbares Zertifikat | lego vor dem Start (Knopf „Ohne Zertifikat starten“ bricht ab), bei Misserfolg `deploy/Caddyfile` (lokale CA) | rot: „Kein Zertifikat: Handys ohne installiertes Zertifikat kommen nicht hinein“ |
+| `zertifikat.json` fehlerhaft | `deploy/Caddyfile` (lokale CA), lego startet nicht | rot: „zertifikat.json fehlerhaft: …“ |
 
-- `meldi_host()`: Ist `zertifikat.json` da, ist der Host deren erster Name (WLAN). `MELDI_ADRESSE` wird damit
-  `https://<erster Name>`. Die Wahl der Betriebsart kommt erst mit dem Fernzugriff.
+- `prozesse.dienste_fuer()`: Liefert Caddy das Zertifikat aus, ist der Host dessen erster Name (WLAN), auch gegen ein
+  gesetztes `MELDI_HOST`. `MELDI_ADRESSE` wird damit `https://<erster Name>`. Die Wahl der Betriebsart kommt erst mit
+  dem Fernzugriff.
 - Prüfung beim Start (nur Warnung): Löst der Name nicht auf eine eigene Adresse auf, erscheint „DNS-Eintrag zeigt nicht
   auf diesen Rechner“. Das nutzt den Namensdienst des Systems wie bisher `meldi_host()`.
-- Caddy liest Datei-Zertifikate nur beim Start. Erneuert wird also beim Start des Startfensters. Für Einsätze, die
-  kürzer als die Restlaufzeit sind, reicht das. Im Code kurz begründen.
+- Caddy liest Datei-Zertifikate nur beim Start. Erneuert wird beim Start eines Einsatzes, mit brauchbarem Zertifikat
+  im Hintergrund, danach startet das Startfenster Caddy neu (die Handys verlieren kurz die Verbindung). Im laufenden
+  Einsatz nur bei höchstens 7 Tagen Rest, höchstens einmal am Tag. Ein abgelaufenes Zertifikat zeigt das Fenster rot.
+- Ein Staging-Zertifikat ist nur brauchbar, wenn `server` Staging ist, dann mit gelbem Hinweis.
 - Externe Verbindungen: `lego` spricht mit Let's Encrypt und deSEC. Das ist die schon dokumentierte Ausnahme
   „Zertifikatserneuerung“ (`architecture.md`, Abschnitt 2) ohne Einsatzdaten. Dort `lego` und deSEC namentlich nennen.
 
@@ -308,11 +317,12 @@ Neue Datei **`deploy/Caddyfile.zertifikat`**:
 
 - `test_starter.py` (ohne Netz, ohne echtes lego):
   - `lade_einstellungen`: fehlt, unvollständig, gültig
-  - `lego_kommando`: `run` ohne Zertifikat, `renew` mit, Token nicht in der Kommandozeile
+  - `lego_kommando`: alle Namen als `--domains`, `email` und `server` nur wenn gesetzt, Token nicht in der Kommandozeile
   - Umgebungen: `DESEC_TOKEN` nur bei lego, nie bei Server oder Caddy
   - Entscheidungstabelle aus B.3 mit selbst erzeugten Zertifikaten (`cryptography`, abgelaufen, bald ablaufend,
     gültig) und einem Fake-lego (kleines Python-Skript als Kommando, Erfolg bzw. Fehler)
-  - `meldi_host()` nimmt den ersten Namen aus `zertifikat.json`, ein Zertifikat für mehrere Namen wird mit allen `--domains` angefordert
+  - Im Zertifikat-Betrieb ist der Host der erste Name aus `zertifikat.json`, ein Zertifikat für mehrere Namen wird mit
+    allen `--domains` angefordert
 - `test_regeln.py`: In versionierten Dateien steht kein `dedyn.io`-Name außer dem Platzhalter. Das ergänzt
   `leak_check.py`, falls der das nicht schon abdeckt.
 - Kein UI-Test nötig, die Oberfläche der App ändert sich nicht.

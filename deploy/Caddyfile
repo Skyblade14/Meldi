@@ -7,6 +7,9 @@
 #   Windows: %AppData%\Caddy\pki\authorities\local\root.crt
 #   Linux:   ~/.local/share/caddy/pki/authorities/local/root.crt
 # und muss einmalig auf den Testgeräten installiert werden (siehe docs/architecture.md).
+#
+# Mit einem echten Zertifikat (deSEC und lego, `zertifikat.json` im Datenordner) startet das Startfenster Caddy
+# stattdessen mit `Caddyfile.zertifikat`. Den Teil ab `encode` in beiden Dateien gleich halten.
 
 {
 	# Wer per IP zugreift, sendet keinen Servernamen (SNI) – dann dieses Zertifikat nehmen.
@@ -15,13 +18,6 @@
 
 https://{$MELDI_HOST:localhost}, https://localhost {
 	tls internal
-
-	# Produktiv-Variante ohne Zertifikatsinstallation auf Privathandys:
-	# echte Subdomain + Let's Encrypt per DNS-Challenge (kein offener Port nötig).
-	# Erfordert ein Caddy-Build mit DNS-Modul des eigenen DNS-Anbieters, z.B.:
-	#   tls {
-	#   	dns hetzner {env.HETZNER_API_TOKEN}
-	#   }
 
 	encode gzip
 	request_body {
