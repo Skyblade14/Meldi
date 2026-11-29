@@ -52,8 +52,27 @@ def test_upgrade_und_downgrade_mit_daten(db_0001):
         assert conn.execute(text("SELECT count(*) FROM audit_event")).scalar_one() == 1
         assert conn.execute(text("SELECT rolle FROM anmeldung")).scalar_one() == "melder"
         assert conn.exec_driver_sql("PRAGMA foreign_keys").scalar_one() == 1  # wieder aktiv
+        # Nach dem Update braucht jede Anmeldung einen Zugangscode, offene Anmeldungen sind beendet.
+        assert conn.execute(text("SELECT abgemeldet_at IS NOT NULL, zugang_id FROM anmeldung")).one() == (1, None)
+        assert conn.execute(text("SELECT count(*) FROM zugang")).scalar_one() == 0  # Codes erst beim Start
+        trigger = {r[0] for r in conn.exec_driver_sql("SELECT name FROM sqlite_master WHERE type='trigger'")}
+    assert trigger == {"audit_event_kein_update", "audit_event_kein_delete"}
+    with get_engine().begin() as conn:
         tabellen = {r[0] for r in conn.exec_driver_sql("SELECT name FROM sqlite_master WHERE type='table'")}
+        # Daten für den Rückweg: ein ersetzter Code, auf den die Anmeldung verweist
+        conn.execute(text(
+            "INSERT INTO zugang (id, einsatz_id, rolle, code, erstellt_at, ersetzt_at, ersetzt_von_anmeldung_id) "
+            "VALUES (1, 1, 'melder', 'x', '2026-11-01 10:00:00', '2026-11-01 11:00:00', 1)"
+        ))
+        conn.execute(text("UPDATE anmeldung SET zugang_id = 1"))
     assert not any(t.startswith("_alembic_tmp") for t in tabellen)
+
+    command.downgrade(alembic_config(), "0005")
+    assert "zugang_id" not in spalten("anmeldung")
+    with get_engine().connect() as conn:
+        tabellen = {r[0] for r in conn.exec_driver_sql("SELECT name FROM sqlite_master WHERE type='table'")}
+        assert conn.execute(text("SELECT funktion FROM anmeldung")).scalar_one() == "EA Brand"
+    assert "zugang" not in tabellen
 
     command.downgrade(alembic_config(), "0003")
     with get_engine().connect() as conn:

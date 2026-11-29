@@ -9,7 +9,7 @@ const ansichten = [
 <template>
   <main>
     <h1>Meldi</h1>
-    <p class="muted">Bitte die Ansicht wählen.</p>
+    <p class="muted">Bitte die Ansicht wählen. Anmelden geht nur mit dem QR-Code des ELW.</p>
     <nav>
       <a v-for="a in ansichten" :key="a.href" :href="a.href" class="card kachel">
         <strong>{{ a.titel }}</strong>

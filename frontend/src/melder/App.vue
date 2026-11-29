@@ -4,15 +4,18 @@ import LoginForm from "@/shared/LoginForm.vue";
 import type { Me } from "@/shared/types";
 import { useSitzung } from "@/shared/useSitzung";
 import MessageForm from "./MessageForm.vue";
+import WeitererMelder from "./WeitererMelder.vue";
 
 const { me, geladen, abgelaufen, angemeldet, abmelden } = useSitzung();
 
 const darfErfassen = computed(() => !!me.value && me.value.rolle !== "beobachter");
 /** Bleibt beim Ablauf der Sitzung stehen, damit das Formular samt Text bis zur neuen Anmeldung im Speicher bleibt. */
 const formularFuer = ref<Me | null>(null);
+const qrOffen = ref(false);
 watch(me, (m) => {
   if (m && m.rolle !== "beobachter") formularFuer.value = m;
   else if (!abgelaufen.value) formularFuer.value = null; // Wer sich selbst abmeldet, gibt das Handy vielleicht weiter
+  if (!m) qrOffen.value = false;
 });
 </script>
 
@@ -26,6 +29,8 @@ watch(me, (m) => {
   </header>
   <main v-if="geladen">
     <MessageForm v-if="formularFuer" v-show="darfErfassen" :me="formularFuer" />
+    <button v-if="darfErfassen" class="secondary weiter" @click="qrOffen = true">Weiteren Melder hinzufügen</button>
+    <WeitererMelder v-if="qrOffen && darfErfassen" @schliessen="qrOffen = false" />
     <LoginForm
       v-if="!darfErfassen"
       titel="Anmelden als Melder"
@@ -61,6 +66,11 @@ watch(me, (m) => {
   background: transparent;
   color: inherit;
   border-color: currentColor;
+}
+.weiter {
+  width: 100%;
+  min-height: 44px;
+  margin-top: 24px;
 }
 main {
   padding: 16px;

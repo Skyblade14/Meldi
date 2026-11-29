@@ -14,7 +14,7 @@ class Rolle(enum.StrEnum):
 
 
 class User(Base):
-    """Eine Person, nur über den selbst angegebenen Namen bekannt (keine Passwörter, siehe Roadmap)."""
+    """Eine Person, nur über den selbst angegebenen Namen bekannt. Den Zugang regelt der Code (`Zugang`), kein Passwort."""
 
     __tablename__ = "user"
 
@@ -38,6 +38,8 @@ class Anmeldung(Base):
     angemeldet_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
     gueltig_bis: Mapped[datetime] = mapped_column(UTCDateTime)
     abgemeldet_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    # Mit welchem Code die Anmeldung entstand. Wird er ersetzt, endet sie. Leer nur bei Anmeldungen vor den Codes.
+    zugang_id: Mapped[int | None] = mapped_column(ForeignKey("zugang.id", name="fk_anmeldung_zugang_id"))
 
     user: Mapped[User] = relationship(lazy="joined")
     einsatz = relationship("Einsatz", lazy="joined")

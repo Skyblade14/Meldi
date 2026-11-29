@@ -12,5 +12,7 @@ caddy_bin="$(command -v caddy || echo "$root/deploy/bin/caddy")"
 caddy_pid=$!
 trap 'kill $caddy_pid 2>/dev/null' EXIT
 
-echo -e "\nMelder:  https://$MELDI_HOST/melder/\nELW:     https://$MELDI_HOST/elw/\n"
+echo
+(cd "$root/backend" && uv run meldi zugang --adresse "https://$MELDI_HOST")  # Links mit Zugangscode
+echo
 cd "$root/backend" && uv run uvicorn --factory app.main:create_app --host 127.0.0.1 --port 8000

@@ -11,7 +11,9 @@ import type {
   Rolle,
   Status,
   TranscribeResult,
+  Zugang,
 } from "./types";
+import { zugang } from "./zugang";
 
 export class ApiError extends Error {
   constructor(
@@ -61,11 +63,21 @@ const json = (body: unknown): RequestInit => ({
 });
 
 export const api = {
-  funktionen: () => request<Funktion[]>("/api/auth/funktionen"),
+  /** Vor der Anmeldung nur mit Code. Als Header, damit er in keinem Zugriffslog landet. */
+  funktionen: () => {
+    const code = zugang();
+    return request<Funktion[]>("/api/auth/funktionen", code ? { headers: { "X-Meldi-Zugang": code } } : {});
+  },
   me: () => request<Me>("/api/auth/me"),
-  login: (name: string, rolle: Rolle, funktion?: string) => request<Me>("/api/auth/login", json({ name, rolle, funktion })),
+  login: (name: string, rolle: Rolle, funktion: string | undefined, code: string) =>
+    request<Me>("/api/auth/login", json({ name, rolle, funktion, zugang: code })),
   logout: () => request<void>("/api/auth/logout", { method: "POST" }),
   anmeldungen: () => request<AktiveAnmeldung[]>("/api/auth/anmeldungen"),
+
+  zugaenge: () => request<Zugang[]>("/api/zugang"),
+  /** `stand` (z.B. erstellt_at) erzwingt nach dem Ersetzen ein neues Bild. */
+  qrUrl: (rolle: Rolle, stand = "") => `/api/zugang/${rolle}/qr.svg${stand ? `?stand=${encodeURIComponent(stand)}` : ""}`,
+  ersetzeZugang: (rolle: Rolle) => request<Zugang[]>(`/api/zugang/${rolle}/ersetzen`, { method: "POST" }),
 
   nachrichten: ({ nurEigene = false } = {}) => request<Nachricht[]>(`/api/messages${nurEigene ? "?nur_eigene=true" : ""}`),
   sende: (n: NachrichtCreate) => request<Nachricht>("/api/messages", json(n)),

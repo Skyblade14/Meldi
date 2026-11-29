@@ -4,6 +4,7 @@ from sqlalchemy.orm import Session
 
 from app.db import utcnow
 from app.models import Einsatz, Funktion
+from app.services import zugang_service
 
 # (Name, gesprochene Varianten)
 STANDARD_FUNKTIONEN: list[tuple[str, str]] = [
@@ -22,9 +23,11 @@ STANDARD_FUNKTIONEN: list[tuple[str, str]] = [
 
 def einsatz_oeffnen(db: Session, bezeichnung: str) -> Einsatz:
     """Beim Serverstart: Ein laufender Einsatz wird fortgesetzt, nur ohne ihn entsteht ein neuer."""
-    return db.query(Einsatz).filter(Einsatz.ende.is_(None)).order_by(Einsatz.beginn.desc()).first() or neuer_einsatz(
-        db, bezeichnung
-    )
+    einsatz = db.query(Einsatz).filter(Einsatz.ende.is_(None)).order_by(Einsatz.beginn.desc()).first()
+    if einsatz is None:
+        return neuer_einsatz(db, bezeichnung)
+    zugang_service.sicherstellen(db, einsatz)  # Einsatz-Datenbank aus der Zeit vor den Codes
+    return einsatz
 
 
 def neuer_einsatz(db: Session, bezeichnung: str) -> Einsatz:
@@ -36,4 +39,5 @@ def neuer_einsatz(db: Session, bezeichnung: str) -> Einsatz:
     ]
     db.add(einsatz)
     db.commit()
+    zugang_service.sicherstellen(db, einsatz)  # neue Codes: Die des vorigen Einsatzes gelten nicht mehr
     return einsatz

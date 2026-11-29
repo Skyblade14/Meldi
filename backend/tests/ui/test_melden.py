@@ -4,7 +4,7 @@ from playwright.sync_api import expect
 from app.db import new_session
 from app.models import Nachricht
 from app.services import ablage
-from tests.ui.conftest import anmelden, beende_sitzungen, sende_text, spreche
+from tests.ui.conftest import anmelden, beende_sitzungen, sende_text, spreche, zugang_fehlt
 
 pytestmark = pytest.mark.ui
 
@@ -226,7 +226,7 @@ def test_sitzung_laeuft_bei_der_spracherkennung_ab(melder_seite, erlaube_401):
 def test_sitzung_beim_laden_der_gesendeten_abgelaufen(melder_seite, erlaube_401):
     melder_seite.route("**/api/messages?nur_eigene=true", lambda r: r.fulfill(status=401, json={"detail": "Nicht angemeldet"}))
     melder_seite.reload()
-    expect(melder_seite.get_by_role("heading", name=LOGIN)).to_be_visible()
+    expect(zugang_fehlt(melder_seite)).to_be_visible()  # Neuladen ohne Sitzung heißt: neu scannen
 
 
 def test_nach_neuer_anmeldung_nur_die_eigenen_gesendeten(melder_seite, erlaube_401):

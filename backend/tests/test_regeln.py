@@ -1,6 +1,7 @@
 """Die unverhandelbaren Regeln aus CLAUDE.md, maschinell geprüft."""
 
 import ast
+import logging
 import re
 from pathlib import Path
 
@@ -8,6 +9,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.config import BACKEND_DIR, PROJECT_DIR
+from app.services import ablage
+from tests.conftest import code, login_daten
 
 FRONTEND = PROJECT_DIR / "frontend"
 DIST = FRONTEND / "dist"
@@ -105,3 +108,27 @@ def test_abhaengigkeitsrichtung(paket, verboten):
         if modul.startswith(verboten)
     ]
     assert funde == []
+
+
+def test_zugangscodes_stehen_nie_im_log_oder_in_der_ablage(app, elw, melder, caplog):
+    """Wer Log oder NAS-Ablage sieht, darf damit keinen Zugang bekommen."""
+    caplog.set_level(logging.DEBUG)
+    codes = {code(r) for r in ("melder", "beobachter", "elw")}
+    with TestClient(app) as c:
+        c.post("/api/auth/login", json=login_daten("Neu", "melder", "EA Brand"))
+        c.post("/api/auth/login", json={**login_daten("Neu", "melder", "EA Brand"), "zugang": "falsch"})
+        c.get("/api/auth/funktionen", headers={"X-Meldi-Zugang": "auch-falsch"})
+    elw.get("/api/zugang")
+    elw.get("/api/zugang/elw/qr.svg")
+    melder.post("/api/messages", json={"an": "ELW", "inhalt": "Lage stabil"})
+    for rolle in ("melder", "beobachter", "elw"):
+        elw.post(f"/api/zugang/{rolle}/ersetzen")
+    codes |= {code(r) for r in ("melder", "beobachter", "elw")}
+
+    log = "\n".join(r.getMessage() for r in caplog.records)
+    assert "ersetzt" in log and "Falscher Zugangscode" in log  # die Einträge gibt es, nur ohne Code
+    dateien = [p for p in ablage.wurzel().rglob("*") if p.is_file()]
+    assert any(p.name == "nachricht.json" for p in dateien) and any(p.name == "einsatz.json" for p in dateien)
+    inhalte = log + "".join(p.read_text(encoding="utf-8", errors="replace") for p in dateien)
+    for c in codes | {"falsch", "auch-falsch"}:
+        assert c not in inhalte

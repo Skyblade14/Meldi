@@ -3,6 +3,7 @@ from app.models.audit import AuditEvent
 from app.models.einsatz import Einsatz, Funktion
 from app.models.message import Eingabeart, Nachricht, Status
 from app.models.user import Anmeldung, Rolle, User
+from app.models.zugang import Zugang
 
 __all__ = [
     "Anhang",
@@ -16,4 +17,5 @@ __all__ = [
     "Rolle",
     "Status",
     "User",
+    "Zugang",
 ]

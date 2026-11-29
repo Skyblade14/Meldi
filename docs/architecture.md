@@ -78,12 +78,12 @@ und ggf. Zertifikatserneuerung (Let's Encrypt). Im Einsatzbetrieb ist das System
 
 | Modul | Verantwortung | Wichtige Dateien |
 |---|---|---|
-| `api/` | Ein-/Ausgabe: Request-Validierung, Rechteprüfung, Umwandlung in Schemas. **Keine Fachlogik.** | `deps.py` (Session aus Cookie, Rollen: `ElwAnmeldung`, `LeseAnmeldung`, `MeldeAnmeldung`), `auth.py`, `messages.py`, `speech.py`, `uploads.py`, `ws.py` |
-| `services/` | Fachlogik und Transaktionen | `auth_service.py` (Login, Sessions), `message_service.py` (lfd. Nr., Audit, Anhänge), `ablage.py` (Einsatzablage im Dateisystem), `foto.py` (Fotos prüfen, neu kodieren, GPS in EXIF), `notifier.py` (WebSocket-Verteilung), `seed.py` (Standard-Funktionen) |
+| `api/` | Ein-/Ausgabe: Request-Validierung, Rechteprüfung, Umwandlung in Schemas. **Keine Fachlogik.** | `deps.py` (Session aus Cookie, Rollen: `ElwAnmeldung`, `LeseAnmeldung`, `MeldeAnmeldung`, Prüfung des Zugangscodes), `auth.py`, `messages.py`, `speech.py`, `uploads.py`, `ws.py`, `zugang.py` (Links und QR-Codes) |
+| `services/` | Fachlogik und Transaktionen | `auth_service.py` (Login, Sessions), `zugang_service.py` (Zugangscodes, Ersetzen, Fehlversuche), `message_service.py` (lfd. Nr., Audit, Anhänge), `ablage.py` (Einsatzablage im Dateisystem), `foto.py` (Fotos prüfen, neu kodieren, GPS in EXIF), `notifier.py` (WebSocket-Verteilung), `seed.py` (Standard-Funktionen) |
 | `stt/` | Spracherkennung hinter einer Schnittstelle, unabhängig von Web und Datenbank | `base.py` (`SpeechToText`-Protokoll, `Transcript`), `whisper.py` (Engine, Audio-Dekodierung), `vocabulary.py` (Prompts), `postprocess.py` (Filter, Empfänger-Zuordnung) |
-| `models/` | Datenbankmodelle | `einsatz.py`, `user.py`, `message.py`, `anhang.py`, `audit.py` |
-| `schemas/` | Pydantic-Modelle der API (Ein-/Ausgabe) | `auth.py`, `message.py`, `speech.py` |
-| `starter/` | Startfenster (CustomTkinter): Einsatzordner wählen, Server und Caddy als Kindprozesse, Bestätigung beim Schließen. Kennt weder FastAPI noch die Datenbankmodelle | `ordner.py`, `prozesse.py`, `fenster.py`, `farben.py` |
+| `models/` | Datenbankmodelle | `einsatz.py`, `user.py`, `zugang.py`, `message.py`, `anhang.py`, `audit.py` |
+| `schemas/` | Pydantic-Modelle der API (Ein-/Ausgabe) | `auth.py`, `zugang.py`, `message.py`, `speech.py` |
+| `starter/` | Startfenster (CustomTkinter): Einsatzordner wählen, Server und Caddy als Kindprozesse, Melder-QR-Code, Bestätigung beim Schließen. Kennt weder FastAPI noch die Datenbankmodelle | `ordner.py`, `prozesse.py`, `fenster.py`, `farben.py` |
 | Querschnitt | Konfiguration, DB-Setup, App-Fabrik, CLI | `config.py`, `db.py`, `main.py` (`create_app`), `migrations.py`, `cli.py` |
 
 **Abhängigkeitsregel:** `api → services → models`; `api → stt`. `stt/` kennt weder FastAPI noch die Datenbank,
@@ -100,10 +100,10 @@ Vue 3 + TypeScript, mit Vite gebaut. Getrennte Einstiegspunkte (`/` mit drei Kac
 | Ordner | Inhalt |
 |---|---|
 | `start/` | `App.vue` (Startseite mit den Kacheln Melder, ELW, Beobachter) |
-| `melder/` | `App.vue` (Anmeldung/Abmeldung), `MessageForm.vue` (Formular, Empfänger-Vorschläge, gesendete Nachrichten) |
-| `elw/` | Desktop. `App.vue` (Anmeldung), `Eingang.vue` (Tabelle mit Filter, Detail rechts, Status setzen, Link „Nachricht erfassen“ → `/melder/`), `Anmeldungen.vue` (wer gerade angemeldet ist) |
+| `melder/` | `App.vue` (Anmeldung/Abmeldung), `MessageForm.vue` (Formular, Empfänger-Vorschläge, gesendete Nachrichten), `WeitererMelder.vue` (Melder-QR im Vollbild) |
+| `elw/` | Desktop. `App.vue` (Anmeldung), `Eingang.vue` (Tabelle mit Filter, Detail rechts, Status setzen, Link „Nachricht erfassen“ → `/melder/`), `Anmeldungen.vue` (wer gerade angemeldet ist), `Zugang.vue` (drei QR-Codes, Code ersetzen) |
 | `beobachter/` | Handy, nur lesen. `App.vue` (Anmeldung für Beobachter und ELW), `Lage.vue` (Kartenliste mit Filter, Detail im Vollbild, Zurück-Taste) |
-| `shared/` | `useEingang.ts` (Nachrichtenliste live, Filter und Suche im Browser), `useLiveFeed.ts` (WebSocket mit Reconnect), `NachrichtDetail.vue` (Detail, Fotos, Aufnahmen, Protokoll, Status-Buttons), `FilterLeiste.vue`, `api.ts` (fetch-Client), `types.ts`, `useRecorder.ts` (MediaRecorder, Pegel, Stille-Stopp), `RecordButton.vue`, `LoginForm.vue`, `format.ts`, `style.css` (Farbvariablen, Dark Mode) |
+| `shared/` | `useEingang.ts` (Nachrichtenliste live, Filter und Suche im Browser), `useLiveFeed.ts` (WebSocket mit Reconnect), `NachrichtDetail.vue` (Detail, Fotos, Aufnahmen, Protokoll, Status-Buttons), `FilterLeiste.vue`, `api.ts` (fetch-Client), `types.ts`, `useRecorder.ts` (MediaRecorder, Pegel, Stille-Stopp), `RecordButton.vue`, `LoginForm.vue` (ohne Code nur der Hinweis auf den QR-Code), `zugang.ts` (Code aus dem Fragment, nur im Arbeitsspeicher), `format.ts`, `style.css` (Farbvariablen, Dark Mode) |
 
 Kein Router, kein State-Management-Framework – bewusst klein gehalten.
 
@@ -122,18 +122,30 @@ Kein Router, kein State-Management-Framework – bewusst klein gehalten.
 
 ```
 Handy                         Backend                                   DB
+  │ QR-Code: /melder/#z=<code>  │  (Fragment bleibt im Browser)          │
+  │ Code merken, Fragment weg   │                                        │
   │ GET /api/auth/funktionen    │                                        │
-  │────────────────────────────▶│ aktiver Einsatz → Funktionen           │
+  │ X-Meldi-Zugang: <code>      │ Code gültig? → Funktionen              │
+  │────────────────────────────▶│                                        │
   │◀──── [Einsatzleitung, …] ───│                                        │
   │ POST /api/auth/login        │                                        │
-  │ {name, rolle, funktion}     │ Person zum Namen suchen oder anlegen   │
+  │ {name, rolle, funktion,     │ Code erlaubt die Rolle?                │
+  │  zugang}                    │ Person zum Namen suchen oder anlegen   │
   │────────────────────────────▶│ Anmeldung(user, einsatz, rolle,        │
-  │                             │   funktion, sha256(token), 24 h) ─────▶│
+  │                             │   funktion, zugang, sha256(token)) ───▶│
   │◀── Set-Cookie meldi_session (HttpOnly, Secure, SameSite=Strict) ─────│
 ```
 
-Es gibt keine Passwörter: Name und Rolle sind Angaben der Person und dokumentieren, wer was geschrieben hat. Die
-Rolle ergibt sich aus der gewählten Ansicht. Eine neue Anmeldung im selben Browser beendet die bisherige.
+**Zugang per QR-Code:** Jeder Einsatz hat je Rolle einen Code (128 Bit Zufall). Der Melder-Code erlaubt nur die
+Melder-Anmeldung, der Beobachter-Code nur die Beobachter-Anmeldung, der ELW-Code alle drei. Das Startfenster zeigt den
+Melder-Code, die ELW-Ansicht unter „Zugang“ alle drei, angemeldete Melder geben den Melder-Code weiter. Der Code steht
+im Fragment der Adresse, das der Browser nie an den Server schickt, und landet so in keinem Zugriffslog. Die App entfernt
+ihn sofort aus der Adressleiste und hält ihn nur im Arbeitsspeicher der Seite: Nach Ablauf der Sitzung gelingt die
+Neuanmeldung ohne neuen Scan, Neuladen heißt neu scannen. Ersetzt das ELW einen Code, enden alle Anmeldungen, die mit
+ihm entstanden sind (`anmeldung.zugang_id`), außer der eigenen. Ihre Live-Kanäle werden sofort getrennt.
+
+Name und Funktion sind Angaben der Person und dokumentieren, wer was geschrieben hat. Eine neue Anmeldung im selben
+Browser beendet die bisherige.
 
 Die **Funktion** („EA Brand“) und die **Rolle** gehören zur Anmeldung, nicht zum Benutzer – dieselbe Person kann im nächsten
 Einsatz eine andere Funktion haben. Sie wird später automatisch zum „Von“ jeder Nachricht.
@@ -205,9 +217,9 @@ Alle Endpunkte unter `/api`. OpenAPI-Dokumentation: `/api/docs`. Authentifizieru
 
 | Methode & Pfad | Rolle | Zweck |
 |---|---|---|
-| `GET /auth/funktionen` | – | Funktionsnamen des aktiven Einsatzes (für Login, ohne Einsatzdetails) |
+| `GET /auth/funktionen` | alle, oder Code im Header `X-Meldi-Zugang` | Funktionsnamen des aktiven Einsatzes (für Login, ohne Einsatzdetails) |
 | `GET /health` | – | Für das Startfenster: `{ok, stt_bereit}`, nichts über den Einsatz |
-| `POST /auth/login` | – | Anmeldung `{name, rolle, funktion}` → Cookie. Beobachter ohne Funktion |
+| `POST /auth/login` | – | Anmeldung `{name, rolle, funktion, zugang}` → Cookie. Der Code muss die Rolle erlauben. Beobachter ohne Funktion |
 | `GET /auth/anmeldungen` | elw | Aktive Anmeldungen des Einsatzes: Name, Rolle, Funktion, seit wann |
 | `GET /auth/me` | alle | eigene Anmeldung (Name, Rolle, Funktion, Einsatz) |
 | `POST /auth/logout` | alle | Session serverseitig beenden |
@@ -221,12 +233,18 @@ Alle Endpunkte unter `/api`. OpenAPI-Dokumentation: `/api/docs`. Authentifizieru
 | `GET /messages/{id}/anhaenge/{anhang_id}` | elw, beobachter | Datei eines Anhangs aus der Einsatzablage |
 | `PUT /messages/{id}/status` | elw | `{status}` = `neu` / `gesichtet` / `erledigt`. Mit Audit, gleicher Status ändert nichts |
 | `WS /ws/elw` | elw, beobachter | Ereignisse `nachricht.neu` und `nachricht.geaendert`, jeweils `{"type": …, "nachricht": …}` |
+| `GET /zugang` | elw, melder | Links, die die Rolle weitergeben darf (ELW alle drei, Melder nur `melder`): `{rolle, link, erstellt_at}` |
+| `GET /zugang/{rolle}/qr.svg` | elw, melder (nur `melder`) | QR-Code des Links als SVG, lokal mit `segno` erzeugt |
+| `POST /zugang/{rolle}/ersetzen` | elw | Neuer Code. Anmeldungen mit dem alten enden sofort, außer der eigenen |
+| `GET /zugang/starter` | nur Startfenster | Melder- und ELW-Link. Nur mit Header `X-Meldi-Starter` = `MELDI_STARTER_TOKEN`, sonst `404` |
 
 Rollen: **melder** erfasst und sieht nur eigene Nachrichten. **elw** sieht alles, setzt den Status und erfasst
 selbst über die Melder-Ansicht (Funk, Telefon). **beobachter** sieht alles (z.B. Einsatzleiter am Handy),
 erfasst und ändert nichts.
 
-Fehlercodes: `401` nicht angemeldet, `403` falsche Rolle, `400` kein lesbares Foto, mehr als 5 Fotos, `413` Aufnahme bzw. Foto zu groß,
+Fehlercodes: `401` nicht angemeldet, `403` falsche Rolle bzw. Zugangscode ungültig, ersetzt oder für eine andere
+Ansicht (bewusst nicht `401`, das das Frontend als abgelaufene Sitzung behandelt), `429` mehr als 20 falsche Codes je
+Minute (für alle Absender zusammen, gültige Codes kommen weiter durch), `400` kein lesbares Foto, mehr als 5 Fotos, `413` Aufnahme bzw. Foto zu groß,
 `422` Validierung, `503` Spracherkennung nicht verfügbar (UI: „bitte tippen“).
 
 ---
@@ -236,6 +254,7 @@ Fehlercodes: `401` nicht angemeldet, `403` falsche Rolle, `400` kein lesbares Fo
 ```
 einsatz 1───* funktion
    │ 1
+   ├───* zugang 1───* anmeldung (zugang_id)
    ├───* anmeldung *───1 user
    │        │ 1
    └───* nachricht *───────┘ (von_user)
@@ -249,7 +268,8 @@ einsatz 1───* funktion
 | `einsatz` | `bezeichnung`, `beginn`, `ende`, `naechste_lfd_nr`, `ablage_ordner` | Im Betrieb eine Datenbank pro Einsatz. Genau ein Einsatz mit `ende = NULL` ist aktiv. `ablage_ordner` wird bei der ersten Nachricht festgelegt. |
 | `funktion` | `einsatz_id`, `name`, `aliase`, `sortierung` | Je Einsatz. `aliase` = gesprochene Varianten („Einsatzleitwagen“ für „ELW“). Dient als Schnellauswahl, Empfänger-Zuordnung und STT-Vokabular. |
 | `user` | `name` | Nur der selbst angegebene Name. Wird bei der ersten Anmeldung angelegt. |
-| `anmeldung` | `user_id`, `einsatz_id`, `rolle` (`melder`/`elw`/`beobachter`), `funktion`, `token_hash`, `gueltig_bis`, `abgemeldet_at` | = Session. Token nur im Cookie, in der DB nur SHA-256. |
+| `zugang` | `einsatz_id`, `rolle`, `code`, `erstellt_at`, `ersetzt_at`, `ersetzt_von_anmeldung_id` | Höchstens ein gültiger Code je Einsatz und Rolle (`ersetzt_at = NULL`, partieller Index). Klartext, weil das ELW den QR-Code jederzeit wieder zeigen muss. Ersetzte Codes bleiben als Nachweis stehen. |
+| `anmeldung` | `user_id`, `einsatz_id`, `rolle` (`melder`/`elw`/`beobachter`), `funktion`, `zugang_id`, `token_hash`, `gueltig_bis`, `abgemeldet_at` | = Session. Token nur im Cookie, in der DB nur SHA-256. `zugang_id`: mit welchem Code die Anmeldung entstand. |
 | `nachricht` | `lfd_nr`, `von_funktion`, `von_user_id`, `anmeldung_id`, `an`, `an_funktion_id`, `inhalt`, `status`, `erfasst_at`, `eingang_at`, `eingabe` (JSON), `sende_id`, `ablage_ordner` | `(einsatz_id, lfd_nr)` und `(anmeldung_id, sende_id)` eindeutig. `ablage_ordner` relativ zu `MELDI_ABLAGE_DIR`, gespeichert statt berechnet. `eingabe` hält je Feld Art (Sprache/Text), STT-Rohtext und Modell – Grundlage für die Auswertung der Erkennung im Echtbetrieb. |
 | `anhang` | `nachricht_id`, `art` (`audio`/`foto`), `feld`, `dateiname`, `mime`, `groesse`, `sha256`, `hochgeladen_at`, `meta` (JSON) | Die Datei liegt in der Einsatzablage (Abschnitt 8.6). `meta`: bei Audio Rohtext, Modell, Dauer; bei Fotos Abmessungen, ggf. GPS und Aufnahmezeit. |
 | `audit_event` | `nachricht_id`, `user_id`, `funktion`, `aktion`, `zeitpunkt`, `aenderungen` (JSON alt/neu) | **Append-only**, wird nie geändert oder gelöscht. |
@@ -319,9 +339,9 @@ funktioniert. Mit echter Stimme und `large-v3-turbo` liegt die Wortfehlerrate be
 | Externe Ressourcen | Keine CDNs, Schriften oder Telemetrie; erzwungen per CSP `default-src 'self'`. |
 | Offline | `MELDI_STT_LOCAL_FILES_ONLY=true`, `HF_HUB_OFFLINE=1` (in der Dienstkonfiguration gesetzt). |
 | Netz | uvicorn nur auf `127.0.0.1`; von außen ausschließlich über Caddy/HTTPS. |
-| Anmeldung | **Keine Passwörter (Phase 5):** Jedes Gerät, das den Server erreicht, kann jede Rolle wählen. Geschützt ist der Zugang derzeit nur durch das Netz. Vor dem ersten Einsatz mit echten Daten zu klären. Das ELW sieht unter „Angemeldet“, wer im System ist. |
+| Anmeldung | **Zugang per QR-Code** je Einsatz und Rolle (4.1), serverseitig in `zugang_service` geprüft, auch für `GET /auth/funktionen`. Codes stehen nie im Log, in der Ablage oder im Browser-Speicher und nach dem Laden nicht mehr in der Adressleiste. Fehlversuche werden gezählt und geloggt. Das ELW sieht unter „Angemeldet“, wer im System ist, und kann jeden Code ersetzen. Namen sind weiter nicht geprüft. |
 | Session | Zufallstoken (256 bit) im Cookie `HttpOnly; Secure; SameSite=Strict`; in der DB nur SHA-256; Abmelden beendet serverseitig. |
-| Rechte | Schützen ohne Passwörter nur vor Fehlbedienung. Serverseitig je Endpunkt (`ElwAnmeldung`, `LeseAnmeldung`, `MeldeAnmeldung` in `api/deps.py`); WebSocket prüft Rolle beim Verbindungsaufbau. Melder sehen nur eigene Nachrichten der aktuellen Anmeldung. |
+| Rechte | Die Rolle folgt aus dem Code. Serverseitig je Endpunkt (`ElwAnmeldung`, `LeseAnmeldung`, `MeldeAnmeldung` in `api/deps.py`); WebSocket prüft Rolle beim Verbindungsaufbau. Melder sehen nur eigene Nachrichten der aktuellen Anmeldung. |
 | Privathandys | `Cache-Control: no-store` für die API; keine Nachrichten in localStorage/IndexedDB. Die Beobachter-Ansicht zeigt **alle** Nachrichten des Einsatzes auf einem Privathandy: Rolle nur gezielt vergeben, Filter und Liste liegen nur im Speicher, Abmelden leert die Ansicht. |
 | Fotos | Vom Handy direkt hochgeladen (Kamera über `<input capture>`). Die App selbst speichert nichts auf dem Handy; ob die Kamera-App zusätzlich in die Galerie speichert, hängt vom Gerät ab (vor dem Einsatz prüfen). Der Server dekodiert und speichert sie neu als JPEG; nur GPS und Aufnahmezeit bleiben als EXIF erhalten. Ablage wie Audio (8.6). |
 | Audio | Aufnahmen abgesendeter Nachrichten liegen in der Einsatzablage auf dem ELW-Rechner (8.6). Nie abgesendete Aufnahmen werden nach dem Absenden bzw. Abmelden gelöscht, bei abgelaufenen Anmeldungen spätestens beim nächsten Serverstart. Zusätzlich `MELDI_STT_KEEP_AUDIO=true` (nur Testphase, Benchmark-Material). |
@@ -348,6 +368,8 @@ Umgebungsvariablen mit Präfix `MELDI_` oder `backend/.env` (Vorlage: `backend/.
 | `MELDI_EINSATZ_KENNUNG` | leer | vom Startfenster: Datenbank unter `DATA_DIR/einsaetze/<kennung>/` |
 | `MELDI_EINSATZ_BEZEICHNUNG` | leer | vom Startfenster: Name für einen neuen Einsatz |
 | `MELDI_ABLAGE_NEU_AUFBAUEN` | `false` | vom Startfenster: Einträge aus der Datenbank neu schreiben (8.6) |
+| `MELDI_ADRESSE` | leer | Basis der Links in den QR-Codes, vom Startfenster gesetzt (z.B. `https://192.168.8.10`). Leer: aus dem Host der Anfrage |
+| `MELDI_STARTER_TOKEN` | leer | vom Startfenster je Start erzeugt, nur in der Umgebung des Servers. Leer: `GET /api/zugang/starter` antwortet `404` |
 | `MELDI_MAX_FOTOS` / `_MAX_FOTO_BYTES` | `5` / 8 MB | je Nachricht / je Foto (das Frontend nimmt ebenfalls 5 an) |
 | `MELDI_DATABASE_URL` | SQLite in `DATA_DIR` | alternative Datenbank |
 | `MELDI_COOKIE_SECURE` | `true` | nur für lokale Entwicklung ohne HTTPS `false` |
@@ -473,7 +495,7 @@ zusätzlich zur Datenbank als Ordner abgelegt (`services/ablage.py`):
 | E11 | **Kein Offline-Puffer auf dem Handy** | Keine sensiblen Daten auf Privatgeräten | Service Worker + IndexedDB (ggf. verschlüsselt, später prüfen) |
 | E12 | **Datenbank lokal, Ablage auf der NAS** | SQLite im WAL-Modus braucht ein lokales Laufwerk; die lesbare Einsatzakte gehört auf die NAS | Datenbank auf der NAS |
 | E13 | **Ablage ohne Puffer** | Die NAS steht per Kabel neben dem Rechner; bei Ausfall wird ein lokaler Einsatz geöffnet | Erst lokal sichern, dann auf die NAS übertragen |
-| E14 | **Vorerst keine Passwörter** | Zuerst dokumentieren, wer was geschrieben hat; der Zugriff wird noch geklärt | PIN je Benutzer (bis Phase 4) |
+| E14 | **Zugang per QR-Code je Einsatz und Rolle** | Nichts zu merken oder zu verwalten, Codes verfallen mit dem Einsatz, das ELW gibt sie aus und kann sie ersetzen. Funktioniert ohne Benutzerliste auch mit Kräften anderer Wehren | PIN je Benutzer (bis Phase 4, Benutzerverwaltung nötig), freie Rollenwahl ohne Prüfung (Phase 5) |
 
 ---
 
@@ -486,5 +508,5 @@ zusätzlich zur Datenbank als Ordner abgelegt (`services/ablage.py`):
 | Ähnlich klingende Empfänger (Einsatzleitwagen ↔ Einsatzleiter) | Falscher Empfänger übernommen | Melder sieht Ergebnis vor dem Senden; Sprachregelung „ELW“; ggf. höhere Schwelle |
 | HTTPS mit Privathandys | Ohne vertrautes Zertifikat kein Mikrofon | Let's-Encrypt-Variante umsetzen |
 | Caddy-Konfiguration und Windows-Skripte noch nicht auf Zielsystem getestet | Inbetriebnahme hakt | Test auf ELW-Rechner (Roadmap) |
-| Keine Passwörter | Jedes Gerät im Netz kann alles lesen; Namen sind nicht geprüft | Vor dem ersten Einsatz mit echten Daten klären (siehe Roadmap) |
+| Weitergegebener QR-Code | Wer ein Foto des Codes hat, kommt bis zum Einsatzende hinein; Namen sind nicht geprüft | Kurzanleitung: nicht per Messenger, Ausdrucke vernichten. ELW prüft „Angemeldet“ und ersetzt den Code bei Verdacht |
 | Gelöschter Einsatzordner | Audio und Fotos verloren, Texte neu schreibbar | NAS-Rechte, Snapshots, Warnung im Startfenster, Neuaufbau |

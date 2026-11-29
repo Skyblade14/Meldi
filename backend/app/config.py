@@ -50,6 +50,10 @@ class Settings(BaseSettings):
     einsatz_bezeichnung: str = ""
     # Nach einem gelöschten Einsatzordner: lesbare Einträge aus der Datenbank neu schreiben.
     ablage_neu_aufbauen: bool = False
+    # Basis der Links in den QR-Codes, z.B. https://192.168.8.10. Leer: aus dem Host der Anfrage (Entwicklung).
+    adresse: str = ""
+    # Vom Startfenster je Start erzeugt, nur der Server bekommt es. Damit holt das Startfenster die Links ab.
+    starter_token: str = ""
 
     @property
     def lokal_dir(self) -> Path:

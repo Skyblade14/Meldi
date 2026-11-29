@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Handytest im selben WLAN ohne Caddy (nur Linux-Entwicklungsrechner):
-#   ./deploy/start-lan-test.sh            → https://<LAN-IP>:8443/melder/
+#   ./deploy/start-lan-test.sh            → https://<LAN-IP>:8443/melder/#z=<Code>, als QR-Code im Terminal
 # Erzeugt einmalig eine lokale CA + Serverzertifikat in data/tls/ und startet uvicorn direkt mit TLS.
 # Nicht für den Einsatz: dort läuft uvicorn nur auf 127.0.0.1 hinter Caddy (deploy/Caddyfile).
 set -euo pipefail
@@ -29,8 +29,12 @@ openssl x509 -req -in "$tls/server.csr" -CA "$tls/ca.crt" -CAkey "$tls/ca.key" -
 export MELDI_STT_LOCAL_FILES_ONLY=true HF_HUB_OFFLINE=1 HF_HUB_DISABLE_TELEMETRY=1
 
 echo
-for ip in $ips; do echo "Melder:  https://$ip:$port/melder/"; done
-echo "ELW:     https://localhost:$port/elw/"
+# Links mit Zugangscode. Der QR-Code im Terminal enthält den Melder-Link der ersten Adresse.
+erste=1
+for ip in $ips; do
+  if [ "$erste" = 1 ]; then qr=--qr; erste=0; else qr=; fi
+  (cd "$root/backend" && uv run meldi zugang --adresse "https://$ip:$port" $qr)
+done
 echo "CA-Zertifikat fürs Handy: $tls/ca.crt"
 echo
 cd "$root/backend" && exec uv run uvicorn --factory app.main:create_app --host 0.0.0.0 --port "$port" \

@@ -4,6 +4,7 @@ Alles, was auf der NAS oder am Netz hängen kann, läuft in Hintergrund-Threads.
 angefasst, Ergebnisse kommen über eine Queue zurück.
 """
 
+import io
 import logging
 import queue
 import threading
@@ -12,8 +13,11 @@ import webbrowser
 from collections.abc import Callable
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
+from urllib.parse import urljoin, urlsplit
 
 import customtkinter as ctk
+import segno
+from PIL import Image
 
 from app.config import Settings, installierte_version
 from app.starter import farben, prozesse
@@ -28,7 +32,8 @@ _KEIN_ORDNER = "Bitte einen Ordner wählen."
 _FELD_HOEHE = 40
 _TEXTBREITE = 680
 _GROESSE_START = "780x580"
-_GROESSE_BETRIEB = "780x480"
+_GROESSE_BETRIEB = "780x720"
+_QR_PIXEL = 220
 
 
 class Fenster:
@@ -45,6 +50,9 @@ class Fenster:
         self._wird_beendet = False
         self._health: dict | None = None
         self._health_laeuft = False
+        self._zugang: dict[str, str] | None = None
+        self._zugang_laeuft = False
+        self._qr_link: str | None = None
         self._kennung_laeuft = False
         self._titel_schrift = ctk.CTkFont(size=22, weight="bold")
         self._feld_schrift = ctk.CTkFont(weight="bold")
@@ -298,12 +306,28 @@ class Fenster:
             row=1, column=2, padx=(8, 0), pady=4
         )
 
+        qr_rahmen = ctk.CTkFrame(rahmen, fg_color="transparent", border_width=0)
+        qr_rahmen.grid(row=6, column=0, columnspan=3, sticky="w", pady=(12, 0))
+        # Weiß wie auf Papier: Kameras lesen den Code auch im dunklen Modus des Fensters.
+        self.qr = ctk.CTkLabel(
+            qr_rahmen, text="QR-Code folgt,\nsobald der Server läuft", width=_QR_PIXEL, height=_QR_PIXEL,
+            fg_color="white", text_color="black", corner_radius=0,
+        )
+        self.qr.pack(side="left")
+        ctk.CTkLabel(
+            qr_rahmen, justify="left", wraplength=_TEXTBREITE - _QR_PIXEL - 40,
+            text="Melder scannen diesen Code mit der Kamera des Handys und melden sich an. Wer angemeldet ist, kann "
+            "ihn mit „Weiteren Melder hinzufügen“ vom eigenen Handy aus weitergeben.\n\nBeobachter- und ELW-Code "
+            "sowie „Code ersetzen“ gibt es in der ELW-Ansicht unter „Zugang“. Den Code nicht per Messenger "
+            "verschicken.",
+        ).pack(side="left", padx=(20, 0), anchor="n")
+
         self.warnung = ctk.CTkLabel(
             rahmen, text="", text_color=farben.DANGER, font=self._feld_schrift, wraplength=_TEXTBREITE, justify="left"
         )
-        self.warnung.grid(row=6, column=0, columnspan=3, sticky="w", pady=(12, 12))
+        self.warnung.grid(row=7, column=0, columnspan=3, sticky="w", pady=(12, 12))
         knoepfe = ctk.CTkFrame(rahmen, fg_color="transparent", border_width=0)
-        knoepfe.grid(row=7, column=0, columnspan=3, sticky="e")
+        knoepfe.grid(row=8, column=0, columnspan=3, sticky="e")
         self.neu_knopf = self._knopf(knoepfe, "Neu starten", self._neu_starten)
         self.beenden_knopf = self._knopf(knoepfe, "Server beenden", self.schliessen)
         self.beenden_knopf.pack(side="right")
@@ -312,14 +336,21 @@ class Fenster:
         self._kennung_takt()
 
     def _browser_oeffnen(self) -> None:
+        """Öffnet die ELW-Ansicht gleich mit dem ELW-Code, ohne den nur die Startseite käme."""
         assert self.dienste is not None
-        if not webbrowser.open(self.dienste.adresse):
+        ziel = self.dienste.adresse
+        if self._zugang is not None:
+            # Pfad und Code aus dem Link, die Adresse wie angezeigt: Läuft Caddy nicht, geht es direkt zum Server.
+            link = urlsplit(self._zugang["elw"])
+            ziel = f"{urljoin(ziel, link.path)}#{link.fragment}"
+        if not webbrowser.open(ziel):
             messagebox.showerror("Meldi", "Der Browser konnte nicht geöffnet werden.", parent=self.root)
 
     def _takt(self) -> None:
         if self._wird_beendet or self.dienste is None:
             return
         self._hole_health()
+        self._hole_zugang()
         self._aktualisiere()
         self.root.after(_TAKT_MS, self._takt)
 
@@ -337,6 +368,32 @@ class Fenster:
             self._health = None
 
         self._im_hintergrund(prozesse.health, fertig, fehler)
+
+    def _hole_zugang(self) -> None:
+        """Im Takt nachholen: Ersetzt das ELW den Melder-Code, zeigt das Fenster kurz darauf den neuen."""
+        if self._zugang_laeuft or self.dienste is None or not self._health:
+            return
+        self._zugang_laeuft = True
+        token = self.dienste.token
+
+        def fertig(wert: object) -> None:
+            self._zugang_laeuft = False
+            if wert is not None:
+                self._zugang = wert  # type: ignore[assignment]
+
+        def fehler(_: Exception) -> None:
+            self._zugang_laeuft = False
+
+        self._im_hintergrund(lambda: prozesse.zugang(token), fertig, fehler)
+
+    def _zeige_qr(self) -> None:
+        link = self._zugang["melder"] if self._zugang else None
+        if link is None or link == self._qr_link:
+            return
+        self._qr_link = link
+        # Am Objekt halten, sonst räumt Python das Bild weg und das Feld bleibt leer.
+        self._qr_bild = ctk.CTkImage(qr_bild(link), size=(_QR_PIXEL, _QR_PIXEL))
+        self.qr.configure(image=self._qr_bild, text="")
 
     def _aktualisiere(self) -> None:
         dienste = self.dienste
@@ -360,6 +417,7 @@ class Fenster:
         else:
             self.caddy_var.set("läuft")
 
+        self._zeige_qr()
         warnungen = []
         if self._ordner_fehlt:
             warnungen.append("Einsatzordner fehlt oder ist nicht erreichbar! Neue Nachrichten sind gefährdet.")
@@ -428,6 +486,14 @@ class Fenster:
     def _beendet(self) -> None:
         prozesse.standby_erlauben()
         self.root.destroy()
+
+
+def qr_bild(link: str) -> Image.Image:
+    """Lokal mit segno, wie die QR-Codes der ELW-Ansicht. Kein externer Dienst."""
+    puffer = io.BytesIO()
+    segno.make(link, error="m").save(puffer, kind="png", scale=8, border=4)
+    puffer.seek(0)
+    return Image.open(puffer).convert("RGB")
 
 
 def starte() -> None:

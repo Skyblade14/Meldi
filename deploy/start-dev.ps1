@@ -26,8 +26,9 @@ $env:MELDI_HOST = $HostName
 $caddyProc = Start-Process -FilePath $caddy -ArgumentList "run", "--config", "$root\deploy\Caddyfile" -PassThru -NoNewWindow
 
 Write-Host ""
-Write-Host "Melder:  https://$HostName/melder/" -ForegroundColor Green
-Write-Host "ELW:     https://$HostName/elw/" -ForegroundColor Green
+Push-Location "$root\backend"
+uv run meldi zugang --adresse "https://$HostName"   # Links mit Zugangscode, nicht weitergeben
+Pop-Location
 Write-Host ""
 
 try {
