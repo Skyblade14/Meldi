@@ -104,7 +104,7 @@ Abhängigkeitsrichtung: `api → services → models`, `api → stt`. `stt` darf
   die Actions-Logs sind öffentlich.
 - **Dependabot** (`.github/dependabot.yml`) bündelt Updates monatlich, Merge nur von Hand. Vor dem Merge der Gruppe
   `spracherkennung` lokal `python tools/regression.py whisper` ausführen, weil CI nie Whisper lädt. Die gitleaks-Version in
-  `tests.yml` (URL und Prüfsumme) pflegt Dependabot nicht.
+  `tests.yml` (URL und Prüfsumme) pflegt Dependabot nicht. TypeScript ab 7 ist gesperrt, weil vue-tsc damit nicht startet.
 - **Release-Paket:** `tools/paket.py` nimmt nur Dateien aus der Positivliste `VERSIONIERT` auf. Braucht die App zur Laufzeit
   eine neue Datei außerhalb von `backend/app/`, muss sie dort eingetragen werden. Die Versionen von Caddy, uv und Python
   (`WERKZEUGE`, `PYTHON_VERSION`) pflegt Dependabot nicht. Meldi prüft nie selbst auf Updates (keine externen Requests).
