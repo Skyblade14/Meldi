@@ -1,75 +1,98 @@
-# Meldi
+<p align="center">
+  <img src="docs/logo/a-funkspruch.svg" alt="Meldi" width="120">
+</p>
 
-Digitale Melder-Software für die Feuerwehr – ersetzt den Vierfachvordruck. Läuft komplett lokal auf einem
-Rechner im Einsatzleitwagen (ELW); Nachrichten werden auf dem Smartphone **per Sprache** erfasst.
+<h1 align="center">Meldi</h1>
 
-- **Melder** (`/melder/`): Anmeldung mit Name + Funktion, Nachricht erfassen (An, Inhalt, Fotos) –
-  jedes Feld per Mikrofon-Taste einsprechbar.
-- **ELW** (`/elw/`, Desktop): Live-Eingang aller Nachrichten mit Status (neu → gesichtet → erledigt), Filter,
-  Suche und Protokoll. Felder und Fotos lassen sich zum Übertragen nach EDP Web markieren und kopieren.
-- **Beobachter** (`/beobachter/`, Handy): alle Nachrichten live mitlesen, filtern und suchen, ohne Änderungen.
-- **Datenschutz:** Spracherkennung (Whisper) läuft auf dem ELW-Rechner. Keine Cloud, keine CDNs,
-  keine Browser-Spracherkennung.
+<p align="center">
+  <strong>Der digitale Meldeblock für den Einsatzleitwagen.</strong><br>
+  Sprechen statt schreiben. Live im ELW statt zu Fuß. Alles bleibt im Fahrzeug.
+</p>
 
-## Dokumentation
+---
 
-| Dokument | Inhalt |
+## Warum Meldi?
+
+Im Einsatz schreiben Melder ihre Nachrichten auf den Vierfachvordruck, laufen damit zum ELW, und dort wird alles noch
+einmal abgetippt. Das kostet Zeit, und Handschrift im Regen ist schwer zu lesen.
+
+Mit Meldi spricht der Melder die Nachricht ins **eigene Smartphone**. Meldi schreibt sie mit, und sie erscheint
+**sofort im ELW**, mit Uhrzeit, Absender und laufender Nummer. Fotos von der Einsatzstelle kommen gleich mit.
+
+## So läuft ein Einsatz mit Meldi
+
+1. **ELW-Rechner starten.** Ein Klick auf „Meldi“, Einsatzordner auf der NAS wählen, Einsatznamen eintragen. Fertig.
+2. **QR-Code scannen.** Die Melder scannen den Code vom Bildschirm im ELW und tragen Name und Funktion ein.
+   Keine App, kein Konto, kein Passwort. Es reicht der Browser auf dem Handy.
+3. **Nachricht einsprechen.** Mikrofon-Taste drücken, „An Einsatzleitung …“ sagen, Inhalt sprechen, absenden.
+   Jedes Feld lässt sich auch tippen oder korrigieren.
+4. **Im ELW mitlesen.** Neue Nachrichten erscheinen live. Das ELW-Personal sichtet sie, hakt sie ab und überträgt
+   Text und Fotos mit wenigen Klicks nach EDP Web.
+
+## Drei Ansichten
+
+| | Für wen | Was man sieht und tut |
+|---|---|---|
+| **Melder** | Handy | Nachricht per Sprache erfassen: An, Inhalt, Fotos. Weitere Melder per QR-Code vom eigenen Bildschirm einladen. |
+| **ELW** | Rechner im ELW | Eingang aller Nachrichten mit Status *neu → gesichtet → erledigt*, Filter, Suche, Protokoll, Übernahme nach EDP Web. |
+| **Beobachter** | Handy | Alle Nachrichten live mitlesen und durchsuchen, ohne etwas zu ändern. |
+
+## Ihre Daten bleiben im Einsatz
+
+Meldi ist für sensible Einsatzdaten gebaut. Deshalb gilt ohne Ausnahme:
+
+- 🔒 **Keine Cloud.** Meldi läuft auf dem Rechner im ELW, die Ablage liegt auf der NAS daneben. Im Einsatz braucht
+  Meldi kein Internet.
+- 🎙️ **Spracherkennung vor Ort.** Die Aufnahmen werden auf dem ELW-Rechner in Text umgewandelt, nicht bei Google,
+  Apple oder einem anderen Anbieter.
+- 📵 **Kaum etwas bleibt auf dem Handy.** Nur Nachrichten, die gerade nicht übertragen werden können, warten auf dem
+  Gerät. Sie werden gelöscht, sobald das ELW sie bestätigt hat, beim Abmelden oder spätestens nach 48 Stunden.
+- 🎫 **Zugang nur per QR-Code.** Jeder Einsatz hat eigene Codes für Melder, Beobachter und ELW. Das ELW kann sie
+  jederzeit ersetzen und damit alle Geräte abmelden.
+- 📜 **Lückenlos nachvollziehbar.** Jede Änderung an einer Nachricht wird protokolliert und lässt sich nicht löschen.
+  Maßgeblich ist die Uhrzeit des ELW-Rechners.
+
+## Auch im Funkloch
+
+Reißt die Verbindung ab, nimmt die Melder-Seite trotzdem Nachrichten an. Sie stehen unter „Nicht übermittelt“ und
+gehen von selbst raus, sobald das Handy wieder Verbindung hat.
+
+## Was man braucht
+
+- **Einen Windows-Rechner** (Windows 10 oder 11, 64 Bit) im ELW. Ein normaler Büro-PC genügt, eine Grafikkarte ist nicht
+  nötig.
+- **Eine NAS** im selben Netz für Aufnahmen, Fotos und Protokolle.
+- **WLAN im Fahrzeug**, in das sich die Handys einbuchen.
+- **Smartphones** mit aktuellem Browser (Chrome unter Android, Safari auf dem iPhone).
+
+Internet braucht nur die Installation, weil sie das Sprachmodell (rund 1,6 GB) herunterlädt.
+
+## Installation
+
+1. Unter [Releases](https://github.com/Skyblade14/Meldi/releases) das aktuelle Paket `meldi-<Version>-windows-x64.zip`
+   laden und entpacken.
+2. `installieren.cmd` doppelklicken. Der Installer richtet alles ein und legt die Verknüpfung „Meldi“ auf den Desktop.
+3. NAS und HTTPS einrichten.
+
+Die ausführliche Anleitung mit Update, Rückweg zur vorigen Version, NAS und Zertifikat steht in
+**[docs/betrieb.md](docs/betrieb.md)**.
+
+## Stand
+
+> [!IMPORTANT]
+> Meldi ist in der **Erprobung**. Bitte nur für Übungen und Tests mit Übungsdaten verwenden. Was vor dem ersten echten
+> Einsatz noch fehlt, etwa die Abstimmung mit der/dem Datenschutzbeauftragten, steht in der [Roadmap](ROADMAP.md).
+
+## Mehr lesen
+
+| | |
 |---|---|
-| [docs/architecture.md](docs/architecture.md) | Architektur: Bausteine, Abläufe, API, Datenmodell, Spracherkennung, Sicherheit, Entscheidungen |
-| [docs/betrieb.md](docs/betrieb.md) | Installation unter Windows, Netzwerk, HTTPS-Zertifikat, Datenschutz im Betrieb |
-| [docs/spracherkennung-messung.md](docs/spracherkennung-messung.md) | Messergebnisse und Modellempfehlung |
-| [ROADMAP.md](ROADMAP.md) | Offene Themen |
-| [CLAUDE.md](CLAUDE.md) | Hinweise für die Entwicklung mit Claude Code (Regeln, Befehle, Konventionen) |
-
-## Schnellstart (Entwicklung)
-
-Voraussetzungen: [uv](https://docs.astral.sh/uv/), Node.js ≥ 20.
-
-```bash
-cd frontend && npm ci && npm run build && cd ..
-cd backend
-uv sync
-uv run meldi download-model            # einmalig, large-v3-turbo, ~1,6 GB
-uv run meldi demo                      # Übungseinsatz anlegen
-MELDI_COOKIE_SECURE=false uv run uvicorn --factory app.main:create_app --port 8000
-```
-Dann `http://localhost:8000/` öffnen und die Ansicht wählen. Über `localhost` erlaubt der
-Browser das Mikrofon auch ohne HTTPS. **Handys brauchen HTTPS** → mit Caddy starten:
-`deploy/start-dev.sh` (Linux) bzw. `deploy\start-dev.ps1 -HostName <IP>` (Windows).
-Schneller Handytest unter Linux ohne Caddy: `./deploy/start-lan-test.sh` → `https://<LAN-IP>:8443/melder/`
-(Firewall-Port 8443 freigeben, Zertifikatswarnung wegklicken oder `data/tls/ca.crt` installieren).
-
-Frontend mit Hot-Reload: Backend wie oben starten, dann `cd frontend && npm run dev` (Port 5173, leitet `/api` weiter).
-
-## Einsatzbetrieb
-
-Im ELW startet `meldi-start` ein kleines Fenster, das nach Einsatzordner und Einsatznamen fragt. Der Server läuft,
-solange das Fenster offen ist (siehe [docs/betrieb.md](docs/betrieb.md)). Zugang ohne Passwörter: Startseite öffnen,
-Ansicht wählen, Name und Funktion eintragen.
-
-## Tests
-
-```bash
-cd backend
-uv run pytest                                          # schnell, ohne Whisper
-MELDI_TEST_WHISPER=1 uv run pytest -m slow             # mit echtem Modell (synth. Audio nötig, s.u.)
-```
-
-## Spracherkennung messen
-
-Siehe [tools/stt_bench/README.md](tools/stt_bench/README.md) – Modellvergleich mit synthetischen und echten
-Aufnahmen (Fehlerrate, Fachbegriffe, Empfänger-Zuordnung, Geschwindigkeit).
-
-## Projektstruktur
-
-```
-backend/   FastAPI-App: api/ (HTTP+WebSocket), services/ (Fachlogik), stt/ (Spracherkennung), models/ (DB)
-frontend/  Vue 3: src/melder (Handy), src/elw (Leitstelle), src/shared (API, Aufnahme, Komponenten)
-tools/     stt_bench – Benchmark der Spracherkennung
-deploy/    Caddyfile (HTTPS), Startskripte
-docs/      Architektur und Betriebskonzept
-```
+| [Betrieb und Installation](docs/betrieb.md) | Einrichtung, Einsatz starten, Zugang, NAS, Zertifikat, Datenschutz im Betrieb |
+| [Anleitung für Tester](docs/tester-anleitung.md) | In zehn Minuten mit dem Handy beim Testen dabei |
+| [Änderungen](CHANGELOG.md) | Was sich mit jeder Version geändert hat |
+| [Roadmap](ROADMAP.md) | Was als Nächstes kommt |
+| [Entwicklung](docs/entwicklung.md) | Für alle, die am Code mitarbeiten wollen |
 
 ## Lizenz
 
-GNU Affero General Public License v3.0, siehe [LICENSE](LICENSE).
+Meldi ist freie Software unter der [GNU Affero General Public License v3.0](LICENSE).

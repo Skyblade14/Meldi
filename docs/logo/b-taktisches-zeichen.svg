@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-label="Meldi">
+  <path d="M46 92V24" stroke="#b91c1c" stroke-width="12" stroke-linecap="round"/>
+  <path d="M46 20L120 40L46 60Z" fill="#b91c1c"/>
+  <rect x="46" y="92" width="166" height="124" fill="#ffffff" stroke="#b91c1c" stroke-width="12" stroke-linejoin="round"/>
+  <g stroke="#b91c1c" stroke-width="13" stroke-linecap="round">
+    <path d="M80 126H124"/>
+    <path d="M80 154H178" stroke="#3f3f46"/>
+    <path d="M80 182H152" stroke="#3f3f46"/>
+  </g>
+</svg>

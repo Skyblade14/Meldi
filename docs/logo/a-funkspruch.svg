@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-label="Meldi">
+  <rect width="256" height="256" rx="56" fill="#b91c1c"/>
+  <path fill="#ffffff" d="M76 56H180A28 28 0 0 1 208 84V140A28 28 0 0 1 180 168H116L74 204L82 168H76A28 28 0 0 1 48 140V84A28 28 0 0 1 76 56Z"/>
+  <g stroke="#b91c1c" stroke-width="13" stroke-linecap="round">
+    <line x1="88" y1="101" x2="88" y2="123"/>
+    <line x1="108" y1="88" x2="108" y2="136"/>
+    <line x1="128" y1="78" x2="128" y2="146"/>
+    <line x1="148" y1="92" x2="148" y2="132"/>
+    <line x1="168" y1="103" x2="168" y2="121"/>
+  </g>
+</svg>

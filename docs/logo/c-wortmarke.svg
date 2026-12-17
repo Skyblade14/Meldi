@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 -6 420 162" role="img" aria-label="Meldi">
+  <style>
+    .schrift { stroke: #18181b; }
+    .signal { stroke: #b91c1c; fill: #b91c1c; }
+    @media (prefers-color-scheme: dark) {
+      .schrift { stroke: #f4f4f5; }
+      .signal { stroke: #ef4444; fill: #ef4444; }
+    }
+  </style>
+  <g class="schrift" fill="none" stroke-width="20" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M30 130V86A20 20 0 0 1 70 86V130M70 86A20 20 0 0 1 110 86V130"/>
+    <path d="M137 98H197A32 32 0 1 0 188 121"/>
+    <path d="M232 26V130"/>
+    <circle cx="287" cy="98" r="32"/>
+    <path d="M319 26V130"/>
+    <path d="M356 70V130"/>
+  </g>
+  <circle class="signal" cx="356" cy="30" r="13"/>
+  <g class="signal" fill="none" stroke-width="7" stroke-linecap="round">
+    <path d="M373 13A24 24 0 0 1 373 47"/>
+    <path d="M383 3A38 38 0 0 1 383 57"/>
+  </g>
+</svg>
