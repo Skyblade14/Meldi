@@ -101,3 +101,33 @@ def test_offline_sammeln_mit_foto_und_nachreichen(iphone, tmp_path, waechter):
     melder.evaluate("window.dispatchEvent(new Event('online'))")
     expect(beobachter.get_by_test_id("nachricht-karte")).to_contain_text("Aus dem Funkloch")
     expect(melder.get_by_test_id("puffer-eintrag")).to_have_count(0)
+
+
+def test_seite_startet_ohne_verbindung_aus_dem_cache_des_service_workers(iphone, waechter):
+    """Der Service Worker unter WebKit (Safari): Nach einmaligem Laden öffnet sich die Seite auch ohne Netz."""
+    # WebKit meldet die scheiternde Prüfung beim ELW manchmal als Fehler der Seite, nur mit dem Rest der Meldung
+    waechter.erlaube(
+        r"Load failed|Fetch API cannot load|ERR_FAILED|WebKit encountered an internal error|/api/health due to access control checks"
+    )
+    melder = iphone()
+    anmelden(melder, "melder", "Max", "EA Brand")
+    melder.wait_for_function("navigator.serviceWorker.ready.then((r) => !!r.active)")
+    melder.reload()
+    melder.wait_for_function("!!navigator.serviceWorker.controller")
+    expect(melder.locator("header.top .wer")).to_have_text("EA Brand · Max")
+
+    melder.context.set_offline(True)
+    melder.reload()
+    expect(melder.locator("header.top .wer")).to_have_text("Offline · EA Brand · Max")
+    melder.get_by_label("An", exact=True).fill("ELW")
+    melder.get_by_label("Inhalt", exact=True).fill("Aus dem Cache gestartet")
+    melder.get_by_role("button", name="Absenden").click()
+    expect(melder.get_by_test_id("puffer-eintrag")).to_contain_text("Wartet")
+
+    beobachter = iphone()
+    anmelden(beobachter, "beobachter", "Bea")
+    expect(beobachter.get_by_test_id("verbindung")).to_have_text("● live")
+    melder.context.set_offline(False)
+    melder.evaluate("window.dispatchEvent(new Event('online'))")
+    expect(beobachter.get_by_test_id("nachricht-karte")).to_contain_text("Aus dem Cache gestartet")
+    expect(melder.get_by_test_id("puffer-eintrag")).to_have_count(0)

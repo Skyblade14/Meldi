@@ -4,6 +4,7 @@ Jeder Test bekommt über `db_url` eine eigene Datenbank und Ablage. Datenbank, A
 direkt, Test-Endpunkte in der App sind dadurch nicht nötig.
 """
 
+import json
 import math
 import re
 import socket
@@ -141,12 +142,16 @@ WAECHTER_JS = """
 SPEICHER_JS = """
 async () => {
   const datenbanken = (await indexedDB.databases()).map((d) => d.name);
+  // Cache-Name und die Pfade darin (nie der Inhalt), Service Worker mit ihrem Gültigkeitsbereich
+  const zwischenspeicher = {};
+  for (const name of await caches.keys())
+    zwischenspeicher[name] = (await (await caches.open(name)).keys()).map((a) => new URL(a.url).pathname);
   return {
     localStorage: localStorage.length,
     sessionStorage: sessionStorage.length,
     indexedDB: datenbanken,
-    caches: (await caches.keys()).length,
-    serviceWorker: (await navigator.serviceWorker.getRegistrations()).length,
+    caches: zwischenspeicher,
+    serviceWorker: (await navigator.serviceWorker.getRegistrations()).map((r) => new URL(r.scope).pathname),
   };
 }
 """
@@ -167,6 +172,16 @@ PUFFER_JS = """
 """
 
 PUFFER_DB = "meldi-melder"
+CACHE_VORSILBE = "meldi-melder-"
+WORKER_BEREICH = "/melder/"
+
+
+def melder_dateien() -> set[str]:
+    """Die Build-Liste aus dem gebauten Service Worker: Nur diese Pfade darf er zwischenspeichern."""
+    text = (PROJECT_DIR / "frontend/dist/melder/sw.js").read_text(encoding="utf-8")
+    treffer = re.search(r"\{\"hash\":\"[0-9a-f]+\",\"dateien\":\[[^\]]*\]\}", text)
+    assert treffer, "Build-Liste fehlt im gebauten Service Worker"
+    return set(json.loads(treffer.group())["dateien"])
 
 HANDY_JS = """
 () => {
@@ -237,7 +252,7 @@ class Waechter:
         page.on("load", self._pruefe_fragment)
         page.on("load", self._merke_melder)
         page.on("console", self._konsole)
-        page.on("pageerror", lambda e: self.verstoesse.append(f"Unbehandelter Fehler: {e}"))
+        page.on("pageerror", lambda e: self._melde(f"Unbehandelter Fehler: {e}"))  # auch erlaubbar, WebKit meldet so manche Netzfehler
         page.on("websocket", lambda ws: self._pruefe_url(ws.url.replace("ws://", "http://", 1).replace("wss://", "https://", 1)))
 
     def beobachte(self, context: BrowserContext, handy: bool) -> None:
@@ -266,10 +281,25 @@ class Waechter:
             page.evaluate("window.dispatchEvent(new Event('pagehide'))")
         speicher = page.evaluate(SPEICHER_JS)
         datenbanken = speicher.pop("indexedDB")
+        zwischenspeicher: dict[str, list[str]] = speicher.pop("caches")
+        worker: list[str] = speicher.pop("serviceWorker")
         if datenbanken and not melder:
             self.verstoesse.append(f"IndexedDB außerhalb der Melder-Seite: {datenbanken}")
         elif set(datenbanken) - {PUFFER_DB}:
             self.verstoesse.append(f"Unerlaubte IndexedDB: {datenbanken}")
+        # Caches und Worker gehören zum Ursprung: Ein Kontext, der nie /melder/ geladen hat, darf keine haben.
+        if not melder and (zwischenspeicher or worker):
+            self.verstoesse.append(f"Cache oder Service Worker außerhalb der Melder-Seite: {list(zwischenspeicher)} {worker}")
+        erlaubt = melder_dateien()
+        for name, pfade in zwischenspeicher.items():
+            if not name.startswith(CACHE_VORSILBE):
+                self.verstoesse.append(f"Unerlaubter Cache: {name}")
+            if api := [p for p in pfade if p.startswith("/api")]:
+                self.verstoesse.append(f"API-Antworten im Cache {name}: {api}")
+            if fremd := [p for p in pfade if p not in erlaubt]:
+                self.verstoesse.append(f"Cache {name} enthält Adressen außerhalb der Build-Liste: {fremd}")
+        if falsch := [b for b in worker if b != WORKER_BEREICH]:
+            self.verstoesse.append(f"Service Worker mit Gültigkeitsbereich {falsch}, erlaubt ist nur {WORKER_BEREICH}")
         # Jeder Eintrag zählt, also auch ein Zugangscode
         if belegt := {k: v for k, v in speicher.items() if v}:
             self.verstoesse.append(f"Daten im Browser hinterlassen: {belegt}")

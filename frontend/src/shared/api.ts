@@ -98,7 +98,7 @@ export const api = {
   },
   /** Ohne Anmeldung erreichbar. Nur für den Verbindungstest der Warteschlange. */
   health: () => request<{ ok: boolean; stt_bereit: boolean }>("/api/health", {}, ZEIT_PRUEFUNG_MS),
-  me: () => request<Me>("/api/auth/me"),
+  me: (zeitMs?: number) => request<Me>("/api/auth/me", {}, zeitMs),
   login: (name: string, rolle: Rolle, funktion: string | undefined, code: string) =>
     request<Me>("/api/auth/login", json({ name, rolle, funktion, zugang: code })),
   logout: () => request<void>("/api/auth/logout", { method: "POST" }),

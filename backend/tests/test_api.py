@@ -370,3 +370,19 @@ def test_einsatz_oeffnen_legt_nur_einmal_an(tmp_path, monkeypatch):
             assert db.query(Einsatz).count() == 1
     finally:
         get_settings.cache_clear()
+
+
+def test_service_worker_wird_ohne_cache_und_als_javascript_ausgeliefert(db_url, stt, tmp_path, monkeypatch):
+    dist = tmp_path / "dist"
+    (dist / "melder").mkdir(parents=True)
+    (dist / "melder" / "sw.js").write_text("self.addEventListener('fetch', () => {});", encoding="utf-8")
+    (dist / "melder" / "index.html").write_text("<html></html>", encoding="utf-8")
+    monkeypatch.setenv("MELDI_FRONTEND_DIST", str(dist))
+    get_settings.cache_clear()
+    with TestClient(create_app(stt=stt, migrate=False)) as c:
+        r = c.get("/melder/sw.js")
+        assert r.status_code == 200
+        assert r.headers["content-type"].split(";")[0] in {"text/javascript", "application/javascript"}
+        assert r.headers["cache-control"] == "no-cache"
+        assert "service-worker-allowed" not in r.headers  # Gültigkeitsbereich /melder/ ergibt sich aus dem Pfad
+        assert "cache-control" not in c.get("/melder/").headers

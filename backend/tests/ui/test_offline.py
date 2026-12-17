@@ -16,7 +16,7 @@ from tests.ui.conftest import PUFFER_JS, beende_sitzungen, jpeg, oeffnen, sprech
 pytestmark = pytest.mark.ui
 
 GESPEICHERT = "Gespeichert, wird gesendet, sobald das ELW erreichbar ist"
-ABGEBROCHEN = r"ERR_FAILED|Load failed|Fetch API cannot load"
+ABGEBROCHEN = r"ERR_FAILED|ERR_INTERNET_DISCONNECTED|Load failed|Fetch API cannot load"
 ANMELDEN = {"name": "Anmelden", "exact": True}
 
 # Beide Speicher des Puffers: Einträge und die gespeicherte Anmeldung. Nur die Anzahl, nie der Inhalt.
@@ -173,6 +173,8 @@ def test_auch_ohne_vorherige_pruefung_wird_der_netzfehler_zum_wartenden_eintrag(
 
 
 def test_empfaenger_ohne_verbindung_nur_per_knopf_oder_tippen(melder_seite):
+    # Die Funktionen für die Knöpfe stehen erst im Puffer, wenn die App sie nach der Anmeldung geladen hat
+    warte_bis(melder_seite, lambda: melder_seite.evaluate(ANZAHL_ALLES_JS).get("sitzung") == 1)
     funkloch = Funkloch(melder_seite)
     funkloch.beginne()
     sprechen = melder_seite.get_by_role("button", name="Empfänger sprechen")
@@ -560,3 +562,149 @@ def test_ausfall_der_erkennung_zeigt_einen_hinweis_und_der_eintrag_geht_spaeter_
     expect(eintraege(melder_seite)).to_have_count(0)
     expect(elw_seite.get_by_test_id("nachricht-zeile")).to_contain_text("Feuer im Keller.")
     warte_auf_leeren_puffer(melder_seite)
+
+
+# --- Start ohne Verbindung (Service Worker) ---
+
+WORKER_BEREIT_JS = "navigator.serviceWorker.ready.then((r) => !!r.active)"
+WORKER_KONTROLLIERT_JS = "!!navigator.serviceWorker.controller"
+OFFLINE_KOPF = "Offline · EA Brand · Max Melder"
+KEINE_VERBINDUNG = "Keine Verbindung zum ELW. Seite neu laden, sobald das ELW-WLAN erreichbar ist."
+
+
+def lade_unter_aufsicht_des_workers(page: Page) -> None:
+    """Der Worker installiert nach dem ersten Laden und übernimmt die Seite erst beim nächsten (kein `skipWaiting`)."""
+    page.wait_for_function(WORKER_BEREIT_JS)
+    page.reload()
+    page.wait_for_function(WORKER_KONTROLLIERT_JS)
+
+
+def lade_ohne_verbindung_neu(page: Page) -> None:
+    """Das ganze Handy hat kein Netz, auch der Worker: Die Seite kommt aus seinem Cache."""
+    page.context.set_offline(True)
+    page.reload()
+
+
+def kopfzeile(page: Page):
+    return page.locator("header.top .wer")
+
+
+def test_seite_startet_ohne_verbindung_sammelt_und_reicht_nach(melder_seite, elw_seite):
+    lade_unter_aufsicht_des_workers(melder_seite)
+    expect(kopfzeile(melder_seite)).to_have_text("EA Brand · Max Melder")
+    warte_bis(melder_seite, lambda: melder_seite.evaluate(ANZAHL_ALLES_JS).get("sitzung") == 1)
+
+    lade_ohne_verbindung_neu(melder_seite)
+    expect(kopfzeile(melder_seite)).to_have_text(OFFLINE_KOPF)
+    expect(melder_seite.get_by_test_id("offline-leiste")).to_be_visible()
+    expect(melder_seite.get_by_role("button", name="Weiteren Melder hinzufügen")).to_have_count(0)  # braucht den ELW
+    sende_offline(melder_seite, "Einsatzleitung", "Nach dem Neuladen im Funkloch", 1)
+    expect(eintraege(melder_seite).first).to_contain_text("Wartet · abgesendet")
+    expect(elw_seite.get_by_test_id("nachricht-zeile")).to_have_count(0)
+
+    melder_seite.context.set_offline(False)
+    melde_rueckkehr(melder_seite)
+    expect(elw_seite.get_by_test_id("nachricht-zeile")).to_have_count(1)
+    expect(elw_seite.get_by_test_id("nachricht-zeile")).to_contain_text("Nach dem Neuladen im Funkloch")
+    expect(kopfzeile(melder_seite)).to_have_text("EA Brand · Max Melder")  # vom Server bestätigt
+    expect(melder_seite.get_by_test_id("offline-leiste")).to_have_count(0)
+    expect(melder_seite.get_by_test_id("meldung")).to_contain_text("1 Nachricht nachgereicht")
+    expect(eintraege(melder_seite)).to_have_count(0)
+    warte_auf_leeren_puffer(melder_seite)
+    assert [n.inhalt for n in nachrichten()] == ["Nach dem Neuladen im Funkloch"]
+
+
+def test_der_worker_haelt_nur_gebaute_dateien_vor_nie_die_api(melder_seite):
+    lade_unter_aufsicht_des_workers(melder_seite)
+    namen = melder_seite.evaluate("caches.keys()")
+    assert len(namen) == 1 and namen[0].startswith("meldi-melder-")
+    pfade = melder_seite.evaluate("(n) => caches.open(n).then((c) => c.keys()).then((k) => k.map((a) => new URL(a.url).pathname))", namen[0])
+    assert "/melder/" in pfade
+    assert not [p for p in pfade if p.startswith("/api")]
+    # Der Wächter prüft dasselbe am Testende gegen die Build-Liste, hier nur: Es ist wirklich etwas zwischengespeichert.
+    scopes = melder_seite.evaluate("navigator.serviceWorker.getRegistrations().then((r) => r.map((x) => new URL(x.scope).pathname))")
+    assert scopes == ["/melder/"]
+
+
+def test_ohne_verbindung_und_abgelaufene_sitzung_zeigt_die_rueckkehr_den_login_und_der_puffer_bleibt(melder_seite, waechter):
+    waechter.erlaube(r"status of 401")
+    lade_unter_aufsicht_des_workers(melder_seite)
+    warte_bis(melder_seite, lambda: melder_seite.evaluate(ANZAHL_ALLES_JS).get("sitzung") == 1)
+    lade_ohne_verbindung_neu(melder_seite)
+    expect(kopfzeile(melder_seite)).to_have_text(OFFLINE_KOPF)
+    sende_offline(melder_seite, "ELW", "Überlebt den Ablauf", 1)
+
+    # Inzwischen ist die Anmeldung auf dem Server abgelaufen. Der Zugangscode ging beim Neuladen verloren (nie gespeichert).
+    beende_sitzungen()
+    melder_seite.context.set_offline(False)
+    melde_rueckkehr(melder_seite)
+    expect(zugang_fehlt(melder_seite)).to_contain_text("Anmeldung abgelaufen")
+    expect(melder_seite.get_by_test_id("offline-leiste")).to_have_count(0)
+    assert puffer_anzahl(melder_seite) == 1
+    assert nachrichten() == []
+
+    oeffnen(melder_seite, "melder")  # QR-Code neu gescannt
+    lade_login_neu(melder_seite, "Max Melder", "EA Brand")
+    expect(melder_seite.get_by_test_id("meldung")).to_contain_text("1 Nachricht nachgereicht")
+    expect(eintraege(melder_seite)).to_have_count(0)
+    warte_auf_leeren_puffer(melder_seite)
+    assert [n.inhalt for n in nachrichten()] == ["Überlebt den Ablauf"]
+
+
+def test_ohne_verbindung_und_ohne_gespeicherte_anmeldung_steht_eine_klare_meldung_da(handy):
+    page = handy()
+    page.goto("/melder/")  # nie angemeldet, nur die Seite geladen
+    lade_unter_aufsicht_des_workers(page)
+    lade_ohne_verbindung_neu(page)
+    expect(page.get_by_test_id("keine-verbindung")).to_have_text(KEINE_VERBINDUNG + "Neu laden")
+    expect(page.get_by_role("alert")).to_be_visible()
+    expect(page.get_by_role("heading", name="Anmelden als Melder")).to_have_count(0)
+
+
+def test_abmelden_ohne_verbindung_fragt_nach_und_leert_den_puffer(melder_seite):
+    lade_unter_aufsicht_des_workers(melder_seite)
+    warte_bis(melder_seite, lambda: melder_seite.evaluate(ANZAHL_ALLES_JS).get("sitzung") == 1)
+    lade_ohne_verbindung_neu(melder_seite)
+    sende_offline(melder_seite, "ELW", "Wird gelöscht", 1)
+
+    melder_seite.get_by_role("button", name="Abmelden").click()
+    dialog = melder_seite.get_by_role("alertdialog")
+    expect(dialog).to_contain_text("1 Nachricht nicht übermittelt. Trotzdem abmelden und löschen?")
+    dialog.get_by_role("button", name="Abmelden und löschen").click()
+    expect(zugang_fehlt(melder_seite)).to_be_visible()  # ohne Code kein Login, der Zugang geht nur über den QR-Code
+    expect(kopfzeile(melder_seite)).to_have_count(0)
+    # Nur die Abmeldemarke bleibt: keine Einträge, keine Person
+    warte_bis(melder_seite, lambda: melder_seite.evaluate(ANZAHL_ALLES_JS) == {"eintraege": 0, "sitzung": 1})
+    assert melder_seite.evaluate(SITZUNG_JS) == {"schluessel": ["abgemeldet"], "marke": ["zeit"]}
+
+
+def test_abmelden_im_offline_start_gilt_nach_dem_neuladen_und_beendet_die_serversitzung_bei_der_rueckkehr(melder_seite):
+    lade_unter_aufsicht_des_workers(melder_seite)
+    warte_bis(melder_seite, lambda: melder_seite.evaluate(ANZAHL_ALLES_JS).get("sitzung") == 1)
+    # Wie `Funkloch`: Anfragen an /api brechen ab, bevor sie den Server erreichen. `set_offline` allein ließe im Browser
+    # manchmal eine Anfrage durch, und das ELW würde die Abmeldung doch noch sehen.
+    funkloch = Funkloch(melder_seite)
+    funkloch.context.route(Funkloch.muster, funkloch._abbrechen)
+    lade_ohne_verbindung_neu(melder_seite)
+    expect(kopfzeile(melder_seite)).to_have_text(OFFLINE_KOPF)
+
+    melder_seite.get_by_role("button", name="Abmelden").click()
+    expect(zugang_fehlt(melder_seite)).to_be_visible()
+    warte_bis(melder_seite, lambda: melder_seite.evaluate(SITZUNG_JS)["schluessel"] == ["abgemeldet"])
+    assert server_kennt_sitzung(melder_seite)  # das ELW hat nichts davon erfahren
+
+    # Neu laden ohne Verbindung: keine „Offline · …“-Anmeldung, sondern die Meldung
+    melder_seite.reload()
+    expect(melder_seite.get_by_test_id("keine-verbindung")).to_be_visible()
+    expect(kopfzeile(melder_seite)).to_have_count(0)
+    expect(melder_seite.get_by_role("button", name="Abmelden")).to_have_count(0)
+    assert server_kennt_sitzung(melder_seite)
+
+    # Verbindung zurück: erst die Serversitzung beenden und die Marke löschen, dann der Login statt der Meldung
+    funkloch.context.unroute(Funkloch.muster, funkloch._abbrechen)
+    melder_seite.context.set_offline(False)
+    melde_rueckkehr(melder_seite)
+    warte_bis(melder_seite, lambda: not server_kennt_sitzung(melder_seite))
+    warte_bis(melder_seite, lambda: melder_seite.evaluate(SITZUNG_JS)["schluessel"] == [])
+    expect(melder_seite.get_by_test_id("keine-verbindung")).to_have_count(0)
+    expect(zugang_fehlt(melder_seite)).to_be_visible()

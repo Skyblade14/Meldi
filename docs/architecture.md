@@ -111,7 +111,7 @@ Vue 3 + TypeScript, mit Vite gebaut. Getrennte Einstiegspunkte (`/` mit drei Kac
 | Ordner | Inhalt |
 |---|---|
 | `start/` | `App.vue` (Startseite mit den Kacheln Melder, ELW, Beobachter) |
-| `melder/` | `App.vue` (Anmeldung/Abmeldung, Leiste „Keine Verbindung“, Aufräumen des Puffers), `MessageForm.vue` (Formular, Entwurf, Empfänger-Vorschläge, gesendete Nachrichten), `puffer.ts` (Offline-Puffer, einzige Stelle mit IndexedDB), `useWarteschlange.ts` (Verbindungszustand, Nachreichen), `NichtUebermittelt.vue` (Liste der Einträge im Puffer), `Rueckfrage.vue` (Rückfragen), `WeitererMelder.vue` (Melder-QR im Vollbild) |
+| `melder/` | `App.vue` (Anmeldung/Abmeldung, Leiste „Keine Verbindung“, Aufräumen des Puffers), `MessageForm.vue` (Formular, Entwurf, Empfänger-Vorschläge, gesendete Nachrichten), `puffer.ts` (Offline-Puffer, einzige Stelle mit IndexedDB), `useWarteschlange.ts` (Verbindungszustand, Nachreichen), `NichtUebermittelt.vue` (Liste der Einträge im Puffer), `Rueckfrage.vue` (Rückfragen), `WeitererMelder.vue` (Melder-QR im Vollbild), `sw.ts` und `sw-logik.ts` (Service Worker, Start ohne Verbindung; die Dateiliste kommt aus `frontend/build/swPlugin.ts`) |
 | `elw/` | Desktop. `App.vue` (Anmeldung), `Eingang.vue` (Tabelle mit Filter, Detail rechts, Status setzen, Link „Nachricht erfassen“ → `/melder/`), `Anmeldungen.vue` (wer gerade angemeldet ist), `Zugang.vue` (drei QR-Codes, Code ersetzen) |
 | `beobachter/` | Handy, nur lesen. `App.vue` (Anmeldung für Beobachter und ELW), `Lage.vue` (Kartenliste mit Filter, Detail im Vollbild, Zurück-Taste) |
 | `shared/` | `useEingang.ts` (Nachrichtenliste live, Filter und Suche im Browser), `useLiveFeed.ts` (WebSocket mit Reconnect), `NachrichtDetail.vue` (Detail, Fotos, Aufnahmen, Protokoll, Status-Buttons), `FilterLeiste.vue`, `api.ts` (fetch-Client), `types.ts`, `useRecorder.ts` (MediaRecorder, Pegel, Stille-Stopp), `RecordButton.vue` (ohne Verbindung nur aufnehmen, nicht erkennen), `LoginForm.vue` (ohne Code nur der Hinweis auf den QR-Code), `zugang.ts` (Code aus dem Fragment, nur im Arbeitsspeicher), `format.ts`, `style.css` (Farbvariablen, Dark Mode) |
@@ -260,8 +260,32 @@ nur in IndexedDB (`melder/puffer.ts`, Datenbank `meldi-melder`, Klartext):
   gespeicherte Anmeldung weg), bei einem anderen Einsatz (`einsatz_uid`, mit Hinweis) und nach 48 h ohne Änderung.
   Einträge einer anderen Person im selben Einsatz werden nie still unter fremdem Namen gesendet: Die App fragt, ob sie
   neu anmelden oder löschen soll.
-- Der Zugangscode kommt nie in den Puffer. Die Seite öffnet sich nur mit Verbindung, ohne zeigt der Browser seine
-  Fehlerseite.
+- **Start ohne Verbindung:** Der Service Worker (`melder/sw.ts`, Entscheidungen in `sw-logik.ts`) hält die gebauten
+  Dateien der Melder-Seite im Cache `meldi-melder-<Build>` vor. Die Dateiliste schreibt `frontend/build/swPlugin.ts`
+  beim Build in `dist/melder/sw.js` (fester Name ohne Hash, `Cache-Control: no-cache`). Registriert wird nur in
+  `melder/main.ts`, Gültigkeitsbereich `/melder/`. Navigation auf `/melder/`: erst das Netz mit 3 s Zeitlimit, sonst der
+  Cache, ein Update kommt also an, sobald der Rechner erreichbar ist. Dateien der Liste: Cache zuerst. **Alles andere
+  beantwortet der Worker nicht**, insbesondere `/api` und den WebSocket. Es gibt kein `skipWaiting`, eine offene Seite
+  läuft mit ihrer Version weiter. Der Worker übernimmt die Seite deshalb erst beim zweiten Laden, die erste
+  Offline-Fähigkeit gilt nach einmaligem Neuladen. Er braucht ein vertrauenswürdiges HTTPS (lokale CA auf dem Handy),
+  sonst registriert der Browser ihn nicht und die Seite läuft wie bisher nur mit Verbindung.
+- **Anmeldung ohne Verbindung** (`App.vue`, `shared/useSitzung.ts`): Scheitert `GET /api/auth/me` beim Start ohne Antwort
+  (Status 0, nach 5 s) und liegt im Puffer eine Anmeldung (jünger als 48 h), gilt sie als Offline-Anmeldung. Die
+  Kopfzeile zeigt „Offline · EA Brand · Max Muster“, Formular und Liste „Nicht übermittelt“ gehen, Absenden wird
+  „wartet“. Gesendet wird noch nichts, auch Rückfragen zu Einträgen anderer Personen folgen erst später. Kommt der ELW
+  wieder (`verbunden`), fragt die App `GET /api/auth/me` erneut: Gültig, dann geht es normal weiter und die Warteschlange
+  sendet. 401, dann erscheint der Login wie bei jeder abgelaufenen Sitzung, der Puffer bleibt, und nach der
+  Neuanmeldung derselben Person gehen die Einträge raus. Da der Zugangscode nie gespeichert wird und ein Neuladen ihn
+  aus dem Speicher der Seite nimmt, muss dafür der QR-Code neu gescannt werden. Ohne Anmeldung im Puffer (nie
+  angemeldet, schon abgemeldet, älter als 48 h) zeigt die Seite „Keine Verbindung zum ELW. Seite neu laden, sobald das
+  ELW-WLAN erreichbar ist.“
+- **Abmelden ohne Verbindung** (auch nach einem Start ohne Verbindung): Rückfrage und Löschen des Puffers wie sonst,
+  dann die Marke `abgemeldet`. Die Seite wartet nicht auf den ELW. Der Server-Logout folgt bei `online` und alle 15 s,
+  beim Start der Seite noch vor der Prüfung der Anmeldung. Solange die Marke liegt, gibt es keine Offline-Anmeldung
+  (Meldung „Keine Verbindung“). Kommt der ELW zurück, wird erst die Serversitzung beendet und die Marke gelöscht, dann
+  erscheint der Login.
+- Der Zugangscode kommt nie in den Puffer. Der Worker hält keine Daten außer den gebauten Dateien, nie eine
+  API-Antwort.
 
 ---
 
@@ -408,8 +432,8 @@ Betriebliche Empfehlungen (BitLocker, Firewall, Löschfristen): [betrieb.md](bet
 
 - Spracherkennung nicht verfügbar (Modell fehlt, Fehler) → `503`, UI zeigt „bitte tippen“. **Tippen geht immer.**
 - Modell lädt im Hintergrund beim Start; Ladefehler werden geloggt, der Server bleibt erreichbar.
-- Senden fehlgeschlagen (Netz weg) → Formular bleibt erhalten, Hinweis „erneut senden“. Bewusst **kein**
-  Offline-Puffer auf dem Handy (Datenschutz; siehe Roadmap).
+- Senden fehlgeschlagen (Netz weg) → die Nachricht wartet im Offline-Puffer des Handys und geht nach der Rückkehr raus
+  (4.4).
 - Abgelaufene Session → Melder landet auf der Anmeldung.
 
 ### 8.4 Konfiguration
