@@ -30,7 +30,8 @@ def letzte() -> Nachricht:
         return n
 
 
-def test_ablauf_aufnahme_erkennung_text(melder_seite, stt):
+def test_ablauf_aufnahme_erkennung_text(melder_seite, stt, waechter):
+    waechter.erwarte_puffer()  # der Entwurf im Formular bleibt im Puffer
     stt.anhalten()
     stt.antworten = ["Feuer aus."]
     spreche(melder_seite, INHALT)
@@ -43,7 +44,8 @@ def test_ablauf_aufnahme_erkennung_text(melder_seite, stt):
     expect(melder_seite.get_by_role("button", name=INHALT)).to_be_enabled()
 
 
-def test_empfaenger_mit_hoher_uebereinstimmung_wird_uebernommen(melder_seite, stt):
+def test_empfaenger_mit_hoher_uebereinstimmung_wird_uebernommen(melder_seite, stt, waechter):
+    waechter.erwarte_puffer()  # der Entwurf im Formular bleibt im Puffer
     stt.antworten = ["Einsatzleitung"]
     spreche(melder_seite, EMPFAENGER)
     expect(an(melder_seite)).to_have_value("Einsatzleitung")
@@ -53,7 +55,8 @@ def test_empfaenger_mit_hoher_uebereinstimmung_wird_uebernommen(melder_seite, st
     expect(melder_seite.get_by_text("Meinten Sie")).to_have_count(0)
 
 
-def test_empfaenger_mit_niedriger_uebereinstimmung_fragt_nach(melder_seite, stt):
+def test_empfaenger_mit_niedriger_uebereinstimmung_fragt_nach(melder_seite, stt, waechter):
+    waechter.erwarte_puffer()  # der Entwurf im Formular bleibt im Puffer
     stt.antworten = ["Atemschutz Trupp zwei."]
     spreche(melder_seite, EMPFAENGER)
     expect(an(melder_seite)).to_have_value("Atemschutz Trupp zwei")
@@ -116,7 +119,8 @@ def test_stt_ausfall_tippen_geht_weiter(melder_seite, stt, waechter):
         ("NotFoundError", "Mikrofon konnte nicht gestartet werden"),
     ],
 )
-def test_mikrofon_nicht_nutzbar(handy, fehler, meldung):
+def test_mikrofon_nicht_nutzbar(handy, fehler, meldung, waechter):
+    waechter.erwarte_puffer()  # der Entwurf im Formular bleibt im Puffer
     page = handy(
         # Init-Skripte laufen auch auf about:blank, dort gibt es keine mediaDevices.
         "if (navigator.mediaDevices) navigator.mediaDevices.getUserMedia = "
@@ -136,13 +140,15 @@ def test_browser_ohne_aufnahme(handy):
     expect(page.get_by_role("button", name=INHALT)).to_be_disabled()
 
 
-def test_auto_stopp_bei_stille(melder_seite, stt):
+def test_auto_stopp_bei_stille(melder_seite, stt, waechter):
+    waechter.erwarte_puffer()  # der Entwurf im Formular bleibt im Puffer
     stt.antworten = ["Automatisch gestoppt."]
     melder_seite.get_by_role("button", name=INHALT).click()
     expect(inhalt(melder_seite)).to_have_value("Automatisch gestoppt.", timeout=15_000)
 
 
-def test_beide_mikrofon_knoepfe_gleichzeitig(melder_seite, stt):
+def test_beide_mikrofon_knoepfe_gleichzeitig(melder_seite, stt, waechter):
+    waechter.erwarte_puffer()  # der Entwurf im Formular bleibt im Puffer
     stt.antworten = ["Einsatzleitung", "Parallel gesprochen."]
     melder_seite.get_by_role("button", name=EMPFAENGER).click()
     melder_seite.get_by_role("button", name=INHALT).click()
@@ -158,7 +164,8 @@ def test_beide_mikrofon_knoepfe_gleichzeitig(melder_seite, stt):
 # --- Absenden während der Spracheingabe (F5) ---
 
 
-def test_absenden_gesperrt_waehrend_der_erkennung(melder_seite, stt):
+def test_absenden_gesperrt_waehrend_der_erkennung(melder_seite, stt, waechter):
+    waechter.erwarte_puffer()  # der Entwurf im Formular bleibt im Puffer
     an(melder_seite).fill("ELW")
     inhalt(melder_seite).fill("Erste Etappe.")
     expect(absenden(melder_seite)).to_be_enabled()
@@ -174,7 +181,8 @@ def test_absenden_gesperrt_waehrend_der_erkennung(melder_seite, stt):
     expect(melder_seite.get_by_text("Spracheingabe läuft")).to_have_count(0)
 
 
-def test_absenden_gesperrt_waehrend_der_aufnahme(melder_seite):
+def test_absenden_gesperrt_waehrend_der_aufnahme(melder_seite, waechter):
+    waechter.erwarte_puffer()  # der Entwurf im Formular bleibt im Puffer
     an(melder_seite).fill("ELW")
     inhalt(melder_seite).fill("Text")
     melder_seite.get_by_role("button", name=INHALT).click()

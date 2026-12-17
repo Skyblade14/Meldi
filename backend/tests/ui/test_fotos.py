@@ -62,7 +62,8 @@ def test_hochkant_foto_wird_gedreht(melder_seite, tmp_path):
     assert bild_aus_ablage(n, fotos[0]).size == (600, 800)
 
 
-def test_limit_von_fuenf_fotos(melder_seite, tmp_path):
+def test_limit_von_fuenf_fotos(melder_seite, tmp_path, waechter):
+    waechter.erwarte_puffer()  # der Entwurf im Formular bleibt im Puffer
     for i in range(5):
         melder_seite.set_input_files(FOTO_INPUT, jpeg(tmp_path / f"{i}.jpg", 100, 100))
         expect(kacheln(melder_seite)).to_have_count(i + 1)
@@ -87,8 +88,9 @@ def test_kaputte_datei_zeigt_den_grund_am_knopf(melder_seite, tmp_path):
 
 
 def test_upload_fehler_mit_erneut(melder_seite, tmp_path, waechter):
-    waechter.erlaube("ERR_FAILED")
-    melder_seite.route("**/api/uploads/foto", lambda r: r.abort(), times=1)
+    # Ohne Antwort des ELW bleibt das Foto stumm im Puffer (test_offline.py). Eine Absage des Servers zeigt der Knopf.
+    waechter.erlaube("status of 503")
+    melder_seite.route("**/api/uploads/foto", lambda r: r.fulfill(status=503, json={"detail": "ELW überlastet"}), times=1)
     fuelle_text(melder_seite)
     melder_seite.set_input_files(FOTO_INPUT, jpeg(tmp_path / "a.jpg"))
     erneut = melder_seite.get_by_role("button", name="erneut")
@@ -108,7 +110,8 @@ def halte_upload(page) -> list:
     return gehalten
 
 
-def test_absenden_gesperrt_solange_ein_foto_laedt(melder_seite, tmp_path):
+def test_absenden_gesperrt_solange_ein_foto_laedt(melder_seite, tmp_path, waechter):
+    waechter.erwarte_puffer()  # der Entwurf im Formular bleibt im Puffer
     gehalten = halte_upload(melder_seite)
     fuelle_text(melder_seite)
     melder_seite.set_input_files(FOTO_INPUT, jpeg(tmp_path / "a.jpg"))

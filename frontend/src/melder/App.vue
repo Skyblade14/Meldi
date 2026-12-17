@@ -1,22 +1,158 @@
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed, nextTick, ref, watch } from "vue";
+import { api } from "@/shared/api";
 import LoginForm from "@/shared/LoginForm.vue";
 import type { Me } from "@/shared/types";
 import { useSitzung } from "@/shared/useSitzung";
 import MessageForm from "./MessageForm.vue";
+import { alleEintraege, leereAlles, leseSitzung, loescheEintrag, raeumeAuf, schreibeSitzung } from "./puffer";
+import Rueckfrage, { type Aktion } from "./Rueckfrage.vue";
+import { type Kontext, ordneZu, useWarteschlange, verbunden } from "./useWarteschlange";
 import WeitererMelder from "./WeitererMelder.vue";
 
-const { me, geladen, abgelaufen, angemeldet, abmelden } = useSitzung();
+const { me, geladen, abgelaufen, angemeldet, abmelden: meldeAb } = useSitzung();
 
 const darfErfassen = computed(() => !!me.value && me.value.rolle !== "beobachter");
 /** Bleibt beim Ablauf der Sitzung stehen, damit das Formular samt Text bis zur neuen Anmeldung im Speicher bleibt. */
 const formularFuer = ref<Me | null>(null);
+const formular = ref<InstanceType<typeof MessageForm> | null>(null);
 const qrOffen = ref(false);
+/** Zählt hoch, wenn die App den Puffer verändert hat: Die Liste im Formular lädt dann neu. */
+const pufferStand = ref(0);
+const hinweise = ref<string[]>([]);
+/** Name und Funktion für die Neuanmeldung, wenn Nachrichten einer anderen Person warten. */
+const vorbelegung = ref<{ name: string; funktion: string } | null>(null);
+
+const kontext = (): Kontext | null =>
+  me.value && me.value.rolle !== "beobachter"
+    ? { einsatz_uid: me.value.einsatz_uid, name: me.value.name, funktion: me.value.funktion }
+    : null;
+
+const warteschlange = useWarteschlange(kontext, {
+  nachVersand: (e) => {
+    versand.value = e;
+  },
+});
+const versand = ref<(typeof warteschlange)["letztesErgebnis"]["value"]>(null);
+
+const nachrichten = (n: number) => `${n} ${n === 1 ? "Nachricht" : "Nachrichten"}`;
+
+// --- Rückfragen ---
+
+const rueckfrage = ref<{ text: string; aktionen: Aktion[]; antwort: (wert: string) => void } | null>(null);
+
+function frage(text: string, aktionen: Aktion[]): Promise<string> {
+  return new Promise((antwort) => {
+    rueckfrage.value?.antwort("abbrechen"); // höchstens eine Frage zugleich
+    rueckfrage.value = { text, aktionen, antwort };
+  });
+}
+
+function beantworte(wert: string) {
+  const r = rueckfrage.value;
+  rueckfrage.value = null;
+  r?.antwort(wert);
+}
+
+// --- Anmeldung und Puffer ---
+
+/** Name, Funktion und Funktionsliste für die Knöpfe bei „An“ ohne Verbindung. Räumt dabei den Puffer auf. */
+async function bereiteVor(m: Me) {
+  try {
+    // Nach einer Neuanmeldung gehört das offene Formular der neuen Person: Seinen Entwurf unter ihrem Namen sichern,
+    // bevor die Rückfrage zu Einträgen anderer Personen ihn für fremd hält.
+    await nextTick();
+    await formular.value?.sichere();
+    const bisher = await leseSitzung().catch(() => undefined);
+    let funktionen: string[];
+    try {
+      funktionen = (await api.funktionen()).map((f) => f.name);
+    } catch {
+      funktionen = bisher?.einsatz_uid === m.einsatz_uid ? bisher.funktionen : [];
+    }
+    await schreibeSitzung({ name: m.name, funktion: m.funktion, einsatz: m.einsatz, einsatz_uid: m.einsatz_uid, funktionen });
+
+    const weg = await raeumeAuf(m.einsatz_uid);
+    if (weg.andererEinsatz)
+      hinweise.value.push(`${weg.andererEinsatz} nicht übermittelte ${weg.andererEinsatz === 1 ? "Nachricht" : "Nachrichten"} aus einem beendeten Einsatz verworfen`);
+    if (weg.veraltet)
+      hinweise.value.push(`${weg.veraltet} nicht übermittelte ${weg.veraltet === 1 ? "Nachricht" : "Nachrichten"} nach über 48 Stunden verworfen`);
+
+    await frageNachFremden(m);
+  } catch {
+    // Ohne Puffer (z. B. privater Tab) arbeitet Meldi wie bisher.
+  }
+  pufferStand.value++;
+  void warteschlange.pruefeVerbindung();
+}
+
+/** Nie still unter fremdem Namen senden: Nachrichten einer anderen Person werden neu angemeldet oder gelöscht. */
+async function frageNachFremden(m: Me) {
+  const ich: Kontext = { einsatz_uid: m.einsatz_uid, name: m.name, funktion: m.funktion };
+  const fremde = ordneZu(await alleEintraege(), ich).andere_person;
+  const personen = new Map<string, typeof fremde>();
+  for (const e of fremde) {
+    const schluessel = `${e.absender.name.trim()}\n${e.absender.funktion.trim()}`;
+    personen.set(schluessel, [...(personen.get(schluessel) ?? []), e]);
+  }
+  for (const liste of personen.values()) {
+    const { name, funktion } = liste[0].absender;
+    const wahl = await frage(`${nachrichten(liste.length)} von ${name} (${funktion}). Als ${name} neu anmelden, oder löschen?`, [
+      { wert: "anmelden", label: `Als ${name} neu anmelden` },
+      { wert: "loeschen", label: "Löschen", gefahr: true },
+    ]);
+    if (wahl === "loeschen") {
+      for (const e of liste) await loescheEintrag(e.sende_id);
+    } else if (wahl === "anmelden") {
+      await formular.value?.sichere(); // Der Entwurf der aktuellen Person bleibt für sie im Puffer.
+      vorbelegung.value = { name, funktion };
+      try {
+        await meldeAb();
+      } catch {
+        // Auch ohne Antwort des Servers: lokal abmelden
+      }
+      return;
+    }
+  }
+}
+
 watch(me, (m) => {
-  if (m && m.rolle !== "beobachter") formularFuer.value = m;
-  else if (!abgelaufen.value) formularFuer.value = null; // Wer sich selbst abmeldet, gibt das Handy vielleicht weiter
+  if (m && m.rolle !== "beobachter") {
+    formularFuer.value = m;
+    vorbelegung.value = null;
+    warteschlange.starte();
+    void bereiteVor(m);
+  } else {
+    if (!abgelaufen.value) formularFuer.value = null; // Wer sich selbst abmeldet, gibt das Handy vielleicht weiter
+    if (!abgelaufen.value) warteschlange.stoppe();
+  }
   if (!m) qrOffen.value = false;
 });
+
+async function abmelden() {
+  await formular.value?.sichere(); // auch der Stand, der noch nicht gespeichert war, zählt als offen
+  const offen = (await alleEintraege().catch(() => [])).length;
+  if (offen) {
+    const wahl = await frage(`${nachrichten(offen)} nicht übermittelt. Trotzdem abmelden und löschen?`, [
+      { wert: "abmelden", label: "Abmelden und löschen", gefahr: true },
+      { wert: "abbrechen", label: "Abbrechen" },
+    ]);
+    if (wahl !== "abmelden") return;
+  }
+  try {
+    await meldeAb();
+  } catch {
+    // Ohne Verbindung: Die Sitzung läuft auf dem Server von selbst ab.
+  }
+  await nextTick(); // das Formular ist weg und schreibt nichts mehr
+  try {
+    await leereAlles();
+  } catch {
+    // kein Puffer, nichts zu löschen
+  }
+  hinweise.value = [];
+  pufferStand.value++;
+}
 </script>
 
 <template>
@@ -27,18 +163,42 @@ watch(me, (m) => {
       <button class="secondary" @click="abmelden">Abmelden</button>
     </template>
   </header>
+  <p v-if="!verbunden" class="offline-leiste" role="status" data-testid="offline-leiste">
+    Keine Verbindung zum ELW, Nachrichten werden gesammelt
+  </p>
   <main v-if="geladen">
-    <MessageForm v-if="formularFuer" v-show="darfErfassen" :me="formularFuer" />
+    <p v-for="h in hinweise" :key="h" class="hinweis card" role="note" data-testid="hinweis">
+      <span>{{ h }}</span>
+      <button class="secondary" @click="hinweise = hinweise.filter((x) => x !== h)">OK</button>
+    </p>
+    <MessageForm
+      v-if="formularFuer"
+      v-show="darfErfassen"
+      ref="formular"
+      :me="formularFuer"
+      :versende="warteschlange.versende"
+      :versand="versand"
+      :puffer-stand="pufferStand"
+    />
     <button v-if="darfErfassen" class="secondary weiter" @click="qrOffen = true">Weiteren Melder hinzufügen</button>
     <WeitererMelder v-if="qrOffen && darfErfassen" @schliessen="qrOffen = false" />
     <LoginForm
       v-if="!darfErfassen"
       titel="Anmelden als Melder"
       rolle="melder"
-      :hinweis="abgelaufen ? 'Anmeldung abgelaufen. Bitte neu anmelden, der eingegebene Text bleibt erhalten.' : undefined"
+      :standard-name="vorbelegung?.name"
+      :standard-funktion="vorbelegung?.funktion"
+      :hinweis="
+        vorbelegung
+          ? `Es warten nicht übermittelte Nachrichten von ${vorbelegung.name} (${vorbelegung.funktion}). Bitte als ${vorbelegung.name} anmelden.`
+          : abgelaufen
+            ? 'Anmeldung abgelaufen. Bitte neu anmelden, der eingegebene Text bleibt erhalten.'
+            : undefined
+      "
       @angemeldet="angemeldet"
     />
   </main>
+  <Rueckfrage v-if="rueckfrage" :text="rueckfrage.text" :aktionen="rueckfrage.aktionen" @wahl="beantworte" />
 </template>
 
 <style scoped>
@@ -66,6 +226,25 @@ watch(me, (m) => {
   background: transparent;
   color: inherit;
   border-color: currentColor;
+}
+.offline-leiste {
+  position: sticky;
+  top: 64px;
+  z-index: 9;
+  margin: 0;
+  padding: 8px 16px;
+  background: var(--warn-bg);
+  color: var(--warn);
+  font-weight: 600;
+  text-align: center;
+}
+.hinweis {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 0 16px;
+  border-color: var(--warn);
 }
 .weiter {
   width: 100%;

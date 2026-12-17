@@ -382,6 +382,7 @@ export function useWarteschlange(kontext: () => Kontext | null, optionen: Wartes
   }
 
   let pruefung: Promise<boolean> | null = null;
+  let nochmalPruefen = false;
 
   /** Fragt den ELW, ob er antwortet. Bei Erfolg geht es gleich mit dem Versand weiter. */
   function pruefeVerbindung(): Promise<boolean> {
@@ -394,8 +395,21 @@ export function useWarteschlange(kontext: () => Kontext | null, optionen: Wartes
       return verbunden.value;
     })().finally(() => {
       pruefung = null;
+      if (nochmalPruefen) {
+        nochmalPruefen = false;
+        void pruefeVerbindung();
+      }
     });
     return pruefung;
+  }
+
+  /**
+   * Ein Ereignis (online, offline, sichtbar) meldet eine Änderung. Läuft gerade eine Prüfung, kann sie älter sein als
+   * die Änderung: Danach wird noch einmal geprüft.
+   */
+  function beiEreignis() {
+    if (pruefung) nochmalPruefen = true;
+    else void pruefeVerbindung();
   }
 
   let aufraeumen: (() => void) | null = null;
@@ -403,14 +417,17 @@ export function useWarteschlange(kontext: () => Kontext | null, optionen: Wartes
   function starte() {
     if (aufraeumen) return;
     const beiSichtbar = () => {
-      if (document.visibilityState === "visible") void pruefeVerbindung();
+      if (document.visibilityState === "visible") beiEreignis();
     };
-    const beiOnline = () => void pruefeVerbindung();
+    const beiOnline = beiEreignis;
     window.addEventListener("online", beiOnline);
+    // `navigator.onLine` ist unzuverlässig, aber ein Wechsel ist Anlass genug, den ELW zu fragen.
+    window.addEventListener("offline", beiOnline);
     document.addEventListener("visibilitychange", beiSichtbar);
     const timer = setInterval(() => void pruefeVerbindung(), PRUEFUNG_INTERVALL_MS);
     aufraeumen = () => {
       window.removeEventListener("online", beiOnline);
+      window.removeEventListener("offline", beiOnline);
       document.removeEventListener("visibilitychange", beiSichtbar);
       clearInterval(timer);
       aufraeumen = null;

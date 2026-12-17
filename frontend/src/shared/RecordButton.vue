@@ -5,8 +5,15 @@ import { fmtSek } from "./format";
 import type { Feld, TranscribeResult } from "./types";
 import { mikrofonVerfuegbar, useRecorder } from "./useRecorder";
 
-const props = defineProps<{ feld: Feld; label?: string }>();
-const emit = defineEmits<{ result: [TranscribeResult]; belegt: [boolean] }>();
+const props = defineProps<{ feld: Feld; label?: string; offline?: boolean }>();
+/**
+ * `result`: erkannter Text. `aufgenommen`: Das Audio ist da, aber nicht erkannt (ohne Verbindung): Der Aufrufer
+ * hebt es auf und lässt später erkennen.
+ */
+const emit = defineEmits<{ result: [TranscribeResult]; aufgenommen: [Blob, string]; belegt: [boolean] }>();
+
+/** Ohne Verbindung steht kein Empfänger fest, und ein falscher ginge ungeprüft raus: „An“ bleibt gesperrt. */
+const gesperrt = computed(() => !!props.offline && props.feld === "an");
 
 const rec = useRecorder({ maxSekunden: props.feld === "an" ? 10 : 60 });
 const erkennt = ref(false);
@@ -41,6 +48,11 @@ async function klick() {
   startet.value = false;
   const audio = await fertig;
   if (!audio) return;
+  if (props.offline) {
+    emit("aufgenommen", audio, rec.spur.value);
+    info.value = "Aufnahme gespeichert, wird erkannt, sobald das ELW erreichbar ist";
+    return;
+  }
   erkennt.value = true;
   try {
     const r = await api.transcribe(audio, props.feld, rec.spur.value);
@@ -48,7 +60,13 @@ async function klick() {
     else info.value = `erkannt in ${fmtSek(r.verarbeitung_sekunden + r.warte_sekunden)} · ${r.modell}`;
     emit("result", r);
   } catch (e) {
-    if (e instanceof ApiError && e.status === 401) fehler.value = "Anmeldung war abgelaufen – bitte nochmal sprechen";
+    if (e instanceof ApiError && e.status === 0) {
+      // Die Verbindung ist gerade weggefallen: Der Inhalt bleibt als Aufnahme erhalten, ein Empfänger lässt sich nicht nachholen.
+      if (props.feld === "inhalt") {
+        emit("aufgenommen", audio, rec.spur.value);
+        info.value = "Keine Verbindung zum ELW. Aufnahme gespeichert, wird später erkannt";
+      } else fehler.value = "Keine Verbindung zum ELW. Empfänger bitte wählen oder tippen";
+    } else if (e instanceof ApiError && e.status === 401) fehler.value = "Anmeldung war abgelaufen – bitte nochmal sprechen";
     else fehler.value = e instanceof Error ? e.message : "Fehler bei der Erkennung";
   } finally {
     erkennt.value = false;
@@ -62,7 +80,7 @@ async function klick() {
       type="button"
       class="rec-btn"
       :class="phase"
-      :disabled="phase === 'processing' || !!mikrofonVerfuegbar()"
+      :disabled="phase === 'processing' || gesperrt || !!mikrofonVerfuegbar()"
       :aria-label="phase === 'recording' ? 'Aufnahme beenden' : (label ?? 'Sprechen')"
       @click="klick"
     >
@@ -80,7 +98,8 @@ async function klick() {
       </span>
       <span v-if="phase === 'recording'" class="pegel" :style="{ transform: `scaleX(${rec.pegel.value})` }"></span>
     </button>
-    <p v-if="fehler" class="rec-msg fehler">{{ fehler }}</p>
+    <p v-if="gesperrt" class="rec-msg">Ohne Verbindung nicht möglich. Empfänger bitte wählen oder tippen.</p>
+    <p v-else-if="fehler" class="rec-msg fehler">{{ fehler }}</p>
     <p v-else-if="info" class="rec-msg">{{ info }}</p>
   </div>
 </template>

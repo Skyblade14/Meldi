@@ -14,8 +14,11 @@ Die Daten sind sensibel und dürfen **nur auf dem ELW-Rechner und der NAS danebe
   Alle Assets werden gebündelt. Die CSP `default-src 'self'` in `backend/app/main.py` nicht aufweichen.
 - **Niemals die Web Speech API** (`SpeechRecognition`) verwenden. Sie schickt Audio an Google bzw. Apple.
   Spracherkennung läuft ausschließlich serverseitig in `backend/app/stt/`.
-- **Keine sensiblen Daten auf dem Handy:** keine Nachrichten in localStorage, IndexedDB oder Service-Worker-Caches.
-  API-Antworten bleiben `Cache-Control: no-store`.
+- **Daten auf dem Handy nur im Offline-Puffer der Melder-Seite:** Nicht übermittelte Nachrichten (Text, Aufnahmen,
+  Fotos) und die eigene Anmeldung (Name, Funktion, Funktionsliste) dürfen im Klartext in IndexedDB liegen, nur über
+  `melder/puffer.ts`. Gelöscht wird nach Bestätigung durch den Server, beim Abmelden, bei anderem Einsatz und nach
+  48 h. Sonst nichts in localStorage, sessionStorage, IndexedDB oder Caches. API-Antworten bleiben
+  `Cache-Control: no-store`. Zugangscodes nie in den Puffer.
 - Audio und Fotos werden **nur in der Einsatzablage** gespeichert (`services/ablage.py`, `MELDI_ABLAGE_DIR`, im
   Betrieb ein Ordner auf der NAS). Vorläufige Uploads bleiben lokal. Nie abgesendete Uploads werden gelöscht
   (nach dem Absenden, beim Abmelden, spätestens beim Serverstart). `MELDI_STT_KEEP_AUDIO` ist nur für die Testphase.
@@ -76,7 +79,9 @@ uv run python ../tools/stt_bench/run.py --threads 8 [--audio ../tools/stt_bench/
 - `backend/app/stt/`: Spracherkennung. Kennt weder FastAPI noch die Datenbank. Wird auch von `tools/stt_bench` importiert.
 - `backend/app/models/`: SQLAlchemy-Modelle. `backend/app/schemas/`: Pydantic-Modelle der API.
 - `frontend/src/start/` (Startseite mit drei Kacheln), `frontend/src/melder/` (Handy), `frontend/src/elw/` (ELW, Desktop), `frontend/src/beobachter/` (Handy, nur lesen),
-  `frontend/src/shared/` (API, `useRecorder`, `RecordButton`, `useEingang`, `useSitzung`, `NachrichtDetail`, `zugang`)
+  `frontend/src/shared/` (API, `useRecorder`, `RecordButton`, `useEingang`, `useSitzung`, `NachrichtDetail`, `zugang`),
+  `melder/puffer.ts` (einzige Stelle mit IndexedDB), `melder/useWarteschlange.ts` (Verbindung und Nachreichen),
+  `melder/NichtUebermittelt.vue` (Liste der Einträge im Puffer)
 - `backend/tests/ui/`: UI-Tests mit Playwright. `backend/tests/test_rechte.py`: Rechtematrix. `backend/tests/test_regeln.py`: die Regeln von oben, maschinell geprüft
 
 Abhängigkeitsrichtung: `api → services → models`, `api → stt`. `stt` darf nichts aus `api`, `services` oder

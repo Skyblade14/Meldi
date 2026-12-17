@@ -291,12 +291,23 @@ Die Grenzen von deSEC für Änderungen (u.a. 15 je Minute, 100 je Stunde) spiele
   Einsatz läuft trotzdem (siehe
   [HTTPS-Zertifikat](#was-das-startfenster-beim-start-tut)).
 
+## Hinweise für die Melder (Kurzanleitung)
+
+- Die Melder-Seite einmal im ELW-WLAN öffnen, **nicht im privaten Tab**: Der Browser räumt dort die gesammelten
+  Nachrichten weg.
+- Ohne Verbindung zum ELW sammelt das Handy die Nachrichten (Leiste „Keine Verbindung zum ELW“) und schickt sie, sobald
+  das ELW wieder erreichbar ist. Die Seite selbst lässt sich ohne Verbindung nicht neu laden.
+- Vor dem Abmelden die Nachrichten senden. Wer sich mit offenen Einträgen abmeldet, löscht sie (die App fragt vorher).
+
 ## Datenschutz im Betrieb
 
 - **BitLocker** auf dem ELW-Rechner aktivieren: `data\einsaetze\` enthält die Datenbanken mit allen Einsatztexten.
 - **NAS verschlüsseln.** BitLocker schützt sie nicht, und die Einsatzablage enthält Sprachaufnahmen und Fotos (ggf.
   mit GPS).
 - Eigenes WLAN-Passwort, regelmäßig gewechselt. Kein Gastzugang.
+- **Offline-Puffer auf den Handys:** Nicht übermittelte Nachrichten (auch Aufnahmen und Fotos) liegen unverschlüsselt im Browser
+  des Handys, bis der ELW sie bestätigt hat, der Melder sich abmeldet, der Einsatz wechselt oder 48 Stunden vergangen sind.
+  Schutz bietet die Bildschirmsperre. Das in der Datenschutz-Dokumentation festhalten.
 - **Aufbewahrung:** Die Nachrichten werden in EDP Web übernommen. `data\einsaetze\`, `data\sicherung\` und die
   Einsatzablage bleiben auf dem ELW-Rechner und der NAS liegen, Meldi löscht nichts selbst. Das in der
   Datenschutz-Dokumentation festhalten.

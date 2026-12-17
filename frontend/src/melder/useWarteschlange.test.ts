@@ -664,7 +664,7 @@ describe("useWarteschlange", () => {
   });
 
   describe("Auslöser", () => {
-    it("prüft beim Start, bei online, beim Sichtbarwerden und alle 15 s, bis `stoppe`", async () => {
+    it("prüft beim Start, bei online und offline, beim Sichtbarwerden und alle 15 s, bis `stoppe`", async () => {
       vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
       const { umg, api } = mitUmgebung();
       const w = useWarteschlange(() => ICH, { umgebung: umg });
@@ -678,23 +678,47 @@ describe("useWarteschlange", () => {
       await geprueft(2);
       await w.pruefeVerbindung();
 
+      window.dispatchEvent(new Event("offline")); // der Browser meldet den Wechsel: gleich nachfragen
+      await geprueft(3);
+      await w.pruefeVerbindung();
+
       vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
       document.dispatchEvent(new Event("visibilitychange"));
       vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
       document.dispatchEvent(new Event("visibilitychange"));
-      await geprueft(3);
+      await geprueft(4);
       await w.pruefeVerbindung();
 
       // waitFor lässt die falsche Uhr ein wenig vorgehen, deshalb Abstand zur Grenze
       await vi.advanceTimersByTimeAsync(10_000);
-      expect(api.health).toHaveBeenCalledTimes(3);
+      expect(api.health).toHaveBeenCalledTimes(4);
       await vi.advanceTimersByTimeAsync(5_000);
-      await geprueft(4);
+      await geprueft(5);
 
       w.stoppe();
       window.dispatchEvent(new Event("online"));
+      window.dispatchEvent(new Event("offline"));
       await vi.advanceTimersByTimeAsync(60_000);
-      expect(api.health).toHaveBeenCalledTimes(4);
+      expect(api.health).toHaveBeenCalledTimes(5);
+    });
+
+    it("prüft nach einem Ereignis noch einmal, wenn gerade eine ältere Prüfung läuft", async () => {
+      vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+      let antworte!: () => void;
+      const health = vi
+        .fn()
+        .mockImplementationOnce(() => new Promise((ok) => (antworte = () => ok({ ok: true, stt_bereit: true }))))
+        .mockRejectedValue(new ApiError(0, "weg"));
+      const { umg } = mitUmgebung({ health });
+      verbunden.value = true;
+      const w = useWarteschlange(() => ICH, { umgebung: umg });
+      w.starte(); // Prüfung 1 läuft, bis `antworte` aufgerufen wird
+      await vi.waitFor(() => expect(health).toHaveBeenCalledTimes(1));
+      window.dispatchEvent(new Event("offline")); // wird nicht verschluckt
+      antworte();
+      await vi.waitFor(() => expect(health).toHaveBeenCalledTimes(2));
+      await vi.waitFor(() => expect(verbunden.value).toBe(false));
+      w.stoppe();
     });
 
     it("startet nur einmal", async () => {

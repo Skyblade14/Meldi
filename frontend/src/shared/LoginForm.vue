@@ -4,10 +4,10 @@ import { api, ApiError } from "./api";
 import type { Funktion, Me, Rolle } from "./types";
 import { zugangsCode } from "./zugang";
 
-const props = defineProps<{ titel: string; rolle: Rolle; standardFunktion?: string; hinweis?: string }>();
+const props = defineProps<{ titel: string; rolle: Rolle; standardName?: string; standardFunktion?: string; hinweis?: string }>();
 const emit = defineEmits<{ angemeldet: [Me] }>();
 
-const name = ref("");
+const name = ref(props.standardName ?? "");
 const funktion = ref(props.standardFunktion ?? "");
 const funktionen = ref<Funktion[]>([]);
 const fehler = ref<string | null>(null);
