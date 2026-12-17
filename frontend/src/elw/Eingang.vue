@@ -7,6 +7,8 @@ import NachrichtDetail from "@/shared/NachrichtDetail.vue";
 import type { Me, Nachricht, Status } from "@/shared/types";
 import { useEingang } from "@/shared/useEingang";
 import Anmeldungen from "./Anmeldungen.vue";
+import Technik from "./Technik.vue";
+import { useTechnik } from "./useTechnik";
 import Zugang from "./Zugang.vue";
 
 defineProps<{ me: Me }>();
@@ -22,6 +24,27 @@ const statusLaeuft = ref(false);
 const statusFehler = ref<string | null>(null);
 const anmeldungenOffen = ref(false);
 const zugangOffen = ref(false);
+const technikOffen = ref(false);
+
+// Lebt hier und nicht im Panel, damit Punkt und Leiste auch bei geschlossenem Panel stimmen.
+const technik = useTechnik();
+const roteMeldungen = computed(() =>
+  technik.stufe.value === "fehler" ? (technik.daten.value?.meldungen.filter((m) => m.stufe === "fehler") ?? []) : [],
+);
+
+const zeigeTechnik = () => {
+  zugangOffen.value = false;
+  anmeldungenOffen.value = false;
+  technikOffen.value = true;
+};
+
+/** Es ist immer nur ein Panel offen. */
+function umschalten(welches: "zugang" | "angemeldet" | "technik") {
+  const offen = { zugang: zugangOffen, angemeldet: anmeldungenOffen, technik: technikOffen };
+  const war = offen[welches].value;
+  for (const o of Object.values(offen)) o.value = false;
+  offen[welches].value = !war;
+}
 
 function oeffne(n: Nachricht) {
   // Wer gerade Text in der Tabelle markiert (zum Kopieren), will die Nachricht nicht wechseln.
@@ -55,12 +78,32 @@ const anzahlFotos = (n: Nachricht) => n.anhaenge.filter((a) => a.art === "foto")
     <a class="secondary erfassen" href="/melder/" target="_blank" title="Melder-Ansicht in neuem Tab, z.B. für Meldungen per Funk oder Telefon">
       Nachricht erfassen
     </a>
-    <button class="secondary" @click="(zugangOffen = !zugangOffen), (anmeldungenOffen = false)">Zugang</button>
-    <button class="secondary" @click="(anmeldungenOffen = !anmeldungenOffen), (zugangOffen = false)">Angemeldet</button>
+    <button class="secondary" @click="umschalten('zugang')">Zugang</button>
+    <button class="secondary" @click="umschalten('angemeldet')">Angemeldet</button>
+    <button class="secondary technik" data-testid="technik-knopf" @click="umschalten('technik')">
+      <span data-testid="technik-punkt" :class="['ampel', technik.stufe.value]"></span>
+      Technik
+    </button>
     <span class="wer">{{ me.funktion }} · {{ me.name }}</span>
     <button class="secondary" @click="$emit('abmelden')">Abmelden</button>
   </header>
+  <div v-if="roteMeldungen.length" class="leiste" role="alert" data-testid="technik-leiste">
+    <ul>
+      <li v-for="m in roteMeldungen" :key="m.text">{{ m.text }}</li>
+    </ul>
+    <button class="secondary" data-testid="technik-details" @click="zeigeTechnik">
+      Details
+    </button>
+  </div>
   <Anmeldungen v-if="anmeldungenOffen" @schliessen="anmeldungenOffen = false" />
+  <Technik
+    v-if="technikOffen"
+    :daten="technik.daten.value"
+    :fehler="technik.fehler.value"
+    :laeuft="technik.laeuft.value"
+    @schliessen="technikOffen = false"
+    @pruefen="technik.jetztPruefen"
+  />
   <Zugang v-if="zugangOffen" @schliessen="zugangOffen = false" />
 
   <div class="layout">
@@ -148,6 +191,28 @@ const anzahlFotos = (n: Nachricht) => n.anhaenge.filter((a) => a.art === "foto")
   background: transparent;
   color: inherit;
   border-color: currentColor;
+}
+.top .technik {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  --ampel-ring: var(--on-accent);
+}
+.leiste {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 16px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  border-left: 8px solid var(--danger);
+  color: var(--danger);
+  font-weight: 600;
+}
+.leiste ul {
+  flex: 1;
+  margin: 0;
+  padding-left: 18px;
 }
 .erfassen {
   display: inline-flex;

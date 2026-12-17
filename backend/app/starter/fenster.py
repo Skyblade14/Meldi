@@ -473,6 +473,8 @@ class Fenster:
             self.server_var.set(f"abgestürzt (Code {server.exitcode}), Log: {server.logdatei}")
         if self._health is None:
             self.stt_var.set("–" if not server.laeuft else "wartet auf Server…")
+        elif self._health.get("stt_fehler"):
+            self.stt_var.set(f"Modell konnte nicht geladen werden, Log: {dienste.server.logdatei}")
         else:
             self.stt_var.set("bereit" if self._health.get("stt_bereit") else "Modell lädt…")
         if dienste.caddy_fehler:

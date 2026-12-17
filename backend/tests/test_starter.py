@@ -1337,6 +1337,29 @@ def test_betriebsansicht_zeigt_zertifikat_und_gelbe_hinweise(tmp_path):
         root.destroy()
 
 
+def test_betriebsansicht_zeigt_ladefehler_des_modells(tmp_path):
+    root, ansicht, _ = _fenster(tmp_path)
+    try:
+        ansicht.auftrag = Startauftrag(KENNUNG, "Brand", tmp_path / "ablage")
+        ansicht.dienste = SimpleNamespace(
+            server=SimpleNamespace(laeuft=True, exitcode=None, logdatei="server.log"), caddy=None, caddy_fehler=None,
+            caddy_laeuft=False, abgestuerzt=False, adresse="https://192.168.8.10/", token="t", zertifikat=None,
+            erneuerung_noetig=lambda: False,
+        )
+        ansicht.zeige_betrieb()
+        ansicht._wird_beendet = True
+        for health, erwartet in [
+            ({"ok": True, "stt_bereit": False, "stt_fehler": False}, "Modell lädt…"),
+            ({"ok": True, "stt_bereit": False, "stt_fehler": True}, "Modell konnte nicht geladen werden, Log: server.log"),
+            ({"ok": True, "stt_bereit": True, "stt_fehler": False}, "bereit"),
+        ]:
+            ansicht._health = health
+            ansicht._aktualisiere()
+            assert ansicht.stt_var.get() == erwartet
+    finally:
+        root.destroy()
+
+
 def test_startansicht_ohne_zertifikat_starten_und_schliessen(tmp_path):
     root, ansicht, _ = _fenster(tmp_path)
     try:

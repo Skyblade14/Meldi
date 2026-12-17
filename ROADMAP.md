@@ -33,6 +33,12 @@ Die Funktionen sind gebaut und automatisch getestet, aber noch nicht auf den Zie
 - NAS-Pfade (UNC und verbundenes Laufwerk), Ablage mit Wiederholung bei Dateisperren und Prüfung beim Serverstart
 - NAS-Ausfall: Absenden schlägt fehl, neuer Einsatz auf dem Rechner lässt sich öffnen
 - Gelöschter Einsatzordner: rote Warnung im laufenden Betrieb, „In neuem Ordner fortsetzen“ mit Neuaufbau
+- Technik in der ELW-Ansicht: Freier Platz der NAS über UNC-Pfad und über verbundenes Laufwerk stimmt mit dem Explorer
+  überein
+- Technik in der ELW-Ansicht: NAS-Kabel ziehen. Rot innerhalb von etwa 15 s, ELW-Ansicht bleibt bedienbar, nach dem
+  Einstecken wieder grün
+- Technik in der ELW-Ansicht: Modell fehlt (Ordner `data\models` umbenennen, ohne Internet starten): Rot in der
+  ELW-Ansicht und Meldung im Startfenster
 - Oberflächen im Browser anklicken
 - „Im Browser öffnen“: Behält `webbrowser.open` unter Windows das Fragment `#z=…`? Sonst landet man ohne ELW-Code
   auf dem Hinweis „Bitte den QR-Code im ELW scannen“
@@ -91,7 +97,6 @@ erst mit einer `zertifikat.json` im Datenordner. Erprobung, Einrichtung und Fern
 ## Funktionen
 
 - **Datensicherung:** automatische Kopie der Datenbank
-- **Statusseite bzw. Health-Check** für die Technik im ELW: Modell geladen, Warteschlange, Speicherplatz
 - **Funktionen des Einsatzes bearbeiten** (zurückgestellt): hinzufügen, umbenennen, Aliase pflegen, die die Erkennung
   verbessern. Kein Löschen, alte Nachrichten behalten den alten Namen
 - **Repo bereinigen** (zurückgestellt): Frontend auf Überflüssiges prüfen. Im Backend und bei den Skripten ist nur noch

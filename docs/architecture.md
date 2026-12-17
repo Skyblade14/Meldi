@@ -89,11 +89,11 @@ Handys einen Namen bei deSEC allerdings nur über einen lokalen DNS-Eintrag im R
 
 | Modul | Verantwortung | Wichtige Dateien |
 |---|---|---|
-| `api/` | Ein-/Ausgabe: Request-Validierung, Rechteprüfung, Umwandlung in Schemas. **Keine Fachlogik.** | `deps.py` (Session aus Cookie, Rollen: `ElwAnmeldung`, `LeseAnmeldung`, `MeldeAnmeldung`, Prüfung des Zugangscodes), `auth.py`, `messages.py`, `speech.py`, `uploads.py`, `ws.py`, `zugang.py` (Links und QR-Codes) |
-| `services/` | Fachlogik und Transaktionen | `auth_service.py` (Login, Sessions), `zugang_service.py` (Zugangscodes, Ersetzen, Fehlversuche), `message_service.py` (lfd. Nr., Audit, Anhänge), `ablage.py` (Einsatzablage im Dateisystem), `foto.py` (Fotos prüfen, neu kodieren, GPS in EXIF), `notifier.py` (WebSocket-Verteilung), `seed.py` (Standard-Funktionen) |
+| `api/` | Ein-/Ausgabe: Request-Validierung, Rechteprüfung, Umwandlung in Schemas. **Keine Fachlogik.** | `deps.py` (Session aus Cookie, Rollen: `ElwAnmeldung`, `LeseAnmeldung`, `MeldeAnmeldung`, Prüfung des Zugangscodes), `auth.py`, `messages.py`, `speech.py`, `technik.py`, `uploads.py`, `ws.py`, `zugang.py` (Links und QR-Codes) |
+| `services/` | Fachlogik und Transaktionen | `auth_service.py` (Login, Sessions), `zugang_service.py` (Zugangscodes, Ersetzen, Fehlversuche), `message_service.py` (lfd. Nr., Audit, Anhänge), `ablage.py` (Einsatzablage im Dateisystem), `foto.py` (Fotos prüfen, neu kodieren, GPS in EXIF), `notifier.py` (WebSocket-Verteilung), `technik.py` (Zustand der Technik und Ampelstufen, Prüfung der Einsatzablage im Thread), `seed.py` (Standard-Funktionen) |
 | `stt/` | Spracherkennung hinter einer Schnittstelle, unabhängig von Web und Datenbank | `base.py` (`SpeechToText`-Protokoll, `Transcript`), `whisper.py` (Engine, Audio-Dekodierung), `vocabulary.py` (Prompts), `postprocess.py` (Filter, Empfänger-Zuordnung) |
 | `models/` | Datenbankmodelle | `einsatz.py`, `user.py`, `zugang.py`, `message.py`, `anhang.py`, `audit.py` |
-| `schemas/` | Pydantic-Modelle der API (Ein-/Ausgabe) | `auth.py`, `zugang.py`, `message.py`, `speech.py` |
+| `schemas/` | Pydantic-Modelle der API (Ein-/Ausgabe) | `auth.py`, `zugang.py`, `message.py`, `speech.py`, `technik.py` |
 | `starter/` | Startfenster (CustomTkinter): Einsatzordner wählen, Server und Caddy als Kindprozesse, Zertifikat über lego, Melder-QR-Code, Bestätigung beim Schließen. Kennt weder FastAPI noch die Datenbankmodelle | `ordner.py`, `prozesse.py`, `zertifikat.py` (ohne Oberfläche), `fenster.py`, `farben.py` |
 | Querschnitt | Konfiguration, DB-Setup, App-Fabrik, CLI | `config.py`, `db.py`, `main.py` (`create_app`), `migrations.py`, `cli.py` |
 
@@ -296,12 +296,11 @@ Alle Endpunkte unter `/api`. OpenAPI-Dokumentation: `/api/docs`. Authentifizieru
 | Methode & Pfad | Rolle | Zweck |
 |---|---|---|
 | `GET /auth/funktionen` | alle, oder Code im Header `X-Meldi-Zugang` | Funktionsnamen des aktiven Einsatzes (für Login, ohne Einsatzdetails) |
-| `GET /health` | – | Für das Startfenster: `{ok, stt_bereit}`, nichts über den Einsatz |
+| `GET /health` | – | Für das Startfenster: `{ok, stt_bereit, stt_fehler}` (Modell konnte nicht geladen werden), nichts über den Einsatz |
 | `POST /auth/login` | – | Anmeldung `{name, rolle, funktion, zugang}` → Cookie. Der Code muss die Rolle erlauben. Beobachter ohne Funktion |
 | `GET /auth/anmeldungen` | elw | Aktive Anmeldungen des Einsatzes: Name, Rolle, Funktion, seit wann |
 | `GET /auth/me` | alle | eigene Anmeldung (Name, Rolle, Funktion, Einsatz, `einsatz_uid`) |
 | `POST /auth/logout` | alle | Session serverseitig beenden |
-| `GET /speech/status` | alle | Modell, bereit, Länge der Warteschlange |
 | `POST /speech/transcribe` | melder, elw | Audio + `field` (`an`/`inhalt`) → Text, Rohtext, Zeiten, Empfänger-Vorschläge |
 | `POST /uploads/foto` | melder, elw | Foto (+ optional `gps_lat`, `gps_lon`, `aufgenommen_at`, `sende_id`) vorläufig ablegen → `foto_id` |
 | `POST /messages` | melder, elw | Nachricht anlegen (`201`), `anhaenge` = IDs vorläufig abgelegter Aufnahmen/Fotos. Bekannte `sende_id` (je Einsatz und Person) → `200` mit der vorhandenen Nachricht. Mit `anhaenge_streng` und einem fehlenden Anhang wird nichts angelegt: `409` mit `detail` und `fehlende` (IDs). Zusätzlich `abgesendet_at` (Handy-Uhr beim Absenden), `uhr_handy` (Handy-Uhr beim Versand) und je Feld `eingabe.<feld>.geprueft = false` für Text, den der Melder nicht gesehen hat. Die Antwort nennt `abgesendet_at`, `uhr_abweichung_s` und `nachgereicht` |
@@ -311,6 +310,7 @@ Alle Endpunkte unter `/api`. OpenAPI-Dokumentation: `/api/docs`. Authentifizieru
 | `GET /messages/{id}/anhaenge/{anhang_id}` | elw, beobachter | Datei eines Anhangs aus der Einsatzablage |
 | `PUT /messages/{id}/status` | elw | `{status}` = `neu` / `gesichtet` / `erledigt`. Mit Audit, gleicher Status ändert nichts |
 | `WS /ws/elw` | elw, beobachter | Ereignisse `nachricht.neu` und `nachricht.geaendert`, jeweils `{"type": …, "nachricht": …}` |
+| `GET /technik` | elw | Technik im Blick (Spracherkennung, Einsatzablage, Rechner, Live-Verbindungen, Version) mit Ampelstufe und Meldungen. Die Stufen bewertet der Server (`services/technik.py`), die ELW-Ansicht fragt alle 15 s ab. `?frisch=1` erzwingt eine neue Prüfung der Einsatzablage, sonst gilt ein Ergebnis 10 s. Die Prüfung läuft in einem Thread, eine hängende NAS blockiert den Server nicht |
 | `GET /zugang` | elw, melder | Links, die die Rolle weitergeben darf (ELW alle drei, Melder nur `melder`): `{rolle, link, erstellt_at}` |
 | `GET /zugang/{rolle}/qr.svg` | elw, melder (nur `melder`) | QR-Code des Links als SVG, lokal mit `segno` erzeugt |
 | `POST /zugang/{rolle}/ersetzen` | elw | Neuer Code. Anmeldungen mit dem alten enden sofort, außer der eigenen |
@@ -469,6 +469,7 @@ Umgebungsvariablen mit Präfix `MELDI_` oder `backend/.env` (Vorlage: `backend/.
 |---|---|---|
 | Unit | `tests/test_postprocess.py`, `test_audio.py` | Halluzinationsfilter, Empfänger-Zuordnung, Dekodierung von webm/opus, mp4/aac, ogg, wav |
 | API | `tests/test_api.py` | Anmeldung, Rechte, lfd. Nr., Audit, WebSocket, Transcribe (mit `FakeSTT`), Header |
+| Technik | `tests/test_technik.py` | Schwellen und Stufen (`bewerte`), Prüfung der Ablage mit eigener Uhr und ohne Warten, Endpunkt, Ladefehler, keine Daten in der Antwort |
 | Ablage | `tests/test_ablage.py`, `test_foto.py` | Ordner und Dateien je Nachricht, Übernahme/Löschen vorläufiger Uploads, Rollback, Sende-ID, fehlende Uploads, Fotos (GPS, Metadaten, Grenzen) |
 | Startfenster | `tests/test_starter.py` | Ordner analysieren, Kennungsdatei, Kindprozesse (ohne Tk), Zertifikat mit Fake-lego und selbst erzeugten Zertifikaten |
 | Migrationen | `tests/test_migrations.py` | Upgrade/Downgrade gegen eine Datenbank mit Daten (Fremdschlüssel bei Batch-Migrationen) |

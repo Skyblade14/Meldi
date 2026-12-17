@@ -117,3 +117,54 @@ export interface TranscribeResult {
   vorschlaege: Vorschlag[];
   aufnahme_id: string | null;
 }
+
+/** Ampel der Technik-Anzeige. Der Server bewertet, das Frontend zeigt nur an. */
+export type TechnikStufe = "ok" | "warnung" | "fehler";
+
+export interface TechnikMeldung {
+  bereich: "spracherkennung" | "ablage" | "lokal";
+  stufe: TechnikStufe;
+  text: string;
+}
+
+export interface TechnikSpracherkennung {
+  aktiv: boolean;
+  bereit: boolean;
+  ladefehler: boolean;
+  modell: string | null;
+  warteschlange: number;
+  /** Mittel der letzten Erkennungen (Warten + Rechnen), null ohne Messung */
+  antwortzeit_s: number | null;
+  anzahl_gemessen: number;
+}
+
+export interface TechnikAblage {
+  pfad: string;
+  beschreibbar: boolean | null;
+  /** Prüfung hängt seit so vielen Sekunden (NAS antwortet nicht) */
+  haengt_seit_s: number | null;
+  frei_bytes: number | null;
+  gesamt_bytes: number | null;
+  letzter_fehler_at: string | null;
+  letzter_erfolg_at: string | null;
+}
+
+export interface TechnikLokal {
+  pfad: string;
+  frei_bytes: number;
+  gesamt_bytes: number;
+  datenbank_bytes: number;
+}
+
+export interface Technik {
+  stand: string;
+  stufe: TechnikStufe;
+  meldungen: TechnikMeldung[];
+  spracherkennung: TechnikSpracherkennung;
+  ablage: TechnikAblage;
+  lokal: TechnikLokal;
+  verbindungen: number;
+  /** null im Entwicklungsstand */
+  version: string | null;
+  laeuft_seit: string;
+}
