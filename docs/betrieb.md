@@ -297,8 +297,9 @@ Die Grenzen von deSEC für Änderungen (u.a. 15 je Minute, 100 je Stunde) spiele
 - **NAS verschlüsseln.** BitLocker schützt sie nicht, und die Einsatzablage enthält Sprachaufnahmen und Fotos (ggf.
   mit GPS).
 - Eigenes WLAN-Passwort, regelmäßig gewechselt. Kein Gastzugang.
-- **Aufbewahrungs- und Löschfristen** für `data\einsaetze\`, `data\sicherung\` und die Einsatzablage mit der/dem
-  Datenschutzbeauftragten festlegen. Bis es eine Exportfunktion gibt, wird die Datei manuell gesichert bzw. gelöscht.
+- **Aufbewahrung:** Die Nachrichten werden in EDP Web übernommen. `data\einsaetze\`, `data\sicherung\` und die
+  Einsatzablage bleiben auf dem ELW-Rechner und der NAS liegen, Meldi löscht nichts selbst. Das in der
+  Datenschutz-Dokumentation festhalten.
 - `data\sicherung\` enthält nach jedem Update Kopien aller Einsatz-Datenbanken. Wer einen Einsatz löscht, muss ihn auch dort
   löschen.
 - `data\zertifikat.json` enthält den deSEC-Token, `data\zertifikat\` die privaten Schlüssel von Zertifikat und
