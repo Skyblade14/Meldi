@@ -3,7 +3,7 @@ from playwright.sync_api import expect
 
 from app.db import new_session, utcnow
 from app.models import Anmeldung, Einsatz
-from tests.ui.conftest import anmelden, oeffnen, zugang_fehlt
+from tests.ui.conftest import anmelden, melder_dateien, oeffnen, zugang_fehlt
 
 pytestmark = pytest.mark.ui
 
@@ -18,6 +18,18 @@ def test_kachel_ohne_code_zeigt_nur_den_hinweis(handy, server, kachel, pfad):
     expect(page).to_have_url(server.url + pfad)
     expect(zugang_fehlt(page)).to_contain_text("QR-Code")
     expect(page.get_by_label("Name")).to_have_count(0)
+
+
+@pytest.mark.parametrize("pfad", ["/", "/melder/", "/elw/", "/beobachter/"])
+def test_jede_seite_hat_das_meldi_icon(handy, pfad):
+    page = handy()
+    page.goto(pfad)
+    icon = page.locator('link[rel="icon"]')
+    expect(icon).to_have_attribute("href", "/icon.svg")
+    antwort = page.request.get("/icon.svg")
+    assert antwort.ok and antwort.headers["content-type"].startswith("image/svg+xml")
+    if pfad == "/melder/":
+        assert "/icon.svg" in melder_dateien()  # auch ohne Verbindung im Tab zu sehen
 
 
 @pytest.mark.parametrize(
