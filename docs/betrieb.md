@@ -146,6 +146,10 @@ bleibt lokal.
 
 - Schreiben und Löschen im Freigabeordner nur für das Windows-Konto des ELW-Rechners, alle anderen höchstens lesen.
 - Snapshots oder Papierkorb für den Freigabeordner aktivieren. Nur das rettet gelöschte Aufnahmen und Fotos.
+- **Datensicherung ist Sache des Betreibers.** Meldi sichert nicht selbst. Die Einsatzablage enthält jede abgesendete
+  Nachricht vollständig (`nachricht.json`, `protokoll.jsonl`, Aufnahmen, Fotos). Wer die NAS sichert, hat damit alle
+  Nachrichten. Die Datenbank auf dem ELW-Rechner lässt sich daraus nicht wiederherstellen, ist für die Nachrichten
+  aber nicht nötig.
 - Das Laufwerk unter demselben Konto verbinden, unter dem `meldi-start` läuft.
 
 ## Netzwerk

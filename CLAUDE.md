@@ -132,6 +132,9 @@ Abhängigkeitsrichtung: `api → services → models`, `api → stt`. `stt` darf
   Unter Linux lässt er sich nicht ausführen, geprüft wird er vom Rauchtest in `release.yml`.
 - **GitHub Actions** (`.github/workflows/tests.yml`) fährt `voll` auf Ubuntu und Windows, nie Whisper. Das Repository wird
   öffentlich: keine echten Aufnahmen oder Einsatzdaten in Tests, Actions auf Commits pinnen, keine Secrets im Workflow.
+- **`main` ist per Ruleset geschützt** (ohne Ausnahme, auch für Admins): nur Pull Requests, nur Squash, Pflichtprüfungen
+  `Leak-Prüfung`, `Regression (ubuntu-latest)` und `Regression (windows-latest)`. Wer diese Jobs in `tests.yml` umbenennt,
+  muss das Ruleset anpassen, sonst lässt sich nichts mehr mergen. Auch der Release-Commit kommt per PR (Skill `/release`).
 - **Audio-Dekodierung:** `faster_whisper.decode_audio` ist mit PyAV ≥ 15 kaputt (`metadata_errors`). Deshalb
   gibt es die eigene `decode_audio()` in `stt/whisper.py`. PyAV nicht auf < 15 pinnen, dafür gibt es keine
   Wheels für Python 3.12.

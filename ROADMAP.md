@@ -96,7 +96,6 @@ erst mit einer `zertifikat.json` im Datenordner. Erprobung, Einrichtung und Fern
 
 ## Funktionen
 
-- **Datensicherung:** automatische Kopie der Datenbank
 - **Funktionen des Einsatzes bearbeiten** (zurückgestellt): hinzufügen, umbenennen, Aliase pflegen, die die Erkennung
   verbessern. Kein Löschen, alte Nachrichten behalten den alten Namen
 - **Repo bereinigen** (zurückgestellt): Frontend auf Überflüssiges prüfen. Im Backend und bei den Skripten ist nur noch
@@ -119,7 +118,7 @@ Ziel: Meldi läuft auf dem echten ELW-Rechner mit NAS, Netz und Handys und ist e
   soll
 - **Rechner absichern:** BitLocker, Windows-Firewall eingehend TCP 443 und 80 nur für das private Netz
 - **NAS einrichten:** Freigabe mit Schreiben und Löschen nur für das Konto des ELW-Rechners, Snapshots oder Papierkorb,
-  Verschlüsselung, Laufwerk unter demselben Konto wie `meldi-start` verbinden
+  Sicherung der NAS, Verschlüsselung, Laufwerk unter demselben Konto wie `meldi-start` verbinden
 - **Offline-Probe:** Rechner ohne Internet starten, Modell lädt, Sprachaufnahme, Foto und Absenden funktionieren
 - **Kurzanleitung für das ELW-Personal:** Starten, Beenden, Vorgehen bei NAS-Ausfall und gelöschtem Einsatzordner
 - **Generalprobe** in einer Übung mit dem kompletten Aufbau. Testaufnahmen löschen, `MELDI_STT_KEEP_AUDIO` ist aus

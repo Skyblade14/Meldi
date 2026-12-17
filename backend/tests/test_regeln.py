@@ -130,7 +130,8 @@ def test_gebauter_service_worker_enthaelt_nur_melder_dateien():
     assert treffer, "Build-Liste fehlt im Worker"
     liste = json.loads(treffer.group())["dateien"]
     assert "/melder/" in liste
-    assert all(p == "/melder/" or p.startswith("/assets/") for p in liste)
+    # Neben den Bundles nur das Favicon, das Vite unverändert aus frontend/public kopiert
+    assert all(p in ("/melder/", "/icon.svg") or p.startswith("/assets/") for p in liste)
     assert all((DIST / p.lstrip("/")).exists() for p in liste if p != "/melder/")
     elw = (DIST / "elw/index.html").read_text(encoding="utf-8")
     eigene_elw = set(re.findall(r'"(/assets/elw-[^"]+)"', elw))
