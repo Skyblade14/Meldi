@@ -34,6 +34,8 @@ müssen nicht vorhanden sein.
 | `C:\Meldi\aktiv` | Verweis auf die laufende Version |
 | `C:\Meldi\data\` | Datenbanken, Modelle, Logs, Sicherungen. `data\` meint unten immer diesen Ordner |
 | `C:\Meldi\data\zertifikat.json`, `data\zertifikat\` | Nur mit Zertifikat über deSEC: Einstellungen mit Token, Konto und Zertifikat von lego |
+| `C:\Meldi\data\caddy\` | Lokale Zertifizierungsstelle von Caddy samt **privatem Schlüssel** (siehe [Variante A](#variante-a-lokale-zertifizierungsstelle)) |
+| `C:\Meldi\data\einstellungen.json` | Zuletzt gewählte Verbindungsart im Startfenster |
 | `C:\Meldi\python\`, `C:\Meldi\uv-cache\` | Python und Paket-Zwischenspeicher, lassen sich neu herunterladen |
 
 **Modell ohne Internet:** Den Ordner `data\models\` eines anderen Rechners vor der Installation nach `C:\Meldi\data\models\`
@@ -61,7 +63,8 @@ Braucht uv und Node.js: `npm ci; npm run build` in `frontend\`, `uv sync` und `u
 ## Einsatz starten
 
 `meldi-start` öffnet das Startfenster. Dort den Einsatzordner auf der NAS wählen (`\\nas\…` oder verbundenes
-Laufwerk) und den Einsatznamen eintragen.
+Laufwerk), den Einsatznamen eintragen und die **Verbindung** wählen: „Lokal“ oder „deSEC“ (siehe
+[HTTPS-Zertifikat](#https-zertifikat)). Die Wahl bleibt für den nächsten Start gespeichert.
 
 - **Neuer Ordner:** Es entsteht ein neuer Einsatz mit den Standard-Funktionen.
 - **Ordner mit vorhandenem Einsatz:** Das Fenster zeigt Name, Beginn und Nachrichtenzahl und bietet „Einsatz
@@ -75,8 +78,9 @@ Laufwerk) und den Einsatznamen eintragen.
   fortsetzen“ wählen. Nachrichten und Protokolle werden aus der Datenbank neu geschrieben und die Nummerierung läuft
   weiter. Audio und Fotos sind nur über Snapshots oder den Papierkorb der NAS zu retten.
 
-**Aufrufen:** Am ELW-Rechner öffnet „Im Browser öffnen“ im Startfenster die ELW-Ansicht gleich mit dem ELW-Code. Die
-Handys scannen einen QR-Code (siehe [Zugang](#zugang)) und tragen danach Name und Funktion ein. Die Namen sind nur
+**Aufrufen:** Am ELW-Rechner öffnet „Im Browser öffnen“ im Startfenster die ELW-Ansicht gleich mit dem ELW-Code, immer
+über `http://localhost:8000`. Der ELW-Rechner braucht dafür kein Zertifikat: `localhost` gilt im Browser als sicher,
+Mikrofon und Anmeldung funktionieren. Die Handys scannen einen QR-Code (siehe [Zugang](#zugang)) und tragen danach Name und Funktion ein. Die Namen sind nur
 Angaben der Person, sie werden nicht geprüft. Wer gerade angemeldet ist, zeigt in der ELW-Ansicht die Schaltfläche
 „Angemeldet“.
 
@@ -162,28 +166,47 @@ bleibt lokal.
 
 ## HTTPS-Zertifikat
 
-Browser geben das Mikrofon nur über HTTPS frei. Für Privathandys ist Variante B gedacht: Das Startfenster holt ein
-Zertifikat von Let's Encrypt, dem die Handys ohne Installation vertrauen. Ohne Einrichtung oder wenn das nicht klappt,
-nimmt Caddy die lokale Zertifizierungsstelle (Variante A).
+Browser geben das Mikrofon nur über HTTPS frei, und der Service Worker der Melder-Seite braucht es auch. Die Handys
+kommen deshalb immer über HTTPS herein. Wie sie dem Zertifikat vertrauen, bestimmt die **Verbindung** im Startfenster:
 
-### Variante A: lokale Zertifizierungsstelle (Rückfall, Testgeräte)
+| Wer | „Lokal“ (Variante A) | „deSEC“ (Variante B) |
+|---|---|---|
+| ELW-Rechner | `http://localhost:8000` | `http://localhost:8000` |
+| Handys | HTTPS mit lokaler Zertifizierungsstelle, Root-Zertifikat einmal je Gerät installieren | HTTPS mit Let's Encrypt, keine Installation |
+| Voraussetzung | keine | `zertifikat.json`, Internet oder lokaler DNS-Eintrag im ELW-Router |
 
-`deploy/Caddyfile` nutzt `tls internal`. Caddy erzeugt dabei eine eigene Zertifizierungsstelle. Deren
-Root-Zertifikat muss einmalig auf jedem Gerät installiert werden. So startet Caddy, wenn es keine `zertifikat.json`
-gibt (Variante B) oder kein brauchbares Zertifikat.
+„deSEC“ lässt sich nur wählen, wenn `zertifikat.json` eingerichtet ist. Gewechselt wird auf der Startseite des
+Startfensters, also mit Server beenden und neu starten.
 
-**Wo das Root-Zertifikat liegt:**
-- Windows: `%AppData%\Caddy\pki\authorities\local\root.crt`
-- Linux: `~/.local/share/caddy/pki/authorities/local/root.crt`
+### Variante A: lokale Zertifizierungsstelle
 
-**Installation auf Android:** *Einstellungen → Sicherheit → Verschlüsselung & Anmeldedaten → Zertifikat
-installieren → CA-Zertifikat*
+Caddy erzeugt eine eigene Zertifizierungsstelle (`tls internal`) und legt sie in `data\caddy\` ab. Sie bleibt über
+Updates, Windows-Benutzer und Neustarts gleich. Ältere Versionen von Meldi hatten sie im Benutzerprofil
+(`%AppData%\Caddy`). Das Startfenster übernimmt sie von dort einmalig, bereits eingerichtete Handys funktionieren
+weiter. Caddy trägt das Root-Zertifikat nicht ins System ein, der ELW-Rechner braucht es nicht.
 
-**Installation auf iOS:**
-1. Datei öffnen und das Profil installieren.
-2. Unter *Einstellungen → Allgemein → Info → Zertifikatsvertrauenseinstellungen* das Vertrauen aktivieren.
+**Root-Zertifikat aufs Handy (einmal je Gerät):**
 
-Für Privathandys im Dauerbetrieb ist das unpraktisch.
+1. Im Startfenster unter dem QR-Code „QR: Zertifikat“ wählen und den Code mit dem Handy scannen. Er öffnet per HTTP
+   die Seite `http://<Adresse>/zertifikat` mit Anleitung und Fingerabdruck. Der Fingerabdruck muss mit dem im
+   Startfenster übereinstimmen.
+2. „Zertifikat laden“ und installieren:
+   - **Android:** *Einstellungen → Sicherheit → Verschlüsselung & Anmeldedaten → Zertifikat installieren →
+     CA-Zertifikat*, dann die geladene Datei wählen.
+   - **iPhone:** Das Profil installieren (*Einstellungen → Profil geladen*), danach unter *Einstellungen → Allgemein →
+     Info → Zertifikatsvertrauenseinstellungen* das Vertrauen aktivieren.
+   - **Firefox unter Android** nutzt die Zertifikate des Systems nur mit *Einstellungen → Über Firefox* (fünfmal auf
+     das Logo tippen) → *Secret Settings → Use third party CA certificates*. Einfacher: Chrome verwenden.
+3. Mit „QR: Melder“ zurück und den Melder-Code scannen. Die Seite öffnet ohne Warnung.
+
+Per HTTP sind nur diese Seite und die Datei erreichbar, alles andere leitet Caddy auf HTTPS um.
+
+**`data\caddy\` enthält den privaten Schlüssel der Zertifizierungsstelle.** Wer ihn hat, kann sich gegenüber allen
+Handys mit installiertem Root als beliebige Website ausgeben. Den Ordner nie weitergeben und nicht auf die NAS legen.
+Bei einem Rechnertausch mitnehmen, dann bleibt das Root auf den Handys gültig. Bei Verdacht auf Missbrauch
+`data\caddy\` löschen, Meldi neu starten und das Root auf allen Geräten ersetzen, das alte dort entfernen.
+
+Für Privathandys im Dauerbetrieb ist die Installation lästig, dafür gibt es Variante B.
 
 ### Variante B: Let's Encrypt über deSEC (empfohlen für Privathandys)
 
@@ -193,8 +216,8 @@ Für Privathandys im Dauerbetrieb ist das unpraktisch.
 - Das Startfenster holt das Zertifikat mit `lego` (`deploy\bin\lego.exe`, im Paket enthalten) per DNS-Challenge: lego
   legt bei deSEC kurz einen TXT-Eintrag unter `_acme-challenge.meldi.<name>` an, Let's Encrypt prüft ihn. Dafür muss
   **kein Port geöffnet** werden.
-- Caddy liefert das Zertifikat als Datei aus (`deploy/Caddyfile.zertifikat`). Am ELW-Rechner selbst geht
-  `https://localhost` weiter mit der lokalen Zertifizierungsstelle.
+- Caddy liefert das Zertifikat als Datei aus (`deploy/Caddyfile.zertifikat`). Der ELW-Rechner selbst geht über
+  `http://localhost:8000` und braucht weder den Namen noch einen `hosts`-Eintrag.
 - Internet braucht nur lego, und nur, wenn das Zertifikat fällig ist. Dabei gehen keine Einsatzdaten hinaus, nur die
   Namen und der Challenge-Eintrag. Im Betrieb ist das die einzige Verbindung nach außen, das Sprachmodell kommt nur
   bei der Installation. Auf Updates prüft Meldi nie.
@@ -235,13 +258,10 @@ Für Privathandys im Dauerbetrieb ist das unpraktisch.
 6. **Router:** Im ELW-Router eine Ausnahme vom DNS-Rebind-Schutz für `meldi.<name>.dedyn.io` eintragen (FRITZ!Box:
    *Heimnetz → Netzwerk → Netzwerkeinstellungen*). Sonst verwirft der Router die Antwort mit der privaten Adresse, und
    die Handys finden den Rechner nicht.
-7. **`hosts`-Eintrag** am ELW-Rechner: `C:\Windows\System32\drivers\etc\hosts` als Administrator öffnen und die Zeile
-   `127.0.0.1 meldi.<name>.dedyn.io` ergänzen. Dann öffnet „Im Browser öffnen“ die ELW-Ansicht auch ohne Internet und
-   ohne Router.
-8. **Erster Start mit Internet:** Einen Übungseinsatz starten. Das Startfenster zeigt „Zertifikat wird geholt…“, danach
+7. **Erster Start mit Internet:** Im Startfenster „deSEC“ wählen und einen Übungseinsatz starten. Das Startfenster zeigt „Zertifikat wird geholt…“, danach
    „Zertifikat: gültig bis …“ und die Adresse `https://meldi.<name>.dedyn.io/`. Ein Handy im ELW-WLAN öffnet die Seite
    ohne Warnung.
-9. **CAA-Eintrag erst jetzt:** Er erlaubt nur Let's Encrypt, nur das eigene Konto und nur die DNS-Challenge. Dann
+8. **CAA-Eintrag erst jetzt:** Er erlaubt nur Let's Encrypt, nur das eigene Konto und nur die DNS-Challenge. Dann
    bekommt niemand sonst ein Zertifikat für den Namen, auch nicht, wer später das Relay betreibt. Die Konto-URI entsteht
    beim ersten Lauf von lego, deshalb diese Reihenfolge. Sie steht im Feld `accountURL` (unter `registration`) in
    `data\zertifikat\accounts\acme-v02.api.letsencrypt.org\<email>\account.json`. Ohne `email` heißt der Ordner
@@ -257,14 +277,15 @@ Für Privathandys im Dauerbetrieb ist das unpraktisch.
 
 #### Was das Startfenster beim Start tut
 
-Bei jedem Einsatzstart liest das Startfenster `zertifikat.json` und das vorhandene Zertifikat
+Bei jedem Einsatzstart mit „deSEC“ liest das Startfenster `zertifikat.json` und das vorhandene Zertifikat
 (`data\zertifikat\certificates\meldi.crt` und `.key`). Brauchbar ist es, wenn es noch gilt und den ersten Namen enthält.
 Ein Test-Zertifikat (Staging) ist nur brauchbar, solange `server` in `zertifikat.json` Staging ist.
 
 | Lage | Was passiert | Zeile „Zertifikat“ |
 |---|---|---|
-| keine `zertifikat.json` | Variante A, wie ohne Einrichtung | nicht angezeigt |
-| `zertifikat.json` fehlerhaft | Variante A, lego läuft nicht. Rote Meldung | „lokale Zertifizierungsstelle“ |
+| Verbindung „Lokal“ | Variante A, lego läuft nie, auch mit `zertifikat.json` | nicht angezeigt |
+| keine `zertifikat.json` | „deSEC“ ist nicht wählbar, Variante A | nicht angezeigt |
+| `zertifikat.json` fehlerhaft | „deSEC“ ist nicht wählbar, das Startfenster nennt den Grund. Variante A, lego läuft nicht | „lokale Zertifizierungsstelle“ |
 | brauchbar, mehr als 30 Tage Rest, Namen unverändert | Caddy startet mit dem Zertifikat. lego startet nicht, kein Internet nötig | „gültig bis …“ |
 | brauchbar, höchstens 30 Tage Rest oder Namensliste geändert | Caddy startet sofort mit dem vorhandenen Zertifikat. lego erneuert danach im Hintergrund. Bei Erfolg startet Caddy kurz neu, die Handys verlieren kurz die Verbindung und bauen sie selbst wieder auf | „gültig bis …, wird erneuert…“, bei Misserfolg „…, Erneuerung fehlgeschlagen: …“ |
 | kein brauchbares Zertifikat | lego läuft vor dem Start, höchstens 180 s („Zertifikat wird geholt…“). „Ohne Zertifikat starten“ oder Schließen des Fensters bricht ab. Ein vorhandenes, unbrauchbares Zertifikat stellt lego neu aus. Bei Misserfolg Variante A, rote Meldung | „gültig bis …“ bzw. „keins, lokale Zertifizierungsstelle“ |
@@ -286,10 +307,10 @@ dafür schon ausgelegt.
 | gelb: „Erneuerung fehlgeschlagen, Internet prüfen.“ | Das Zertifikat gilt noch weniger als 14 Tage, die Erneuerung hat nicht geklappt | Bald mit Internet neu starten, die Ursache steht in der Zeile „Zertifikat“ und in `lego.log` |
 | gelb: „Zertifikat läuft am … ab.“ | Weniger als 14 Tage Rest, noch kein Versuch fehlgeschlagen | Mit Internet starten |
 | gelb: „Test-Zertifikat (Staging): Handys vertrauen ihm nicht.“ | `server` ist Staging | Nach dem Ausprobieren `server` entfernen |
-| gelb: „DNS-Eintrag zeigt nicht auf diesen Rechner (…)“ | Der Name löst am ELW-Rechner weder auf eine eigene Adresse noch auf `127.0.0.1` auf | A-Record bei deSEC und WLAN-Adresse (DHCP-Reservierung) vergleichen, `hosts`-Eintrag prüfen |
+| gelb: „DNS-Eintrag zeigt nicht auf diesen Rechner (…)“ | Der Name löst am ELW-Rechner weder auf eine eigene Adresse noch auf `127.0.0.1` auf | A-Record bei deSEC und WLAN-Adresse (DHCP-Reservierung) vergleichen |
 | gelb: „Das Zertifikat wurde seit über vier Monaten nicht erneuert. …“ | Das Zertifikat ist älter als 120 Tage, deSEC droht den Namen zu löschen | Mit Internet starten oder auf die Warnmail von deSEC reagieren |
 
-Die DNS-Prüfung nutzt den Namensdienst des ELW-Rechners und wartet höchstens 3 s. Mit dem `hosts`-Eintrag ist sie immer erfüllt. Ob die Handys
+Die DNS-Prüfung nutzt den Namensdienst des ELW-Rechners und wartet höchstens 3 s. Ob die Handys
 den Namen auflösen, zeigt nur ein Test mit einem Handy.
 
 #### Verfall bei deSEC

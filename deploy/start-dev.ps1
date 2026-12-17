@@ -23,6 +23,10 @@ Pop-Location
 $caddyCmd = Get-Command caddy -ErrorAction SilentlyContinue
 $caddy = if ($caddyCmd) { $caddyCmd.Source } else { "$root\deploy\bin\caddy.exe" }
 $env:MELDI_HOST = $HostName
+# Wie im Startfenster: CA von Caddy im Datenordner, der Server liefert ihr Root-Zertifikat unter /zertifikat aus.
+# Schrägstriche: Im Caddyfile würden Backslashes sonst als Escape-Zeichen gelesen.
+if (-not $env:MELDI_CADDY_DIR) { $env:MELDI_CADDY_DIR = "$root\data\caddy".Replace("\", "/") }
+if (-not $env:MELDI_CA_ROOT) { $env:MELDI_CA_ROOT = "$env:MELDI_CADDY_DIR/pki/authorities/local/root.crt" }
 $caddyProc = Start-Process -FilePath $caddy -ArgumentList "run", "--config", "$root\deploy\Caddyfile" -PassThru -NoNewWindow
 
 Write-Host ""

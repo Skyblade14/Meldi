@@ -18,8 +18,10 @@ import pytest
 from app.config import PROJECT_DIR
 from app.starter import ordner as o
 from app.starter import prozesse as p
+from app.starter import verbindung as v
 from app.starter import zertifikat as z
 from app.starter.ordner import OrdnerArt, Startauftrag
+from app.starter.verbindung import Verbindung
 
 KENNUNG = "a" * 32
 
@@ -576,10 +578,13 @@ def test_betriebsansicht_zeigt_adresse_datenpfad_und_schrift(tmp_path, monkeypat
             caddy_fehler=None,
             abgestuerzt=False,
             adresse="https://192.168.8.10/",
+            host="192.168.8.10",
             token="t",
             zertifikat=None,
-            caddy_laeuft=False,
+            caddy_laeuft=True,
             erneuerung_noetig=lambda: False,
+            verbindung=Verbindung.LOKAL,
+            ca_root=None,
         )
         ansicht.zeige_betrieb()
         ansicht._wird_beendet = True  # keine weiteren Takte
@@ -593,14 +598,20 @@ def test_betriebsansicht_zeigt_adresse_datenpfad_und_schrift(tmp_path, monkeypat
         monkeypatch.setattr("webbrowser.open", lambda url: geoeffnet.append(url) or True)
         oeffnen = next(kind for kind in kinder if isinstance(kind, ctk.CTkButton))
         oeffnen.invoke()
-        assert geoeffnet == ["https://192.168.8.10/"]  # ohne Code bis zur ersten Antwort des Servers
+        assert geoeffnet == ["http://localhost:8000/"]  # ohne Code bis zur ersten Antwort des Servers, nie über Caddy
 
         ansicht._zugang = {"melder": "https://192.168.8.10/melder/#z=m", "elw": "https://192.168.8.10/elw/#z=e"}
         ansicht._aktualisiere()
         assert ansicht.qr.cget("image") is not None and ansicht.qr.cget("text") == ""
         oeffnen.invoke()
-        assert geoeffnet[-1] == "https://192.168.8.10/elw/#z=e"
-        ansicht.dienste.adresse = "http://localhost:8000/"  # Caddy läuft nicht: direkt zum Server
+        assert geoeffnet[-1] == "http://localhost:8000/elw/#z=e"  # auch wenn Caddy läuft
+        assert ansicht.caddy_var.get() == "läuft, Lokal"
+        assert ansicht.qr_knopf.winfo_manager() == ""  # ohne lokale CA kein Zertifikat-QR
+
+        ansicht.dienste.caddy_laeuft = False  # Handys erreichen die Adresse nicht
+        ansicht.dienste.adresse = "http://localhost:8000/"
+        ansicht._aktualisiere()
+        assert ansicht.adresse_var.get() == "nicht erreichbar, Caddy läuft nicht"
         oeffnen.invoke()
         assert geoeffnet[-1] == "http://localhost:8000/elw/#z=e"
     finally:
@@ -859,7 +870,7 @@ def test_token_nur_in_der_umgebung_von_lego(tmp_path):
     server = p.server_umgebung(tmp_path, Startauftrag(KENNUNG, "Brand", tmp_path), basis)
     assert "DESEC_TOKEN" not in server
     stand = _stand(tmp_path)
-    for caddy in (p.caddy_umgebung(NAME, stand, basis), p.caddy_umgebung("192.168.8.10", None, basis)):
+    for caddy in (p.caddy_umgebung(NAME, tmp_path, stand, basis), p.caddy_umgebung("192.168.8.10", tmp_path, None, basis)):
         assert "DESEC_TOKEN" not in caddy and "MELDI_STARTER_TOKEN" not in caddy and TOKEN not in caddy.values()
 
 
@@ -870,11 +881,16 @@ def test_zeitgrenzen_passen_zusammen():
 
 
 def test_caddy_umgebung_im_zertifikat_betrieb(tmp_path):
-    u = p.caddy_umgebung(NAME, _stand(tmp_path), {})
+    u = p.caddy_umgebung(NAME, tmp_path, _stand(tmp_path), {})
     crt, key = z.zertifikat_pfade(tmp_path)
-    assert u == {"MELDI_HOST": NAME, "MELDI_TLS_CERT": crt.as_posix(), "MELDI_TLS_KEY": key.as_posix()}
-    assert "\\" not in u["MELDI_TLS_CERT"]
-    assert p.caddy_umgebung("192.168.8.10", None, {"MELDI_TLS_CERT": "alt"}) == {"MELDI_HOST": "192.168.8.10"}
+    assert u == {
+        "MELDI_HOST": NAME, "MELDI_CADDY_DIR": (tmp_path / "caddy").as_posix(),
+        "MELDI_TLS_CERT": crt.as_posix(), "MELDI_TLS_KEY": key.as_posix(),
+    }
+    assert "\\" not in u["MELDI_TLS_CERT"] and "\\" not in u["MELDI_CADDY_DIR"]
+    assert p.caddy_umgebung("192.168.8.10", tmp_path, None, {"MELDI_TLS_CERT": "alt"}) == {
+        "MELDI_HOST": "192.168.8.10", "MELDI_CADDY_DIR": (tmp_path / "caddy").as_posix()
+    }
 
 
 def test_lies_zertifikat(tmp_path):
@@ -1207,15 +1223,14 @@ def test_dienste_im_zertifikat_betrieb(tmp_path, monkeypatch, fake_lego, kein_dn
         assert "DESEC_TOKEN" not in umgebung and TOKEN not in umgebung.values()
 
 
-def test_dienste_mit_fehlerhafter_zertifikat_json(tmp_path, monkeypatch, fake_lego):
+def test_dienste_mit_fehlerhafter_zertifikat_json_starten_lokal(tmp_path, monkeypatch, fake_lego):
+    """deSEC ist dann nicht wählbar (siehe test_verbindung), der Start geht mit der lokalen CA weiter."""
     (tmp_path / "zertifikat.json").write_text(json.dumps({"namen": [NAME], "desec_token": ""}), encoding="utf-8")
     monkeypatch.setattr(p, "caddy_kommando", lambda datei: [sys.executable, "-c", "pass", str(datei)])
     monkeypatch.setattr(p, "meldi_host", lambda: "192.168.8.10")
     d = p.dienste_fuer(tmp_path, Startauftrag(KENNUNG, "Brand", tmp_path / "nas"), lego=fake_lego.kommando)
-    assert fake_lego.aufrufe == [] and d.host == "192.168.8.10"
+    assert fake_lego.aufrufe == [] and d.host == "192.168.8.10" and d.zertifikat is None
     assert d.caddy.befehl.kommando[-1] == str(p.CADDYFILE) and "MELDI_TLS_CERT" not in d.caddy.befehl.umgebung
-    ((stufe, text),) = [(m.stufe, m.text) for m in d.zertifikat.anzeige().meldungen]
-    assert stufe == z.Stufe.FEHLER and "desec_token" in text
 
 
 def test_dienste_ohne_zertifikat_json_wie_bisher(tmp_path, monkeypatch):
@@ -1321,13 +1336,13 @@ def test_betriebsansicht_zeigt_zertifikat_und_gelbe_hinweise(tmp_path):
             server=SimpleNamespace(laeuft=True, exitcode=None, logdatei="server.log"),
             caddy=SimpleNamespace(laeuft=False, exitcode=None, logdatei="caddy.log"),
             caddy_laeuft=True,  # Neustart nach Erneuerung: kein Absturz
-            caddy_fehler=None, abgestuerzt=False, adresse=f"https://{NAME}/", token="t", zertifikat=stand,
-            erneuerung_noetig=lambda: False,
+            caddy_fehler=None, abgestuerzt=False, adresse=f"https://{NAME}/", host=NAME, token="t", zertifikat=stand,
+            erneuerung_noetig=lambda: False, verbindung=Verbindung.DESEC, ca_root=None,
         )
         ansicht.zeige_betrieb()
         ansicht._wird_beendet = True
         felder = [k.get() for k in ansicht.rahmen.winfo_children() if isinstance(k, ctk.CTkEntry)]
-        assert felder[-1].startswith("gültig bis ") and felder[-2] == "läuft"
+        assert felder[-1].startswith("gültig bis ") and felder[-2] == "läuft, deSEC"
         assert ansicht.hinweis.cget("text") == f"DNS-Eintrag zeigt nicht auf diesen Rechner ({NAME})."
         assert ansicht.hinweis.winfo_manager() == "grid" and ansicht.warnung.cget("text") == ""
         stand.dns_ok = True
@@ -1343,8 +1358,8 @@ def test_betriebsansicht_zeigt_ladefehler_des_modells(tmp_path):
         ansicht.auftrag = Startauftrag(KENNUNG, "Brand", tmp_path / "ablage")
         ansicht.dienste = SimpleNamespace(
             server=SimpleNamespace(laeuft=True, exitcode=None, logdatei="server.log"), caddy=None, caddy_fehler=None,
-            caddy_laeuft=False, abgestuerzt=False, adresse="https://192.168.8.10/", token="t", zertifikat=None,
-            erneuerung_noetig=lambda: False,
+            caddy_laeuft=False, abgestuerzt=False, adresse="https://192.168.8.10/", host="192.168.8.10", token="t",
+            zertifikat=None, erneuerung_noetig=lambda: False, verbindung=Verbindung.LOKAL, ca_root=None,
         )
         ansicht.zeige_betrieb()
         ansicht._wird_beendet = True
@@ -1382,5 +1397,154 @@ def test_startansicht_ohne_zertifikat_starten_und_schliessen(tmp_path):
         ansicht.schliessen()  # bricht lego ab, das Fenster schließt nach dem Start-Thread
         assert ansicht._start_abbruch.is_set() and ansicht._schliessen_nach_start
         assert root.winfo_exists()
+    finally:
+        root.destroy()
+
+
+# --- Verbindungsart im Startfenster ---
+
+
+def test_startseite_waehlt_verbindung_und_sperrt_desec_ohne_zertifikat_json(tmp_path):
+    root, ansicht, _ = _fenster(tmp_path)
+    try:
+        assert ansicht.verbindung_wahl.get() == "Lokal"
+        assert ansicht.verbindung_var.get().startswith(v.ERKLAERUNG["lokal"])
+        assert v.NICHT_EINGERICHTET in ansicht.verbindung_var.get()
+        deSEC = ansicht.verbindung_wahl._buttons_dict["deSEC"]
+        assert deSEC.cget("state") == "disabled"
+        ansicht.verbindung_wahl.set("deSEC")  # trotzdem erwischt: zurück auf lokal
+        ansicht._verbindung_gewaehlt()
+        assert ansicht.verbindung_wahl.get() == "Lokal" and ansicht._gewaehlte_verbindung() is Verbindung.LOKAL
+    finally:
+        root.destroy()
+
+
+def test_startseite_mit_zertifikat_json_waehlt_desec_vor_und_erklaert(tmp_path):
+    _einstellungen(tmp_path)
+    root, ansicht, _ = _fenster(tmp_path)
+    try:
+        assert ansicht.verbindung_wahl.get() == "deSEC" and ansicht._gewaehlte_verbindung() is Verbindung.DESEC
+        assert ansicht.verbindung_var.get() == v.ERKLAERUNG["desec"]
+        assert ansicht.verbindung_wahl._buttons_dict["deSEC"].cget("state") == "normal"
+        ansicht.verbindung_wahl.set("Lokal")
+        ansicht._verbindung_gewaehlt()
+        assert ansicht.verbindung_var.get() == v.ERKLAERUNG["lokal"]
+    finally:
+        root.destroy()
+
+
+def test_startseite_merkt_die_gespeicherte_wahl(tmp_path):
+    _einstellungen(tmp_path)
+    v.speichere_wahl(tmp_path, Verbindung.LOKAL)
+    root, ansicht, _ = _fenster(tmp_path)
+    try:
+        assert ansicht.verbindung_wahl.get() == "Lokal"
+    finally:
+        root.destroy()
+
+
+def test_start_speichert_die_wahl_und_uebergibt_sie(tmp_path, monkeypatch):
+    _einstellungen(tmp_path)
+    root, ansicht, _ = _fenster(tmp_path)
+    try:
+        ansicht.verbindung_wahl.set("Lokal")
+        angefordert = {}
+        monkeypatch.setattr(
+            p, "dienste_fuer", lambda *a, **kw: angefordert.update(kw) or SimpleNamespace(starten=lambda: None)
+        )
+        monkeypatch.setattr(o, "vorbereiten", lambda *a: Startauftrag(KENNUNG, "Brand", tmp_path / "nas"))
+        ansicht._zeige_analyse = lambda analyse: SimpleNamespace(erlaubt=True, rueckfrage=None)
+        ansicht._gestartet = lambda ergebnis: None
+        ansicht._nach_analyse(None)
+        _warte_bis(lambda: "verbindung" in angefordert)
+        assert angefordert["verbindung"] is Verbindung.LOKAL
+        assert v.lade_wahl(tmp_path) is Verbindung.LOKAL
+    finally:
+        ansicht._wird_beendet = True
+        root.destroy()
+
+
+def _betrieb(tmp_path, **felder):
+    """Betriebsansicht mit der lokalen CA, deren Root unter `data/caddy` liegt (noch nicht, wenn `root_da` fehlt)."""
+    root, ansicht, ctk = _fenster(tmp_path)
+    ansicht.auftrag = Startauftrag(KENNUNG, "Brand", tmp_path / "ablage")
+    angaben = dict(
+        server=SimpleNamespace(laeuft=True, exitcode=None, logdatei="server.log"), caddy=None, caddy_fehler=None,
+        caddy_laeuft=True, abgestuerzt=False, adresse="https://192.168.8.10/", host="192.168.8.10", token="t",
+        zertifikat=None, erneuerung_noetig=lambda: False, verbindung=Verbindung.LOKAL, ca_root=v.ca_root(tmp_path),
+    ) | felder
+    ansicht.dienste = SimpleNamespace(**angaben)
+    ansicht.zeige_betrieb()
+    ansicht._wird_beendet = True  # keine weiteren Takte
+    ansicht._zugang = {"melder": "https://192.168.8.10/melder/#z=m", "elw": "https://192.168.8.10/elw/#z=e"}
+    return root, ansicht
+
+
+def test_zertifikat_qr_wechselt_mit_dem_melder_qr(tmp_path):
+    root, ansicht = _betrieb(tmp_path)
+    try:
+        ansicht._aktualisiere()
+        assert ansicht.qr_knopf.winfo_manager() == "pack" and ansicht.qr_knopf.cget("text") == "QR: Zertifikat"
+        assert ansicht._qr_link == "https://192.168.8.10/melder/#z=m"
+        assert ansicht.qr_text.cget("text") == v.QR_MELDER_TEXT
+
+        ansicht.qr_knopf.invoke()  # Caddy hat root.crt noch nicht angelegt
+        assert ansicht.qr_knopf.cget("text") == "QR: Melder"
+        assert ansicht._qr_link is None and ansicht.qr.cget("text") == "Zertifikat wird erzeugt…"
+
+        crt, _ = z.zertifikat_pfade(tmp_path)
+        _zertifikat(tmp_path)
+        wurzel = v.ca_root(tmp_path)
+        wurzel.parent.mkdir(parents=True)
+        wurzel.write_bytes(crt.read_bytes())
+        ansicht._aktualisiere()  # im Takt
+        assert ansicht._qr_link == "http://192.168.8.10/zertifikat" and ansicht.qr.cget("text") == ""
+        kurz = v.fingerabdruck_kurz(v.fingerabdruck(wurzel))
+        assert kurz in ansicht.qr_text.cget("text") and "Einmal je Handy" in ansicht.qr_text.cget("text")
+
+        ansicht.qr_knopf.invoke()
+        assert ansicht._qr_link == "https://192.168.8.10/melder/#z=m" and ansicht.qr_text.cget("text") == v.QR_MELDER_TEXT
+        assert ansicht.qr_knopf.cget("text") == "QR: Zertifikat"
+    finally:
+        root.destroy()
+
+
+def test_bei_desec_gibt_es_keinen_zertifikat_qr(tmp_path):
+    root, ansicht = _betrieb(
+        tmp_path, ca_root=None, verbindung=Verbindung.DESEC, host=NAME, adresse=f"https://{NAME}/",
+        zertifikat=_stand(tmp_path, _zertifikat(tmp_path, tage=60)),
+    )
+    try:
+        assert ansicht.qr_knopf.winfo_manager() == ""
+        ansicht._aktualisiere()
+        assert ansicht.caddy_var.get() == "läuft, deSEC"
+    finally:
+        root.destroy()
+
+
+def test_rueckfall_auf_die_lokale_ca_ist_gelb_und_hat_den_zertifikat_qr(tmp_path):
+    stand = _stand(tmp_path, None, aktiv=False)
+    root, ansicht = _betrieb(tmp_path, verbindung=Verbindung.DESEC, zertifikat=stand)
+    try:
+        ansicht._aktualisiere()
+        assert ansicht.caddy_var.get() == "läuft, lokale CA statt deSEC"
+        assert ansicht.qr_knopf.winfo_manager() == "pack"
+        gelb = ansicht._caddy_feld.cget("text_color")
+        ansicht.dienste.verbindung = Verbindung.LOKAL
+        ansicht._aktualisiere()
+        assert ansicht._caddy_feld.cget("text_color") != gelb and ansicht.caddy_var.get() == "läuft, Lokal"
+    finally:
+        root.destroy()
+
+
+@pytest.mark.parametrize("host", ["localhost", "127.0.1.1"])
+def test_betriebsansicht_warnt_bei_unbrauchbarem_host(tmp_path, host):
+    root, ansicht = _betrieb(tmp_path, host=host)
+    try:
+        ansicht._aktualisiere()
+        assert ansicht.warnung.cget("text") == "Handys erreichen diese Adresse nicht. MELDI_HOST setzen."
+        ansicht.dienste.host = "192.168.8.10"
+        ansicht._aktualisiere()
+        assert ansicht.warnung.cget("text") == ""
     finally:
         root.destroy()

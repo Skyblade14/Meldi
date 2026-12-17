@@ -83,14 +83,51 @@ weiteren Ausbau passieren, weil die Ergebnisse die Bedienung beeinflussen.
 
 ## Netz und HTTPS
 
-Vorerst nur ELW-WLAN mit der lokalen Zertifizierungsstelle von Caddy
-([Betrieb, HTTPS-Zertifikat](docs/betrieb.md#https-zertifikat)). Das Zertifikat über deSEC ist eingebaut, greift aber
-erst mit einer `zertifikat.json` im Datenordner. Erprobung, Einrichtung und Fernzugriff über Mobilfunk sind
-[zurückgestellt](#zurückgestellt-zertifikat-über-desec-und-fernzugriff).
+Im Startfenster wird die **Verbindung** gewählt: „Lokal“ (lokale Zertifizierungsstelle in `data/caddy/`, Root per
+QR-Code aufs Handy) oder „deSEC“ (Let's Encrypt, keine Installation auf den Handys). Der ELW-Rechner geht in beiden
+Fällen über `http://localhost:8000` ([Plan](docs/plan-verbindung.md),
+[Betrieb, HTTPS-Zertifikat](docs/betrieb.md#https-zertifikat)).
 
-- Welcher Router ist im ELW verbaut?
-- Anleitung für die Handys: Root-Zertifikat installieren (Android, iPhone), QR-Code scannen, nicht weitergeben
+- Welcher Router ist im ELW verbaut? Kann er lokale DNS-Einträge (für deSEC ohne Internet)?
 - Im Fahrzeug einrichten (eigenes WLAN-Passwort, kein Gastzugang) und mit Android und iPhone prüfen
+
+**Handtests Verbindungsart** (Plan, Abschnitt 7):
+
+- Linux, „Lokal“: `data/caddy/` entsteht, die alte CA ist übernommen (Fingerabdruck gleich), „Im Browser öffnen“ geht
+  ohne Warnung auf `http://localhost:8000/elw/`
+- Firefox und Edge bzw. Chrome am ELW-Rechner: Anmelden über `localhost`, neu laden (Cookie bleibt), Sprachaufnahme
+- Android und iPhone: Zertifikat-QR scannen, Root installieren, Melder-QR scannen, Seite ohne Warnung, Aufnahme und
+  Foto. Firefox unter Android einmal mit
+- Neustart, Update und nach einer Woche (neues Zwischenzertifikat): Fingerabdruck gleich, Handys ohne Warnung
+- Per HTTP nur `/zertifikat`: `http://<ip>/` und `/api/health` leiten auf HTTPS um, `/zertifikat/root.key` ergibt `404`
+- Windows: CA aus `%AppData%\Caddy` übernommen, Handy mit altem Root ohne Warnung, keine Rückfrage zum Installieren
+  eines Zertifikats
+
+**Erprobung deSEC:**
+
+- Zertifikat mit einem echten deSEC-Konto holen, erst mit `letsencrypt-staging`, dann echt, danach den CAA-Eintrag
+  setzen und erneut holen
+- Erneuerung im Hintergrund (Zertifikat mit höchstens 30 Tagen Rest): Caddy startet neu, die Handys verbinden sich
+  selbst wieder, der Live-Kanal kommt zurück
+- Start ohne Internet mit fälligem bzw. fehlendem Zertifikat: lego läuft ohne Konsolenfenster und gibt nach 120 s auf,
+  der Start geht weiter
+- Rebind-Schutz des ELW-Routers: Ausnahme für den Namen, die Handys lösen ihn auf
+- Android und iPhone öffnen die Seite ohne Warnung
+
+**Einrichtung im ELW:** deSEC-Konto mit Funktionspostfach, Name, A-Record auf die reservierte WLAN-Adresse, Token mit
+Richtlinie, `zertifikat.json`, Ausnahme vom Rebind-Schutz und CAA-Eintrag
+([docs/betrieb.md](docs/betrieb.md#einrichtung-einmalig)). Wer liest die Warnmails von deSEC? Namen ohne Änderung
+löscht deSEC nach sechs Monaten.
+
+**Betrieb ohne Internet** (heutiger Stand in [docs/betrieb.md](docs/betrieb.md#grenzen)):
+
+- Namensauflösung: Ohne Internet erreichen die Handys den A-Record bei deSEC nicht. Entweder trägt der ELW-Router den
+  Namen lokal ein (hängt vom Router ab), oder der ELW-Rechner bietet einen eigenen kleinen DNS-Dienst an, den der
+  Router per DHCP verteilt.
+- Laufzeit: Let's Encrypt verkürzt die Laufzeit der Zertifikate schrittweise auf etwa 45 Tage (bis 2028). Der
+  ELW-Rechner muss also regelmäßig mit Internet starten. Klären, wie das ohne Zutun klappt (z.B. im Gerätehaus) und
+  was passiert, wenn das Zertifikat im Einsatz abgelaufen ist.
+- Verhalten der Handys in einem WLAN ohne Internet: Wechselt Android auf Mobilfunk, und kommt die Seite dann noch an?
 
 ---
 
@@ -125,38 +162,7 @@ Ziel: Meldi läuft auf dem echten ELW-Rechner mit NAS, Netz und Handys und ist e
 
 ---
 
-## Zurückgestellt: Zertifikat über deSEC und Fernzugriff
-
-Das Zertifikat über deSEC mit `lego` ist eingebaut ([Betrieb, Variante B](docs/betrieb.md#https-zertifikat),
-[Umsetzungsplan, Teil B](docs/plan-zugang-zertifikat.md)), aber noch nicht von Hand erprobt. Ohne `zertifikat.json`
-bleibt es bei der lokalen Zertifizierungsstelle. Erst wieder aufgreifen, wenn der Betrieb im ELW-WLAN steht.
-
-**Erprobung:**
-
-- Zertifikat mit einem echten deSEC-Konto holen, erst mit `letsencrypt-staging`, dann echt, danach den CAA-Eintrag
-  setzen und erneut holen
-- Erneuerung im Hintergrund (Zertifikat mit höchstens 30 Tagen Rest): Caddy startet neu, die Handys verbinden sich
-  selbst wieder, der Live-Kanal kommt zurück
-- Start ohne Internet mit fälligem bzw. fehlendem Zertifikat: lego läuft ohne Konsolenfenster und gibt nach 120 s auf,
-  der Start geht weiter
-- Rebind-Schutz des ELW-Routers: Ausnahme für den Namen, die Handys lösen ihn auf
-- `hosts`-Eintrag am ELW-Rechner: „Im Browser öffnen“ funktioniert auch ohne Internet
-- Android und iPhone öffnen die Seite ohne Warnung
-
-**Einrichtung im ELW:** deSEC-Konto mit Funktionspostfach, Name, A-Record auf die reservierte WLAN-Adresse, Token mit
-Richtlinie, `zertifikat.json`, Ausnahme vom Rebind-Schutz, `hosts`-Eintrag und CAA-Eintrag
-([docs/betrieb.md](docs/betrieb.md#einrichtung-einmalig)). Wer liest die Warnmails von deSEC? Namen ohne Änderung
-löscht deSEC nach sechs Monaten.
-
-**Betrieb ohne Internet** (heutiger Stand in [docs/betrieb.md](docs/betrieb.md#grenzen)):
-
-- Namensauflösung: Ohne Internet erreichen die Handys den A-Record bei deSEC nicht. Entweder trägt der ELW-Router den
-  Namen lokal ein (hängt vom Router ab), oder der ELW-Rechner bietet einen eigenen kleinen DNS-Dienst an, den der
-  Router per DHCP verteilt.
-- Laufzeit: Let's Encrypt verkürzt die Laufzeit der Zertifikate schrittweise auf etwa 45 Tage (bis 2028). Der
-  ELW-Rechner muss also regelmäßig mit Internet starten. Klären, wie das ohne Zutun klappt (z.B. im Gerätehaus) und
-  was passiert, wenn das Zertifikat im Einsatz abgelaufen ist.
-- Verhalten der Handys in einem WLAN ohne Internet: Wechselt Android auf Mobilfunk, und kommt die Seite dann noch an?
+## Zurückgestellt: Eigene Domain und Fernzugriff
 
 **Eigene Domain statt `dedyn.io`:** Hat der DNS-Anbieter keine API, `_acme-challenge` per CNAME an deSEC delegieren.
 lego folgt dem CNAME, das Token bleibt auf einen Eintrag bei deSEC beschränkt.

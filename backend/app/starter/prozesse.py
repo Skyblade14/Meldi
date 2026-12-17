@@ -15,11 +15,14 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
+from urllib.parse import urljoin, urlsplit
 
 from app.config import BACKEND_DIR, PROJECT_DIR
 from app.starter import job, zertifikat
+from app.starter import verbindung as verb
 from app.starter.job import Job
 from app.starter.ordner import Startauftrag
+from app.starter.verbindung import Verbindung
 
 log = logging.getLogger("meldi.starter")
 
@@ -27,6 +30,7 @@ WINDOWS = sys.platform == "win32"
 HEALTH_URL = "http://127.0.0.1:8000/api/health"
 ZUGANG_URL = "http://127.0.0.1:8000/api/zugang/starter"
 LOKALE_ADRESSE = "http://localhost:8000/"
+CA_ROOT_VARIABLE = "MELDI_CA_ROOT"
 STARTER_TOKEN = "MELDI_STARTER_TOKEN"
 CADDYFILE = PROJECT_DIR / "deploy" / "Caddyfile"
 CADDYFILE_ZERTIFIKAT = PROJECT_DIR / "deploy" / "Caddyfile.zertifikat"
@@ -156,13 +160,17 @@ class Dienste:
         host: str = "localhost",
         token: str = "",
         zertifikat: zertifikat.Stand | None = None,
+        verbindung: Verbindung = Verbindung.LOKAL,
+        ca_root: Path | None = None,
     ) -> None:
         self.server = Kind(server, log_dir)
         self.caddy = Kind(caddy, log_dir) if caddy is not None else None
         self.host = host
         self.token = token  # holt beim Server die Links mit den Zugangscodes ab
         self.caddy_fehler: str | None = None if caddy is not None else "Caddy nicht gefunden"
-        self.zertifikat = zertifikat  # None ohne zertifikat.json
+        self.zertifikat = zertifikat  # None ohne zertifikat.json oder bei Verbindungsart lokal
+        self.verbindung = verbindung
+        self.ca_root = ca_root  # Root-Zertifikat der lokalen CA, None solange das deSEC-Zertifikat im Betrieb ist
         self._sperre = threading.Lock()
         self._abbruch = threading.Event()  # beendet eine laufende Erneuerung samt lego beim Beenden
         self._erneuerung = threading.Lock()  # gehalten, solange lego im Betrieb läuft
@@ -266,6 +274,7 @@ def server_umgebung(
     *,
     token: str = "",
     adresse: str = LOKALE_ADRESSE,
+    ca_root: Path | None = None,
 ) -> dict[str, str]:
     umgebung = dict(os.environ if basis is None else basis)
     umgebung.update({
@@ -284,6 +293,9 @@ def server_umgebung(
     })
     umgebung.pop("MELDI_ABLAGE_NEU_AUFBAUEN", None)
     umgebung.pop(zertifikat.TOKEN_VARIABLE, None)
+    umgebung.pop(CA_ROOT_VARIABLE, None)  # nie ein Wert von außen: Mit deSEC gibt es kein Root zum Ausliefern
+    if ca_root is not None:
+        umgebung[CA_ROOT_VARIABLE] = str(ca_root)
     if auftrag.neu_aufbauen:
         umgebung["MELDI_ABLAGE_NEU_AUFBAUEN"] = "true"
     return umgebung
@@ -305,11 +317,13 @@ def caddy_kommando(datei: Path = CADDYFILE) -> list[str] | None:
 
 
 def caddy_umgebung(
-    host: str, stand: zertifikat.Stand | None = None, basis: dict[str, str] | None = None
+    host: str, data_dir: Path, stand: zertifikat.Stand | None = None, basis: dict[str, str] | None = None
 ) -> dict[str, str]:
     geheim = {STARTER_TOKEN, zertifikat.TOKEN_VARIABLE, "MELDI_TLS_CERT", "MELDI_TLS_KEY"}
     umgebung = {k: v for k, v in (os.environ if basis is None else basis).items() if k not in geheim}
     umgebung["MELDI_HOST"] = host
+    # Schrägstriche wie bei den Zertifikatspfaden. Caddy legt sonst alles im Benutzerprofil ab.
+    umgebung["MELDI_CADDY_DIR"] = verb.caddy_dir(data_dir).as_posix()
     if stand is not None and stand.aktiv:
         crt, key = zertifikat.zertifikat_pfade(stand.data_dir)
         # Schrägstriche: Im Caddyfile würden Backslashes sonst als Escape-Zeichen gelesen.
@@ -336,6 +350,19 @@ def adresse_fuer(host: str, mit_caddy: bool) -> str:
     return f"https://{host}/" if mit_caddy else LOKALE_ADRESSE
 
 
+def oeffnen_ziel(elw_link: str | None) -> str:
+    """Wohin „Im Browser öffnen“ geht: immer über localhost, auch wenn Caddy läuft.
+
+    `localhost` gilt im Browser als sicherer Kontext, der ELW-Rechner braucht so kein Zertifikat. Pfad und Code kommen
+    aus dem ELW-Link, bis dahin die Startseite.
+    """
+    if elw_link is None:
+        return LOKALE_ADRESSE
+    link = urlsplit(elw_link)
+    ziel = urljoin(LOKALE_ADRESSE, link.path)
+    return f"{ziel}#{link.fragment}" if link.fragment else ziel
+
+
 def dienste_fuer(
     data_dir: Path,
     auftrag: Startauftrag,
@@ -343,23 +370,37 @@ def dienste_fuer(
     melde: Callable[[str], None] | None = None,
     lego: list[str] | None = None,
     abbruch: threading.Event | None = None,
+    verbindung: Verbindung | None = None,
 ) -> Dienste:
-    """Kann ohne brauchbares Zertifikat bis zu `zertifikat.ZEITGRENZE_START` dauern, daher nur im Hintergrund.
+    """Kann mit deSEC und ohne brauchbares Zertifikat bis zu `zertifikat.ZEITGRENZE_START` dauern, daher nur im
+    Hintergrund.
 
     `abbruch` beendet ein laufendes lego sofort, dann geht es mit der lokalen Zertifizierungsstelle weiter.
+    `verbindung` ist die gewählte Art, ohne Angabe die gespeicherte bzw. die Vorgabe. Bei „lokal“ läuft nie lego.
     """
     log_dir = data_dir / "logs"
-    stand = zertifikat.beim_start(data_dir, log_dir, melde=melde, programm=lego, abbruch=abbruch)
+    art = verb.wirksam(data_dir, verbindung)
+    stand = None  # bei „lokal“ weder lego noch DNS-Prüfung
+    if art is Verbindung.DESEC:
+        stand = zertifikat.beim_start(data_dir, log_dir, melde=melde, programm=lego, abbruch=abbruch)
+    zertifikat_aktiv = stand is not None and stand.aktiv
+    verb.uebernimm_alte_ca(data_dir)  # vor dem ersten Start von Caddy, fängt Fehler selbst ab
     # Im Zertifikat-Betrieb immer der erste Name, auch gegen ein gesetztes MELDI_HOST: Das Zertifikat gilt nur für
     # seine Namen, ein anderer Host in den QR-Links endete auf den Handys in einer Zertifikatswarnung.
-    host = stand.host if stand.aktiv else meldi_host()
-    kommando = caddy_kommando(CADDYFILE_ZERTIFIKAT if stand.aktiv else CADDYFILE)
+    host = stand.host if stand is not None and zertifikat_aktiv else meldi_host()
+    kommando = caddy_kommando(CADDYFILE_ZERTIFIKAT if zertifikat_aktiv else CADDYFILE)
+    # Solange das deSEC-Zertifikat nicht im Betrieb ist, liefert der Server das Root der lokalen CA unter /zertifikat.
+    ca_root = None if zertifikat_aktiv else verb.ca_root(data_dir)
     # Je Start neu und nur für den Server, nie in os.environ: Caddy und andere Kindprozesse sollen es nicht sehen.
     token = secrets.token_urlsafe(32)
-    umgebung = server_umgebung(data_dir, auftrag, token=token, adresse=adresse_fuer(host, kommando is not None))
+    umgebung = server_umgebung(
+        data_dir, auftrag, token=token, adresse=adresse_fuer(host, kommando is not None), ca_root=ca_root
+    )
     server = Befehl("server", server_kommando(), umgebung, BACKEND_DIR)
-    caddy = Befehl("caddy", kommando, caddy_umgebung(host, stand), PROJECT_DIR) if kommando else None
-    return Dienste(server, caddy, log_dir, host, token, stand if stand.konfiguriert else None)
+    caddy = Befehl("caddy", kommando, caddy_umgebung(host, data_dir, stand), PROJECT_DIR) if kommando else None
+    return Dienste(
+        server, caddy, log_dir, host, token, stand if stand is not None and stand.konfiguriert else None, art, ca_root
+    )
 
 
 def _hole_json(anfrage: str | urllib.request.Request, timeout: float) -> dict | None:

@@ -2,11 +2,16 @@ import asyncio
 import importlib.util
 import os
 import threading
+from datetime import UTC, datetime, timedelta
 
 os.environ["MELDI_COOKIE_SECURE"] = "false"  # TestClient spricht http://
 os.environ["MELDI_STT_ENABLED"] = "false"
 
 import pytest
+from cryptography import x509
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.x509.oid import NameOID
 from fastapi.testclient import TestClient
 
 from app.config import get_settings
@@ -87,6 +92,32 @@ def viel_platz(monkeypatch):
 @pytest.fixture
 def app(db_url, stt):
     return create_app(stt=stt, migrate=False)
+
+
+@pytest.fixture
+def ca_root(tmp_path, monkeypatch):
+    """Eine Test-CA wie von Caddy: root.crt und daneben root.key. Wird zur Laufzeit erzeugt, nie versioniert."""
+    schluessel = ec.generate_private_key(ec.SECP256R1())
+    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "Meldi Test Root")])
+    jetzt = datetime.now(UTC)
+    zertifikat = (
+        x509.CertificateBuilder().subject_name(name).issuer_name(name).public_key(schluessel.public_key())
+        .serial_number(x509.random_serial_number()).not_valid_before(jetzt - timedelta(hours=1))
+        .not_valid_after(jetzt + timedelta(days=3650))
+        .add_extension(x509.BasicConstraints(ca=True, path_length=None), critical=True)
+        .sign(schluessel, hashes.SHA256())
+    )
+    ordner = tmp_path / "ca"
+    ordner.mkdir()
+    pfad = ordner / "root.crt"
+    pfad.write_bytes(zertifikat.public_bytes(serialization.Encoding.PEM))
+    (ordner / "root.key").write_bytes(
+        schluessel.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption())
+    )
+    monkeypatch.setenv("MELDI_CA_ROOT", str(pfad))
+    get_settings.cache_clear()
+    yield pfad, zertifikat
+    get_settings.cache_clear()
 
 
 def code(rolle: str | Rolle) -> str:

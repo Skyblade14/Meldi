@@ -1,22 +1,39 @@
 # Meldi – HTTPS-Reverse-Proxy vor dem Backend (das nur auf 127.0.0.1:8000 lauscht).
 #
-# MELDI_HOST = Adresse, unter der die Handys den ELW-Rechner erreichen,
-#              z.B. 192.168.8.10 (IP im ELW-WLAN) oder melder.ff-beispiel.de.
+# MELDI_HOST      = Adresse, unter der die Handys den ELW-Rechner erreichen,
+#                   z.B. 192.168.8.10 (IP im ELW-WLAN) oder melder.ff-beispiel.de.
+# MELDI_CADDY_DIR = Ordner für die Daten von Caddy, im Betrieb `data/caddy` im Datenordner (setzt das Startfenster).
 #
-# PoC-Modus: lokale Zertifizierungsstelle („tls internal“). Das Root-Zertifikat liegt danach unter
-#   Windows: %AppData%\Caddy\pki\authorities\local\root.crt
-#   Linux:   ~/.local/share/caddy/pki/authorities/local/root.crt
-# und muss einmalig auf den Testgeräten installiert werden (siehe docs/architecture.md).
+# Lokale Zertifizierungsstelle („tls internal“): Ihr Root-Zertifikat liegt unter
+#   $MELDI_CADDY_DIR/pki/authorities/local/root.crt
+# und bleibt damit über Updates, Benutzer und Startarten gleich. Es muss einmalig auf jedem Handy installiert
+# werden: Das Startfenster zeigt dafür einen QR-Code, der auf /zertifikat zeigt (siehe docs/betrieb.md).
+# Der ELW-Rechner selbst braucht es nicht, er geht über http://localhost:8000.
 #
 # Mit einem echten Zertifikat (deSEC und lego, `zertifikat.json` im Datenordner) startet das Startfenster Caddy
 # stattdessen mit `Caddyfile.zertifikat`. Den Teil ab `encode` in beiden Dateien gleich halten.
 
 {
+	# Anführungszeichen: Ein Pfad mit Leerzeichen bliebe sonst nicht ein Wert.
+	storage file_system "{$MELDI_CADDY_DIR}"
+	# Der ELW-Rechner braucht das Root nicht, und der Eintrag ins System (sudo, Rückfrage) soll unterbleiben.
+	skip_install_trust
 	# Wer per IP zugreift, sendet keinen Servernamen (SNI) – dann dieses Zertifikat nehmen.
 	default_sni {$MELDI_HOST:localhost}
 }
 
-https://{$MELDI_HOST:localhost}, https://localhost {
+# Per HTTP nur die Seite mit dem Root-Zertifikat: Das Handy kann ihm vor der Installation noch nicht vertrauen.
+# Eine eigene http://-Adresse schaltet die automatische Umleitung ab, darum leitet der Block selbst um.
+http://{$MELDI_HOST:localhost} {
+	handle /zertifikat* {
+		reverse_proxy 127.0.0.1:8000
+	}
+	handle {
+		redir https://{host}{uri} 308
+	}
+}
+
+https://{$MELDI_HOST:localhost} {
 	tls internal
 
 	encode gzip
