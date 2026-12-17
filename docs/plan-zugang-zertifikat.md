@@ -188,7 +188,8 @@ UI (`backend/tests/ui/`):
   anpassen).
 - `docs/betrieb.md`: „Achtung“-Hinweis oben anpassen, neuer Abschnitt „Zugang“ (QR zeigen, weitergeben, ersetzen, nicht
   per Messenger, Ausdruck vernichten).
-- `docs/tester-anleitung.md`: Anmeldung per QR.
+- `docs/tester-anleitung.md`: Anmeldung per QR. (Die Anleitung ist inzwischen entfernt, sie beschrieb den privaten
+  Testaufbau.)
 - `ROADMAP.md`: „Zugriff regeln“ als erledigt entfernen bzw. auf den Rest kürzen (Abstimmung mit der/dem DSB), Punkt
   „Fragment bei `webbrowser.open` unter Windows“ zu „Test auf echter Hardware“.
 - `CHANGELOG.md`: Eintrag unter „Unveröffentlicht“.
