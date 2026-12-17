@@ -292,6 +292,17 @@ def _anhang_zeile(a: Anhang) -> str:
     return f"  {a.dateiname:<16} {' · '.join(teile)}\n  {'':<16} SHA-256 {a.sha256}"
 
 
+def _nicht_geprueft(n: Nachricht) -> list[str]:
+    """Felder, deren Text der Melder vor dem Absenden nicht gesehen hat (nachgereichte Aufnahme)."""
+    return [f for f in ("an", "inhalt") if (n.eingabe.get(f) or {}).get("geprueft") is False]
+
+
+def _uhr_abweichung(sekunden: int) -> str:
+    if sekunden == 0:
+        return "keine"
+    return f"Handy-Uhr geht {abs(sekunden)} s {'nach' if sekunden > 0 else 'vor'}"
+
+
 def nachricht_text(
     n: Nachricht, von_name: str, fehlende_anhaenge: int = 0, fehlende_dateien: list[str] | None = None
 ) -> str:
@@ -307,6 +318,17 @@ def nachricht_text(
         f"An:               {n.an}",
         f"Eingang ELW:      {_zeit(n.eingang_at)}",
         f"Erfasst (Handy):  {_zeit(n.erfasst_at)}",
+    ]
+    if n.abgesendet_at:
+        zeilen.append(f"Abgesendet Handy: {_zeit(n.abgesendet_at)}")
+        if n.uhr_abweichung_s is not None:
+            zeilen.append(f"Uhr-Abweichung:   {_uhr_abweichung(n.uhr_abweichung_s)}")
+        if n.nachgereicht:
+            zeilen.append("Hinweis:          nachgereicht (ohne Verbindung zum ELW abgesendet)")
+    if nicht_geprueft := _nicht_geprueft(n):
+        felder = " und ".join(f.capitalize() for f in nicht_geprueft)
+        zeilen.append(f"Hinweis:          Text vom Melder nicht geprüft ({felder})")
+    zeilen += [
         f"Eingabe An:       {art('an')}",
         f"Eingabe Inhalt:   {art('inhalt')}",
         "",
@@ -344,6 +366,12 @@ def schreibe_nachricht(ordner: Path, n: Nachricht, von_name: str, fehlende_anhae
         "fehlende_anhaenge": fehlende_anhaenge,
         "fehlende_dateien": fehlende_dateien,
     }
+    if n.abgesendet_at:
+        daten["abgesendet_at"] = n.abgesendet_at.isoformat()
+        daten["uhr_abweichung_s"] = n.uhr_abweichung_s
+        daten["nachgereicht"] = n.nachgereicht
+    if nicht_geprueft := _nicht_geprueft(n):
+        daten["nicht_geprueft"] = nicht_geprueft
     _schreibe_atomar(ordner / "nachricht.json", json.dumps(daten, ensure_ascii=False, indent=2))
     _schreibe_atomar(ordner / "nachricht.txt", nachricht_text(n, von_name, fehlende_anhaenge, fehlende_dateien))
 

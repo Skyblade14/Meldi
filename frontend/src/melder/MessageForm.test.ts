@@ -9,7 +9,7 @@ vi.mock("@/shared/api", async (original) => ({
   api: { nachrichten: vi.fn(), sende: vi.fn(), transcribe: vi.fn(), ladeFotoHoch: vi.fn() },
 }));
 
-const ME: Me = { name: "Max", rolle: "melder", funktion: "EA Brand", einsatz: "E" };
+const ME: Me = { name: "Max", rolle: "melder", funktion: "EA Brand", einsatz: "E", einsatz_uid: "u" };
 
 const ergebnis = (text: string, vorschlaege: Vorschlag[] = []): TranscribeResult =>
   ({ text, rohtext: text, modell: "m", vorschlaege, aufnahme_id: "a1", verarbeitung_sekunden: 1, warte_sekunden: 0 }) as TranscribeResult;

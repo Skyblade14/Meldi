@@ -1,3 +1,4 @@
+import secrets
 from datetime import datetime
 
 from sqlalchemy import ForeignKey, String, UniqueConstraint
@@ -11,6 +12,8 @@ class Einsatz(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     bezeichnung: Mapped[str] = mapped_column(String(200))
+    # Zufällig, nicht geheim: `id` ist in jeder Einsatz-Datenbank 1 und unterscheidet Einsätze nicht.
+    uid: Mapped[str] = mapped_column(String(32), default=lambda: secrets.token_hex(16))
     beginn: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
     ende: Mapped[datetime | None] = mapped_column(UTCDateTime)
     # Zähler für die laufende Nachrichtennummer; wird atomar per UPDATE … RETURNING hochgezählt.

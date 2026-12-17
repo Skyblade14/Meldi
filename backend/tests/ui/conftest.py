@@ -373,8 +373,8 @@ class ApiMelder:
         r = self._client.post("/api/auth/login", json=login_daten(name, "melder", funktion))
         r.raise_for_status()
 
-    def sende(self, inhalt: str, an: str = "Einsatzleitung") -> dict:
-        r = self._client.post("/api/messages", json={"an": an, "inhalt": inhalt})
+    def sende(self, inhalt: str, an: str = "Einsatzleitung", **extra) -> dict:
+        r = self._client.post("/api/messages", json={"an": an, "inhalt": inhalt, **extra})
         r.raise_for_status()
         return r.json()
 

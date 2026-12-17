@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import { api } from "./api";
-import { fmtDatumZeit } from "./format";
+import { abgesendetServerzeit, fmtDatumZeit, fmtZeit } from "./format";
 import type { Anhang, AuditEvent, Nachricht, Status } from "./types";
 import { STATUS } from "./useEingang";
 
@@ -38,6 +38,8 @@ function gps(a: Anhang): string | null {
 }
 const aufgenommen = (a: Anhang) => (typeof a.meta.aufgenommen_at === "string" ? fmtDatumZeit(a.meta.aufgenommen_at) : null);
 const aufnahmeLabel = (a: Anhang) => (a.feld === "an" ? "An" : `Inhalt ${a.dateiname.match(/_(\d+)\./)?.[1] ?? ""}`);
+
+const nichtGeprueft = (feld: "an" | "inhalt") => props.nachricht.eingabe[feld]?.geprueft === false;
 
 const eingabeart = (feld: "an" | "inhalt") => (props.nachricht.eingabe[feld]?.art === "sprache" ? "🎤" : "⌨");
 
@@ -89,17 +91,32 @@ function aktion(a: AuditEvent): string {
       <dd><span data-testid="detail-status" :class="['status-badge', nachricht.status]">{{ nachricht.status }}</span></dd>
       <dt>Eingang ELW</dt>
       <dd class="kopierbar" @click="markiere">{{ fmtDatumZeit(nachricht.eingang_at) }}</dd>
+      <template v-if="nachricht.nachgereicht">
+        <dt>Nachgereicht</dt>
+        <dd data-testid="nachgereicht-detail">
+          Abgesendet {{ fmtZeit(abgesendetServerzeit(nachricht)) }} (Handy, ohne Verbindung) · Eingang
+          {{ fmtZeit(nachricht.eingang_at) }}
+        </dd>
+      </template>
       <dt>Von</dt>
       <dd class="kopierbar" @click="markiere">{{ nachricht.von_funktion }}</dd>
       <dt>Name</dt>
       <dd class="kopierbar" @click="markiere">{{ nachricht.von_name }}</dd>
       <dt>An <span class="muted" :title="nachricht.eingabe.an?.art">{{ eingabeart("an") }}</span></dt>
-      <dd class="kopierbar" @click="markiere">{{ nachricht.an }}</dd>
+      <dd>
+        <span class="kopierbar" @click="markiere">{{ nachricht.an }}</span>
+        <span v-if="nichtGeprueft('an')" class="nicht-geprueft" data-testid="nicht-geprueft-an">
+          <br />Text automatisch erkannt, vom Melder nicht geprüft
+        </span>
+      </dd>
       <dt>Erfasst (Handy)</dt>
       <dd class="kopierbar" @click="markiere">{{ fmtDatumZeit(nachricht.erfasst_at) }}</dd>
     </dl>
     <h3>Inhalt <span class="muted">{{ eingabeart("inhalt") }}</span></h3>
     <p class="inhalt-voll kopierbar" @click="markiere">{{ nachricht.inhalt }}</p>
+    <p v-if="nichtGeprueft('inhalt')" class="nicht-geprueft" data-testid="nicht-geprueft-inhalt">
+      Text automatisch erkannt, vom Melder nicht geprüft
+    </p>
 
     <details v-if="nachricht.eingabe.inhalt?.rohtext || nachricht.eingabe.an?.rohtext">
       <summary>Spracherkennung (Rohtext)</summary>
@@ -203,6 +220,11 @@ h3 {
 details {
   margin-top: 12px;
   font-size: 0.9rem;
+}
+summary {
+  /* Touch-Ziel auf dem Handy (Beobachter). Kein display: flex, das blendet das Aufklapp-Dreieck aus. */
+  min-height: 44px;
+  line-height: 44px;
 }
 .audit {
   padding-left: 18px;

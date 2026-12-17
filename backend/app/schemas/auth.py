@@ -35,6 +35,7 @@ class MeOut(BaseModel):
     rolle: Rolle
     funktion: str
     einsatz: str
+    einsatz_uid: str
 
 
 class AnmeldungOut(BaseModel):
