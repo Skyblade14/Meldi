@@ -1,6 +1,6 @@
 ---
 name: release
-description: Neue Meldi-Version veröffentlichen. Prüft den Stand, setzt Version und Changelog, pusht das Tag, verfolgt die Release-Action und gibt den Entwurf erst nach Freigabe frei.
+description: Neue Meldi-Version veröffentlichen. Prüft den Stand, setzt Version und Changelog über einen Release-PR, pusht das Tag, verfolgt die Release-Action und gibt den Entwurf erst nach Freigabe frei.
 argument-hint: "[patch|minor|major|rc|X.Y.Z|X.Y.Z-rc.N]"
 disable-model-invocation: true
 ---
@@ -14,6 +14,8 @@ Grundregeln:
 
 - **Tags werden nie verschoben oder gelöscht.** Scheitert ein Release, gibt es ein neues `rc` oder einen Patch.
 - An den beiden markierten Stopps warten, auch wenn vorher schon „mach mal“ gesagt wurde.
+- **Nie direkt auf `main` pushen.** Ein Ruleset verlangt Pull Requests (nur Squash) mit grüner Leak-Prüfung und
+  Regression unter Ubuntu und Windows, auch für Admins. Der Release-Commit kommt deshalb per PR.
 - Das Repository ist öffentlich: keine Einsatzdaten, Namen oder Adressen in Changelog und Commit-Text.
 
 ## 1. Stand prüfen
@@ -68,16 +70,36 @@ python tools/paket.py pruefe-tag v<version>
 git diff
 ```
 
-**STOPP 1.** Version, Changelog und die Auffälligkeiten zeigen und fragen, ob Commit, Tag und Push erfolgen sollen.
+**STOPP 1.** Version, Changelog und die Auffälligkeiten zeigen und fragen, ob Release-PR, Merge und Tag erfolgen sollen.
 
-## 5. Commit, Tag, Action
+## 5. Release-PR, Tag, Action
+
+Release-Commit auf einem eigenen Branch, als PR nach `main`:
 
 ```bash
+git switch -c release/v<version>
 git add CHANGELOG.md backend/pyproject.toml backend/uv.lock frontend/package.json frontend/package-lock.json
 git commit -m "Release <version>"   # mit den Attributionszeilen aus den aktuellen Sitzungsanweisungen
+git push -u origin release/v<version>
+gh pr create --base main --title "Release <version>" --body "<Changelog-Abschnitt der Version>"
+```
+
+Auf die Prüfungen warten: `gh pr checks <nr> --watch --required` im Hintergrund. Weil `backend/pyproject.toml` geändert ist,
+läuft auch der Paketbau mit Rauchtest aus `release.yml`. Er ist keine Pflichtprüfung, sollte aber ebenfalls grün sein.
+Schlägt etwas fehl: Ursache nennen, auf dem Branch korrigieren und erneut pushen. Noch gibt es kein Tag.
+
+Sind die Prüfungen grün, per Squash mergen (die Freigabe aus STOPP 1 gilt dafür) und das Tag auf den neuen `main`-Commit
+setzen, nie auf den Commit des Branches:
+
+```bash
+gh pr merge <nr> --squash
+git switch main
+git pull --ff-only origin main
+git log -1 --format=%s                 # muss "Release <version> (#<nr>)" sein, sonst abbrechen
+python tools/paket.py pruefe-tag v<version>
 git tag -a v<version> -m "Meldi <version>"
-git push origin main
 git push origin v<version>
+git branch -D release/v<version>      # -D, weil Squash ihn nicht als gemergt erkennt; der Remote-Branch löscht sich selbst
 ```
 
 Die Action läuft etwa 15 bis 30 Minuten: `gh run list --workflow release.yml --limit 1`, dann `gh run watch <id>` im
