@@ -1,6 +1,7 @@
 """Die unverhandelbaren Regeln aus CLAUDE.md, maschinell geprüft."""
 
 import ast
+import json
 import logging
 import re
 from pathlib import Path
@@ -97,6 +98,43 @@ def test_verbotene_browser_apis_nicht_im_quellcode(verboten):
         if verboten in p.read_text(encoding="utf-8") and p.relative_to(FRONTEND / "src").as_posix() not in erlaubt
     ]
     assert funde == []
+
+
+SW_QUELLEN = [FRONTEND / "src/melder/sw.ts", FRONTEND / "src/melder/sw-logik.ts"]
+
+
+def test_service_worker_beantwortet_nur_die_melder_seite():
+    """`respondWith` steht genau einmal, hinter dem Abgleich mit Navigation und Build-Liste. Die API kommt nie vor."""
+    quelle = SW_QUELLEN[0].read_text(encoding="utf-8")
+    logik = SW_QUELLEN[1].read_text(encoding="utf-8")
+    assert quelle.count(".respondWith(") == 1  # der Aufruf, nicht die Typdeklaration
+    assert "respondWith" not in logik
+    assert re.search(r"if \(aktion\)\s+e\.respondWith\(", quelle)
+    assert "entscheide(e.request" in quelle.split(".respondWith(")[0]
+    for text in (quelle, logik):
+        assert "/api" not in text
+        assert "zugang" not in text.lower()
+    # Der Abgleich lässt nur Navigation und die Liste durch
+    assert 'return build.dateien.includes(url.pathname) ? "cache-zuerst" : null;' in logik
+    assert 'anfrage.method !== "GET"' in logik
+
+
+def test_gebauter_service_worker_enthaelt_nur_melder_dateien():
+    worker = DIST / "melder/sw.js"
+    if not worker.is_file():
+        pytest.skip("frontend/dist fehlt")
+    text = worker.read_text(encoding="utf-8")
+    assert "/api" not in text
+    assert "__MELDI_BUILD__" not in text
+    treffer = re.search(r"\{\"hash\":\"[0-9a-f]+\",\"dateien\":\[[^\]]*\]\}", text)
+    assert treffer, "Build-Liste fehlt im Worker"
+    liste = json.loads(treffer.group())["dateien"]
+    assert "/melder/" in liste
+    assert all(p == "/melder/" or p.startswith("/assets/") for p in liste)
+    assert all((DIST / p.lstrip("/")).exists() for p in liste if p != "/melder/")
+    elw = (DIST / "elw/index.html").read_text(encoding="utf-8")
+    eigene_elw = set(re.findall(r'"(/assets/elw-[^"]+)"', elw))
+    assert eigene_elw and not eigene_elw & set(liste)
 
 
 def test_puffer_enthaelt_keinen_zugangscode():

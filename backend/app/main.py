@@ -115,6 +115,9 @@ def create_app(settings: Settings | None = None, stt: SpeechToText | None = None
         if request.url.path.startswith("/api/"):
             # Sensible Einsatzdaten nicht im Browser-Cache privater Handys ablegen.
             response.headers["Cache-Control"] = "no-store"
+        elif request.url.path == "/melder/sw.js":
+            # Der Service Worker muss bei jedem Prüfen des Browsers neu validiert werden, sonst käme ein Update zu spät an.
+            response.headers["Cache-Control"] = "no-cache"
         return response
 
     app.include_router(auth.router)
