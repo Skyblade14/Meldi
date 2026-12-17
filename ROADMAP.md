@@ -15,10 +15,8 @@ Für Tests und Übungen ohne echte Daten gelten sie noch nicht. Testserver trotz
   Regeln (zeigen statt verschicken, Ausdrucke vernichten) in die Kurzanleitung aufnehmen.
 - **Datenschutz-Dokumentation** mit der/dem Datenschutzbeauftragten abstimmen: Verzeichnis von Verarbeitungstätigkeiten,
   TOMs, ggf. DSFA. Die Speicherung von Audio und Fotos auf der NAS sowie das Mitlesen auf Privathandys (Beobachter)
-  ausdrücklich aufnehmen.
-- **Aufbewahrung festlegen und umsetzen:** Wie lange werden Einsatznachrichten, Audio und Fotos gespeichert? Wer darf
-  exportieren? Danach Archivierung und Löschfristen einschließlich Einsatzablage umsetzen: abgeschlossene Einsätze
-  exportieren und danach löschen bzw. anonymisieren. Setzt den Export voraus (siehe [Funktionen](#funktionen)).
+  ausdrücklich aufnehmen, ebenso die Aufbewahrung: Die Nachrichten werden in EDP Web übernommen, Datenbanken und
+  Einsatzablage bleiben auf dem ELW-Rechner und der NAS liegen. Meldi löscht nichts selbst.
 
 ---
 
@@ -82,8 +80,6 @@ erst mit einer `zertifikat.json` im Datenordner. Erprobung, Einrichtung und Fern
 
 ## Funktionen
 
-- **Export pro Einsatz:** PDF im Layout des Vierfachvordrucks, Einsatztagebuch, CSV. Dazu „Einsatz abschließen“, das
-  `ende` setzt
 - **Datensicherung:** automatische Kopie der Datenbank
 - **Statusseite bzw. Health-Check** für die Technik im ELW: Modell geladen, Warteschlange, Speicherplatz
 - **Funktionen des Einsatzes bearbeiten** (zurückgestellt): hinzufügen, umbenennen, Aliase pflegen, die die Erkennung
