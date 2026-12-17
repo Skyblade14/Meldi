@@ -25,6 +25,8 @@ Die Daten sind sensibel und dürfen **nur auf dem ELW-Rechner und der NAS danebe
 - **Zugangscodes nie loggen** und nie in die Ablage oder den Browser-Speicher schreiben. Sie kommen im Fragment
   (`#z=`), als Header `X-Meldi-Zugang` oder im Body, nie als Query-Parameter. Das Frontend hält sie nur in
   `shared/zugang.ts`. Ein abgelehnter Code ergibt `403`, nicht `401`.
+- **deSEC-Token** (`zertifikat.json` im Datenordner) nur als `DESEC_TOKEN` in die Umgebung von lego
+  (`starter/zertifikat.py`), nie in die von Server oder Caddy, nie auf die Kommandozeile oder ins Log.
 - **Nachvollziehbarkeit:** `audit_event` ist append-only. Jede Änderung an einer Nachricht erzeugt einen
   Audit-Eintrag mit alt/neu. Maßgeblicher Zeitstempel ist die Serverzeit (`eingang_at`).
 
@@ -104,18 +106,20 @@ Abhängigkeitsrichtung: `api → services → models`, `api → stt`. `stt` darf
 
 ## Stolperfallen
 
-- **Leak-Schutz:** `tools/leak_check.py` lehnt Binärdateien, Zertifikate und öffentliche oder Tailscale-Adressen ab. Konkrete
-  Namen oder Adressen gehören in die gitignorierte `.leak-begriffe.local`, nie in eine versionierte Datei. In Tests
-  Adressen zur Laufzeit zusammensetzen oder private Bereiche verwenden. Treffer nur mit Datei und Zeile melden, denn
-  die Actions-Logs sind öffentlich.
+- **Leak-Schutz:** `tools/leak_check.py` lehnt Binärdateien, Zertifikate, öffentliche oder Tailscale-Adressen und Namen
+  unter `dedyn.io` ab. Für deSEC-Namen nur Platzhalter verwenden (`meldi.<name>.dedyn.io`, `meldi.beispiel.dedyn.io`),
+  der echte Name steht nur in `zertifikat.json` im Datenordner. Andere konkrete Namen oder Adressen gehören in die
+  gitignorierte `.leak-begriffe.local`, nie in eine versionierte Datei. In Tests Adressen und Namen zur Laufzeit
+  zusammensetzen oder private Bereiche verwenden. Treffer nur mit Datei und Zeile melden, denn die Actions-Logs sind
+  öffentlich.
 - **Dependabot** (`.github/dependabot.yml`) bündelt Updates monatlich, Merge nur von Hand. Vor dem Merge der Gruppe
   `spracherkennung` lokal `python tools/regression.py whisper` ausführen, weil CI nie Whisper lädt. Die gitleaks-Version in
   `tests.yml` (URL und Prüfsumme) pflegt Dependabot nicht. TypeScript ab 7 ist gesperrt, weil vue-tsc damit nicht startet.
   `overrides` (`glob`, `minimatch`) in `frontend/package.json` schließen Sicherheitslücken in js-beautify (über
   `@vue/test-utils`). Entfernen, sobald js-beautify selbst glob ≥ 14.0.2 und minimatch ≥ 11.0.1 zieht.
 - **Release-Paket:** `tools/paket.py` nimmt nur Dateien aus der Positivliste `VERSIONIERT` auf. Braucht die App zur Laufzeit
-  eine neue Datei außerhalb von `backend/app/`, muss sie dort eingetragen werden. Die Versionen von Caddy, uv und Python
-  (`WERKZEUGE`, `PYTHON_VERSION`) pflegt Dependabot nicht. Meldi prüft nie selbst auf Updates (keine externen Requests).
+  eine neue Datei außerhalb von `backend/app/`, muss sie dort eingetragen werden. Die Versionen von Caddy, lego, uv und
+  Python (`WERKZEUGE`, `PYTHON_VERSION`) pflegt Dependabot nicht. Meldi prüft nie selbst auf Updates (keine externen Requests).
 - **Installer:** `deploy/installieren.ps1` und `.cmd` nur in ASCII halten, PowerShell 5.1 liest Dateien ohne BOM als ANSI.
   Unter Linux lässt er sich nicht ausführen, geprüft wird er vom Rauchtest in `release.yml`.
 - **GitHub Actions** (`.github/workflows/tests.yml`) fährt `voll` auf Ubuntu und Windows, nie Whisper. Das Repository wird

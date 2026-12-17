@@ -20,7 +20,7 @@ import segno
 from PIL import Image
 
 from app.config import Settings, installierte_version
-from app.starter import farben, prozesse
+from app.starter import farben, prozesse, zertifikat
 from app.starter import ordner as ordner_modul
 from app.starter.ordner import Analyse, EinsatzInfo, Startauftrag
 
@@ -33,6 +33,8 @@ _FELD_HOEHE = 40
 _TEXTBREITE = 680
 _GROESSE_START = "780x580"
 _GROESSE_BETRIEB = "780x720"
+_GROESSE_BETRIEB_ZERTIFIKAT = "780x790"
+_FORTSCHRITT_MS = 200
 _QR_PIXEL = 220
 
 
@@ -54,6 +56,11 @@ class Fenster:
         self._zugang_laeuft = False
         self._qr_link: str | None = None
         self._kennung_laeuft = False
+        self._fortschritt: str | None = None  # aus dem Start-Thread, angezeigt im Hauptthread
+        self._hinweis_vor_fortschritt: str | None = None
+        self._start_abbruch = threading.Event()  # beendet lego vor dem Start
+        self._schliessen_nach_start = False
+        self._erneuerung_laeuft = False
         self._titel_schrift = ctk.CTkFont(size=22, weight="bold")
         self._feld_schrift = ctk.CTkFont(weight="bold")
 
@@ -153,6 +160,10 @@ class Fenster:
             rahmen, text="Einsatz starten", command=self._starten_klick, state="disabled"
         )
         self.start_knopf.grid(row=7, column=1, columnspan=2, sticky="e")
+        # Nur sichtbar, solange vor dem Start lego läuft.
+        self.ohne_zertifikat_knopf = self._knopf(rahmen, "Ohne Zertifikat starten", self._ohne_zertifikat)
+        self.ohne_zertifikat_knopf.grid(row=7, column=0, columnspan=2, sticky="w")
+        self.ohne_zertifikat_knopf.grid_remove()
         self._im_hintergrund(
             lambda: ordner_modul.bekannte_einsaetze(self.data_dir), self._zeige_bekannte, lambda _: None
         )
@@ -232,12 +243,27 @@ class Fenster:
 
     def _start_abbrechen(self) -> None:
         self._startet = False
+        self._fortschritt_zuruecksetzen()
         self.start_knopf.configure(state="normal")
 
     def _start_fehler(self, exc: Exception) -> None:
         self.dienste = None
         self._start_abbrechen()
+        if self._schliessen_nach_start:
+            self.root.destroy()
+            return
         messagebox.showerror("Meldi", str(exc), parent=self.root)
+
+    def _fortschritt_zuruecksetzen(self) -> None:
+        self._fortschritt = None
+        if self._hinweis_vor_fortschritt is not None:
+            self.hinweis_var.set(self._hinweis_vor_fortschritt)
+            self._hinweis_vor_fortschritt = None
+        self.ohne_zertifikat_knopf.grid_remove()
+
+    def _ohne_zertifikat(self) -> None:
+        self._start_abbruch.set()
+        self.ohne_zertifikat_knopf.configure(state="disabled")
 
     def _starten_klick(self) -> None:
         text = self.ordner_var.get().strip()
@@ -245,6 +271,7 @@ class Fenster:
             messagebox.showwarning("Meldi", _KEIN_ORDNER, parent=self.root)
             return
         self._startet = True
+        self._start_abbruch = threading.Event()
         self.start_knopf.configure(state="disabled")
         self._generation += 1
         pfad = Path(text)
@@ -254,6 +281,9 @@ class Fenster:
         )
 
     def _nach_analyse(self, ergebnis: object) -> None:
+        if self._schliessen_nach_start:
+            self.root.destroy()
+            return
         analyse: Analyse = ergebnis  # type: ignore[assignment]
         vorschlag = self._zeige_analyse(analyse)
         if not vorschlag.erlaubt:
@@ -262,19 +292,42 @@ class Fenster:
         if vorschlag.rueckfrage and not messagebox.askyesno("Meldi", vorschlag.rueckfrage, parent=self.root):
             self._start_abbrechen()
             return
-        umzug, bezeichnung = self.umzug, self.name_var.get()
+        umzug, bezeichnung, abbruch = self.umzug, self.name_var.get(), self._start_abbruch
+
+        def melde(text: str) -> None:
+            self._fortschritt = text  # Tk nur im Hauptthread anfassen, siehe _zeige_fortschritt
 
         def arbeit() -> tuple[Startauftrag, prozesse.Dienste]:
             auftrag = ordner_modul.vorbereiten(self.data_dir, analyse, umzug, bezeichnung)
-            dienste = prozesse.dienste_fuer(self.data_dir, auftrag)
-            dienste.starten()
+            dienste = prozesse.dienste_fuer(self.data_dir, auftrag, melde=melde, abbruch=abbruch)
+            if not self._schliessen_nach_start:  # Fenster wurde während lego geschlossen
+                dienste.starten()
             return auftrag, dienste
 
         self._im_hintergrund(arbeit, self._gestartet, self._start_fehler)
+        self._zeige_fortschritt()
+
+    def _zeige_fortschritt(self) -> None:
+        if not self._startet:
+            return
+        text, self._fortschritt = self._fortschritt, None
+        if text:
+            if self._hinweis_vor_fortschritt is None:
+                self._hinweis_vor_fortschritt = self.hinweis_var.get()
+            self.hinweis_var.set(text)
+            if not self._start_abbruch.is_set():
+                self.ohne_zertifikat_knopf.configure(state="normal")
+                self.ohne_zertifikat_knopf.grid()
+        self.root.after(_FORTSCHRITT_MS, self._zeige_fortschritt)
 
     def _gestartet(self, ergebnis: object) -> None:
         self.auftrag, self.dienste = ergebnis  # type: ignore[misc]
         self._startet = False
+        self._fortschritt_zuruecksetzen()
+        if self._schliessen_nach_start:
+            self._wird_beendet = True
+            self._im_hintergrund(self.dienste.stoppen, lambda _: self._beendet(), lambda _: self._beendet())
+            return
         prozesse.standby_verhindern()  # Hauptthread: Der Zustand gilt nur für den aufrufenden Thread
         self.zeige_betrieb()
 
@@ -283,7 +336,8 @@ class Fenster:
     def zeige_betrieb(self) -> None:
         assert self.auftrag is not None and self.dienste is not None
         self._leeren()
-        self.root.geometry(_GROESSE_BETRIEB)
+        mit_zertifikat = self.dienste.zertifikat is not None
+        self.root.geometry(_GROESSE_BETRIEB_ZERTIFIKAT if mit_zertifikat else _GROESSE_BETRIEB)
         rahmen = self.rahmen
         rahmen.columnconfigure(1, weight=1)
         ctk.CTkLabel(rahmen, text=self.auftrag.bezeichnung, font=self._titel_schrift).grid(
@@ -293,10 +347,13 @@ class Fenster:
         # Am Objekt halten: Tk hält keine Referenz, eine eingesammelte StringVar leert ihr Feld.
         self.adresse_var = tk.StringVar(value=self.dienste.adresse)
         self.datenpfad_var = tk.StringVar(value=str(self.auftrag.ordner))
+        self.zertifikat_var = tk.StringVar()
         zeilen: list[tuple[str, tk.StringVar]] = [
             ("Adresse", self.adresse_var), ("Datenpfad", self.datenpfad_var), ("Server", self.server_var),
             ("Spracherkennung", self.stt_var), ("HTTPS (Caddy)", self.caddy_var),
         ]
+        if mit_zertifikat:  # ohne zertifikat.json bleibt das Fenster wie bisher
+            zeilen.append(("Zertifikat", self.zertifikat_var))
         for i, (titel, variable) in enumerate(zeilen, start=1):
             self._feld_titel(rahmen, titel).grid(row=i, column=0, sticky="w", padx=(0, 12), pady=4)
             # Schreibgeschützte Felder, damit Adresse und Pfad markiert und kopiert werden können.
@@ -306,8 +363,9 @@ class Fenster:
             row=1, column=2, padx=(8, 0), pady=4
         )
 
+        zeile = len(zeilen) + 1
         qr_rahmen = ctk.CTkFrame(rahmen, fg_color="transparent", border_width=0)
-        qr_rahmen.grid(row=6, column=0, columnspan=3, sticky="w", pady=(12, 0))
+        qr_rahmen.grid(row=zeile, column=0, columnspan=3, sticky="w", pady=(12, 0))
         # Weiß wie auf Papier: Kameras lesen den Code auch im dunklen Modus des Fensters.
         self.qr = ctk.CTkLabel(
             qr_rahmen, text="QR-Code folgt,\nsobald der Server läuft", width=_QR_PIXEL, height=_QR_PIXEL,
@@ -322,12 +380,18 @@ class Fenster:
             "verschicken.",
         ).pack(side="left", padx=(20, 0), anchor="n")
 
+        # Gelbe Hinweise nur bei Bedarf eingeblendet, damit das Fenster ohne sie aussieht wie bisher.
+        self.hinweis = ctk.CTkLabel(
+            rahmen, text="", text_color=farben.WARN, font=self._feld_schrift, wraplength=_TEXTBREITE, justify="left"
+        )
+        self.hinweis.grid(row=zeile + 1, column=0, columnspan=3, sticky="w", pady=(12, 0))
+        self.hinweis.grid_remove()
         self.warnung = ctk.CTkLabel(
             rahmen, text="", text_color=farben.DANGER, font=self._feld_schrift, wraplength=_TEXTBREITE, justify="left"
         )
-        self.warnung.grid(row=7, column=0, columnspan=3, sticky="w", pady=(12, 12))
+        self.warnung.grid(row=zeile + 2, column=0, columnspan=3, sticky="w", pady=(12, 12))
         knoepfe = ctk.CTkFrame(rahmen, fg_color="transparent", border_width=0)
-        knoepfe.grid(row=8, column=0, columnspan=3, sticky="e")
+        knoepfe.grid(row=zeile + 3, column=0, columnspan=3, sticky="e")
         self.neu_knopf = self._knopf(knoepfe, "Neu starten", self._neu_starten)
         self.beenden_knopf = self._knopf(knoepfe, "Server beenden", self.schliessen)
         self.beenden_knopf.pack(side="right")
@@ -351,6 +415,7 @@ class Fenster:
             return
         self._hole_health()
         self._hole_zugang()
+        self._zertifikat_erneuern()
         self._aktualisiere()
         self.root.after(_TAKT_MS, self._takt)
 
@@ -412,22 +477,47 @@ class Fenster:
             self.stt_var.set("bereit" if self._health.get("stt_bereit") else "Modell lädt…")
         if dienste.caddy_fehler:
             self.caddy_var.set(f"{dienste.caddy_fehler}: Handys erreichen den Server nicht")
-        elif dienste.caddy is not None and not dienste.caddy.laeuft:
+        elif dienste.caddy is not None and not dienste.caddy_laeuft:
             self.caddy_var.set(f"abgestürzt (Code {dienste.caddy.exitcode}), Log: {dienste.caddy.logdatei}")
         else:
             self.caddy_var.set("läuft")
 
         self._zeige_qr()
-        warnungen = []
+        warnungen, hinweise = [], []
         if self._ordner_fehlt:
             warnungen.append("Einsatzordner fehlt oder ist nicht erreichbar! Neue Nachrichten sind gefährdet.")
         if dienste.abgestuerzt:
             warnungen.append("Ein Dienst ist abgestürzt.")
+        if dienste.zertifikat is not None:
+            anzeige = dienste.zertifikat.anzeige()
+            if self.zertifikat_var.get() != anzeige.zeile:
+                self.zertifikat_var.set(anzeige.zeile)
+            for meldung in anzeige.meldungen:
+                (warnungen if meldung.stufe == zertifikat.Stufe.FEHLER else hinweise).append(meldung.text)
         self.warnung.configure(text="\n".join(warnungen))
+        self.hinweis.configure(text="\n".join(hinweise))
+        if hinweise:
+            self.hinweis.grid()
+        else:
+            self.hinweis.grid_remove()
         if dienste.abgestuerzt:
             self.neu_knopf.pack(side="right", padx=(0, 8))
         else:
             self.neu_knopf.pack_forget()
+
+    def _zertifikat_erneuern(self) -> None:
+        """Im Takt. Ob nötig, entscheidet `Stand.erneuern_noetig`: nach dem Start, im Einsatz nur im Notfall."""
+        dienste = self.dienste
+        if self._erneuerung_laeuft or dienste is None or not dienste.erneuerung_noetig():
+            return
+        self._erneuerung_laeuft = True
+
+        def fertig(_: object) -> None:
+            self._erneuerung_laeuft = False
+            if not self._wird_beendet:
+                self._aktualisiere()
+
+        self._im_hintergrund(dienste.zertifikat_erneuern, fertig, fertig)
 
     def _kennung_takt(self) -> None:
         if self._wird_beendet or self.auftrag is None:
@@ -464,7 +554,14 @@ class Fenster:
         self._im_hintergrund(self.dienste.neu_starten, fertig, fehler)
 
     def schliessen(self) -> None:
-        if self._startet or self._wird_beendet:
+        if self._wird_beendet:
+            return
+        if self._startet:
+            # Bricht ein laufendes lego ab. Der Start-Thread endet dann rasch, danach schließt das Fenster.
+            self._schliessen_nach_start = True
+            self._start_abbruch.set()
+            self.hinweis_var.set("Wird beendet…")
+            self.ohne_zertifikat_knopf.grid_remove()
             return
         if self.dienste is None:
             self.root.destroy()

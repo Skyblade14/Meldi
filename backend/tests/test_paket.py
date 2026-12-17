@@ -108,6 +108,14 @@ def test_fehlende_pflichtdatei_blockiert_das_paket():
     assert any("caddy.exe" in f for f in paket.pruefe_paketnamen(namen))
 
 
+def test_werkzeuge_liefern_alle_programme_und_lizenzen():
+    geliefert = {name for download in paket.WERKZEUGE for name in download.inhalt.values()}
+    programme = {name for name in paket.PFLICHT if name.startswith("deploy/bin/")}
+    assert programme == {"deploy/bin/caddy.exe", "deploy/bin/lego.exe", "deploy/bin/uv.exe"} <= geliefert
+    assert "lizenzen/lego-LICENSE.txt" in geliefert
+    assert "deploy/Caddyfile.zertifikat" in paket.VERSIONIERT and "deploy/Caddyfile.zertifikat" in paket.PFLICHT
+
+
 def test_positivliste_laesst_nur_app_dateien_durch():
     namen = paket.versionierte_dateien(PROJECT_DIR)
     assert "backend/app/main.py" in namen and "backend/uv.lock" in namen
