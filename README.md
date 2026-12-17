@@ -1,8 +1,9 @@
-<p align="center">
-  <img src="docs/logo/a-funkspruch.svg" alt="Meldi" width="120">
-</p>
-
-<h1 align="center">Meldi</h1>
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/logo/meldi-dunkel.svg">
+    <img src="docs/logo/meldi.svg" alt="Meldi" width="300">
+  </picture>
+</h1>
 
 <p align="center">
   <strong>Der digitale Meldeblock für den Einsatzleitwagen.</strong><br>
