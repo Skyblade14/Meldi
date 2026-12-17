@@ -7,13 +7,14 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
 from fastapi.staticfiles import StaticFiles
 
-from app.api import auth, health, messages, speech, uploads, ws, zugang
+from app.api import auth, health, messages, speech, technik, uploads, ws, zugang
 from app.api.deps import GUELTIGER_HOST
 from app.config import Settings, get_settings
 from app.db import init_engine, new_session
 from app.migrations import upgrade_database
 from app.services import ablage, auth_service, message_service, seed, zugang_service
 from app.services.notifier import Notifier
+from app.services.technik import Technik
 from app.services.zugang_service import Fehlversuche
 from app.stt.base import SpeechToText
 from app.stt.whisper import FasterWhisperEngine
@@ -56,10 +57,11 @@ def build_stt(settings: Settings) -> SpeechToText | None:
     )
 
 
-def _load_stt(stt: SpeechToText) -> None:
+def _load_stt(stt: SpeechToText, zustand: Technik) -> None:
     try:
         stt.load()
     except Exception:
+        zustand.stt_ladefehler = True
         log.exception("Whisper-Modell konnte nicht geladen werden – Spracheingabe nicht verfügbar")
 
 
@@ -99,12 +101,13 @@ def create_app(settings: Settings | None = None, stt: SpeechToText | None = None
             _codes_sicherstellen()  # Entwicklung ohne Startfenster: alte Datenbank ohne Codes
         if app.state.stt is not None and not app.state.stt.ready:
             # Modell im Hintergrund laden, damit der Server sofort erreichbar ist.
-            asyncio.get_running_loop().run_in_executor(None, _load_stt, app.state.stt)
+            asyncio.get_running_loop().run_in_executor(None, _load_stt, app.state.stt, app.state.technik)
         yield
 
     app = FastAPI(title="Meldi", lifespan=lifespan, docs_url="/api/docs", openapi_url="/api/openapi.json")
     app.state.stt = stt if stt is not None else build_stt(settings)
     app.state.notifier = Notifier()
+    app.state.technik = Technik()
     app.state.fehlversuche = Fehlversuche()
 
     @app.middleware("http")
@@ -124,6 +127,7 @@ def create_app(settings: Settings | None = None, stt: SpeechToText | None = None
     app.include_router(health.router)
     app.include_router(messages.router)
     app.include_router(speech.router)
+    app.include_router(technik.router)
     app.include_router(uploads.router)
     app.include_router(ws.router)
     app.include_router(zugang.router)

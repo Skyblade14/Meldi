@@ -40,8 +40,8 @@ MATRIX: dict[tuple[str, str], set[str]] = {
     ("GET", "/api/messages/{nachricht_id}/audit"): LESEN,
     ("PUT", "/api/messages/{nachricht_id}/status"): ELW,
     ("GET", "/api/messages/{nachricht_id}/anhaenge/{anhang_id}"): LESEN,
-    ("GET", "/api/speech/status"): ANGEMELDET,
     ("POST", "/api/speech/transcribe"): MELDEN,
+    ("GET", "/api/technik"): ELW,
     ("POST", "/api/uploads/foto"): MELDEN,
     ("GET", "/api/zugang"): MELDEN,
     ("GET", "/api/zugang/{rolle}/qr.svg"): MELDEN,  # mit rolle=melder, die übrigen Codes zeigt nur das ELW

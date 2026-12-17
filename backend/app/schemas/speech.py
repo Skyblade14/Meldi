@@ -18,10 +18,3 @@ class TranscribeOut(BaseModel):
     vorschlaege: list[FunktionVorschlag] = []
     # Vorläufig abgelegte Aufnahme; beim Absenden in `anhaenge` mitschicken.
     aufnahme_id: str | None = None
-
-
-class SttStatus(BaseModel):
-    aktiv: bool
-    bereit: bool
-    modell: str | None
-    warteschlange: int

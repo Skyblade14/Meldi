@@ -68,8 +68,9 @@ Laufwerk) und den Einsatznamen eintragen.
   fortsetzen“ an.
 - **Das Fenster bleibt offen**, solange der Server laufen soll. Schließen geht nur nach Rückfrage und stoppt Server
   und HTTPS. Der Einsatz bleibt dabei offen und lässt sich wieder öffnen.
-- **NAS ausgefallen:** Das Absenden schlägt mit einer Fehlermeldung fehl. Einen neuen Einsatz in einem lokalen Ordner
-  öffnen und dort weiterarbeiten.
+- **NAS ausgefallen:** Das Absenden schlägt mit einer Fehlermeldung fehl. Die ELW-Ansicht zeigt es schon vorher rot an
+  (siehe [Technik im Blick](#technik-im-blick)). Einen neuen Einsatz in einem lokalen Ordner öffnen und dort
+  weiterarbeiten.
 - **Einsatzordner gelöscht:** Das Fenster zeigt eine rote Warnung. Unter den bekannten Einsätzen „In neuem Ordner
   fortsetzen“ wählen. Nachrichten und Protokolle werden aus der Datenbank neu geschrieben und die Nummerierung läuft
   weiter. Audio und Fotos sind nur über Snapshots oder den Papierkorb der NAS zu retten.
@@ -85,6 +86,36 @@ ELW-Ansicht ab (gemeinsame Sitzung). Den Melder-Tab einfach schließen.
 
 **Zum Testen ohne Dienste:** `deploy\start-dev.ps1 -HostName <IP>`. Es gibt die Links mit den Codes aus, ebenso
 `uv run meldi zugang --adresse <URL>` im Ordner `backend`.
+
+## Technik im Blick
+
+In der ELW-Ansicht zeigt der Knopf „Technik“ in der Kopfzeile, ob die Technik trägt. Der Punkt am Knopf hat die Farbe der
+schlechtesten Stufe, bei Rot erscheint zusätzlich eine Leiste unter der Kopfzeile. Das Panel zeigt je Bereich Wert und
+Hinweis. Es fragt alle 15 s ab, „Jetzt prüfen“ fragt sofort und prüft die Einsatzablage neu. Ein Ausfall der NAS
+(z. B. gezogenes Kabel) zeigt sich deshalb erst nach 15 bis 30 s als Rot. Sehen kann es nur das ELW. Die Schwellen sind Startwerte und werden nach dem Praxistest angepasst.
+
+| Bereich | Gelb | Rot |
+|---|---|---|
+| Spracherkennung | Modell lädt noch, 3 oder mehr Aufnahmen in der Warteschlange, mittlere Antwortzeit über 10 s | Modell konnte nicht geladen werden, Spracherkennung abgeschaltet (`MELDI_STT_ENABLED=false`) |
+| Einsatzablage (NAS) | weniger als 5 GB frei | nicht beschreibbar, antwortet seit mehr als 5 s nicht, weniger als 1 GB frei, letztes Absenden nicht geschrieben |
+| Rechner (lokal) | weniger als 5 GB frei | weniger als 1 GB frei |
+
+Grau bedeutet: Der Server antwortet nicht, das Panel zeigt die letzten Werte.
+
+- **Spracherkennung gelb („lädt“):** Nach dem Start dauert das Laden des Modells etwas. Bis dahin tippen die Melder.
+  Bleibt es gelb, im Startfenster nachsehen.
+- **Spracherkennung rot:** Die Melder müssen tippen, Absenden und Anzeigen laufen weiter. Beim Ladefehler steht im
+  Startfenster „Modell konnte nicht geladen werden“ mit dem Pfad zum Log. Meist fehlt der Ordner `data\models`, und ohne
+  Internet lässt sich das Modell nicht nachladen. Danach Meldi neu starten.
+- **Spracherkennung gelb (Warteschlange, Antwortzeit):** Es sprechen viele gleichzeitig, oder der Rechner ist
+  ausgelastet. Andere Programme schließen.
+- **Einsatzablage rot:** NAS prüfen: Kabel, Strom, Laufwerk verbunden? Nach dem Beheben „Jetzt prüfen“. Ist das letzte
+  Absenden fehlgeschlagen, kann eine Nachricht fehlen: Die Melder senden erneut, die Warteschlange auf dem Handy
+  übernimmt das. Bleibt die NAS aus, einen neuen Einsatz in einem lokalen Ordner öffnen (siehe
+  [Einsatz starten](#einsatz-starten)). Die Meldung „letztes Absenden“ verschwindet mit dem nächsten erfolgreichen
+  Absenden oder Statuswechsel.
+- **Platz knapp (NAS oder Rechner):** Platz schaffen. Auf der NAS alte Einsätze verschieben, auf dem Rechner alte
+  Einsätze unter `data\einsaetze` zuerst sichern (siehe [Datensicherung](#datensicherung)), erst dann entfernen.
 
 ## Zugang
 
@@ -289,7 +320,7 @@ Die Grenzen von deSEC für Änderungen (u.a. 15 je Minute, 100 je Stunde) spiele
 - Offline-Betrieb stellt das Startfenster selbst ein: `MELDI_STT_LOCAL_FILES_ONLY=true`, `HF_HUB_OFFLINE=1`,
   `HF_HUB_DISABLE_TELEMETRY=1`.
 - Die Logs liegen unter `data\logs\`.
-- Ob das Modell geladen ist, zeigt das Startfenster.
+- Ob das Modell geladen ist, zeigt das Startfenster. Die laufende Technik zeigt die ELW-Ansicht (siehe [Technik im Blick](#technik-im-blick)).
 - Mit Zertifikat über deSEC verbindet sich lego mit Let's Encrypt und deSEC, aber nur, wenn das Zertifikat fällig ist.
   Ohne Internet gibt es vor dem Start nach höchstens 180 s auf (oder sofort mit „Ohne Zertifikat starten“), der
   Einsatz läuft trotzdem (siehe

@@ -10,6 +10,7 @@ import type {
   NachrichtCreate,
   Rolle,
   Status,
+  Technik,
   TranscribeResult,
   Zugang,
 } from "./types";
@@ -103,6 +104,8 @@ export const api = {
     request<Me>("/api/auth/login", json({ name, rolle, funktion, zugang: code })),
   logout: () => request<void>("/api/auth/logout", { method: "POST" }),
   anmeldungen: () => request<AktiveAnmeldung[]>("/api/auth/anmeldungen"),
+  /** Nur ELW. `frisch` verwirft die zwischengespeicherte Prüfung der Ablage. */
+  technik: (frisch = false) => request<Technik>(`/api/technik${frisch ? "?frisch=1" : ""}`),
 
   zugaenge: () => request<Zugang[]>("/api/zugang"),
   /** `stand` (z.B. erstellt_at) erzwingt nach dem Ersetzen ein neues Bild. */

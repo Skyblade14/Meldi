@@ -350,7 +350,44 @@ def test_elw_sieht_in_der_melder_ansicht_nur_eigene(melder, elw):
 
 def test_health_ohne_anmeldung(app):
     with TestClient(app) as c:
-        assert c.get("/api/health").json() == {"ok": True, "stt_bereit": True}
+        assert c.get("/api/health").json() == {"ok": True, "stt_bereit": True, "stt_fehler": False}
+
+
+def test_technik_fuer_elw_vollstaendig_mit_bereiter_spracherkennung(viel_platz, elw):
+    r = elw.get("/api/technik")
+    assert r.status_code == 200
+    d = r.json()
+    assert set(d) == {
+        "stand", "stufe", "meldungen", "spracherkennung", "ablage", "lokal", "verbindungen", "version", "laeuft_seit",
+    }
+    assert d["stufe"] == "ok" and d["meldungen"] == []
+    assert d["spracherkennung"] == {
+        "aktiv": True, "bereit": True, "ladefehler": False, "modell": "fake", "warteschlange": 0,
+        "antwortzeit_s": None, "anzahl_gemessen": 0,
+    }
+    assert set(d["ablage"]) == {
+        "pfad", "beschreibbar", "haengt_seit_s", "frei_bytes", "gesamt_bytes", "letzter_fehler_at", "letzter_erfolg_at",
+    }
+    assert d["ablage"]["pfad"] == str(get_settings().ablage_root) and d["ablage"]["beschreibbar"] is True
+    assert d["ablage"]["haengt_seit_s"] is None and d["ablage"]["frei_bytes"] > 0
+    assert set(d["lokal"]) == {"pfad", "frei_bytes", "gesamt_bytes", "datenbank_bytes"}
+    assert d["lokal"]["datenbank_bytes"] > 0 and d["lokal"]["frei_bytes"] > 0
+    assert d["verbindungen"] == 0 and d["laeuft_seit"] <= d["stand"]
+
+
+def test_technik_ohne_spracherkennung_ist_rot(db_url):
+    app = create_app(migrate=False)  # MELDI_STT_ENABLED=false: kein Modell
+    with TestClient(app) as c:
+        assert c.post("/api/auth/login", json=login_daten("ELW", "elw", "ELW")).status_code == 200
+        d = c.get("/api/technik").json()
+    assert d["stufe"] == "fehler"
+    assert d["spracherkennung"]["aktiv"] is False and d["spracherkennung"]["bereit"] is False
+    assert d["spracherkennung"]["modell"] is None
+    assert [(m["bereich"], m["stufe"]) for m in d["meldungen"]] == [("spracherkennung", "fehler")]
+
+
+def test_speech_status_gibt_es_nicht_mehr(melder):
+    assert melder.get("/api/speech/status").status_code in (404, 405)
 
 
 def test_einsatz_oeffnen_legt_nur_einmal_an(tmp_path, monkeypatch):

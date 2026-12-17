@@ -13,7 +13,8 @@ router = APIRouter(prefix="/api/messages", tags=["messages"])
 log = logging.getLogger("meldi")
 
 
-def _ablage_fehler(exc: OSError) -> HTTPException:
+def _ablage_fehler(request: Request, exc: OSError) -> HTTPException:
+    request.app.state.technik.merke_ablage_fehler(exc)
     log.error("Einsatzablage nicht beschreibbar: %s", exc)
     return HTTPException(
         status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -41,11 +42,12 @@ async def create(
             content={"detail": f"{exc}. Bitte Aufnahmen und Fotos erneut hochladen.", "fehlende": exc.fehlende},
         )
     except OSError as exc:
-        raise _ablage_fehler(exc) from None
+        raise _ablage_fehler(request, exc) from None
     out = to_out(ergebnis.nachricht, fehlende_anhaenge=ergebnis.fehlende_anhaenge)
     if not ergebnis.neu:
         response.status_code = status.HTTP_200_OK  # Wiederholung: schon angekommen, nicht erneut verteilen
         return out
+    request.app.state.technik.merke_ablage_erfolg()
     await request.app.state.notifier.broadcast(
         anmeldung.einsatz_id, {"type": "nachricht.neu", "nachricht": out.model_dump(mode="json")}
     )
@@ -92,9 +94,10 @@ async def set_status(
         # Datei-I/O der Einsatzablage nicht im Event-Loop, auch nicht beim Warten auf gesperrte Dateien.
         geaendert = await run_in_threadpool(message_service.setze_status, db, anmeldung, n, body.status)
     except OSError as exc:
-        raise _ablage_fehler(exc) from None
+        raise _ablage_fehler(request, exc) from None
     out = to_out(n)
     if geaendert:
+        request.app.state.technik.merke_ablage_erfolg()
         await request.app.state.notifier.broadcast(
             anmeldung.einsatz_id, {"type": "nachricht.geaendert", "nachricht": out.model_dump(mode="json")}
         )

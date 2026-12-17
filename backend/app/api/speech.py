@@ -5,11 +5,11 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile, status
 
-from app.api.deps import DB, CurrentAnmeldung, MeldeAnmeldung
+from app.api.deps import DB, MeldeAnmeldung
 from app.config import get_settings
 from app.schemas.message import SENDE_ID_MUSTER
 from app.services import ablage
-from app.schemas.speech import FunktionVorschlag, SttStatus, TranscribeOut
+from app.schemas.speech import FunktionVorschlag, TranscribeOut
 from app.stt.base import AudioDecodeError, AudioTooLongError, SpeechToText, Transcript
 from app.stt.postprocess import match_funktion
 from app.stt.vocabulary import hint_for_field
@@ -20,17 +20,6 @@ router = APIRouter(prefix="/api/speech", tags=["speech"])
 
 def _stt(request: Request) -> SpeechToText | None:
     return request.app.state.stt
-
-
-@router.get("/status", response_model=SttStatus)
-def stt_status(request: Request, _: CurrentAnmeldung) -> SttStatus:
-    stt = _stt(request)
-    return SttStatus(
-        aktiv=stt is not None,
-        bereit=bool(stt and stt.ready),
-        modell=stt.model_name if stt else None,
-        warteschlange=stt.pending if stt else 0,
-    )
 
 
 @router.post("/transcribe", response_model=TranscribeOut)
@@ -66,6 +55,7 @@ async def transcribe(
         log.exception("Spracherkennung fehlgeschlagen")
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Spracherkennung nicht verfügbar – bitte tippen") from None
 
+    request.app.state.technik.merke_erkennung(result)
     log.info(
         "STT %s: %.1fs Audio in %.2fs (+%.2fs Warten), Modell %s",
         field, result.audio_seconds, result.processing_seconds, result.queue_seconds, result.model,

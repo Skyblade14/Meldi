@@ -37,6 +37,11 @@ class Notifier:
     def __init__(self) -> None:
         self._clients: dict[WebSocket, _Client] = {}
 
+    @property
+    def anzahl(self) -> int:
+        """Offene Live-Verbindungen (ELW und Beobachter)."""
+        return len(self._clients)
+
     def add(self, ws: WebSocket, einsatz_id: int, anmeldung_id: int) -> None:
         self._clients[ws] = _Client(einsatz_id, anmeldung_id)
 

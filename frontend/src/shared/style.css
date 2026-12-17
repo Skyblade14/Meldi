@@ -160,3 +160,26 @@ button:focus-visible {
   color: var(--warn);
   font-size: 0.85rem;
 }
+/* Ampel-Punkt der Technik-Anzeige. Der Ring hebt ihn von jedem Hintergrund ab, auch vom roten Kopf der ELW-Ansicht. */
+.ampel {
+  display: inline-block;
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 2px solid var(--ampel-ring, var(--surface));
+  background: var(--muted);
+}
+.ampel.ok {
+  background: var(--ok);
+}
+.ampel.warnung {
+  background: var(--warn);
+}
+.ampel.fehler {
+  background: var(--danger);
+}
+.ampel.unbekannt {
+  background: var(--muted);
+  opacity: 0.6;
+}
