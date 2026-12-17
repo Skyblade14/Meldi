@@ -125,7 +125,7 @@ auf dem Handy. Wer die Seite neu lädt, ohne angemeldet zu sein, scannt neu.
 
 | Code | Erlaubt | Wo zu sehen |
 |---|---|---|
-| Melder | Melder-Ansicht | Startfenster, ELW-Ansicht unter „Zugang“, jedes angemeldete Melder-Handy unter „Weiteren Melder hinzufügen“ |
+| Melder | Melder-Ansicht | Startfenster, ELW-Ansicht unter „Zugang“, jedes angemeldete Melder-Handy unter „Zugang“ (oben rechts) |
 | Beobachter | Beobachter-Ansicht (liest alle Nachrichten) | nur ELW-Ansicht unter „Zugang“ |
 | ELW | alle drei Ansichten | nur ELW-Ansicht unter „Zugang“ und über „Im Browser öffnen“ im Startfenster |
 

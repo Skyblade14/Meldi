@@ -264,6 +264,7 @@ async function abmelden() {
     <strong>Meldi</strong>
     <template v-if="me && darfErfassen">
       <span class="wer">{{ offline ? "Offline · " : "" }}{{ me.funktion }} · {{ me.name }}</span>
+      <button v-if="!offline" class="secondary" @click="qrOffen = true">Zugang</button>
       <button class="secondary" @click="abmelden">Abmelden</button>
     </template>
   </header>
@@ -284,7 +285,6 @@ async function abmelden() {
       :versand="versand"
       :puffer-stand="pufferStand"
     />
-    <button v-if="darfErfassen && !offline" class="secondary weiter" @click="qrOffen = true">Weiteren Melder hinzufügen</button>
     <WeitererMelder v-if="qrOffen && darfErfassen" @schliessen="qrOffen = false" />
     <div v-if="keineVerbindung && !me" class="card keine-verbindung" role="alert" data-testid="keine-verbindung">
       <p>Keine Verbindung zum ELW. Seite neu laden, sobald das ELW-WLAN erreichbar ist.</p>
@@ -331,6 +331,7 @@ async function abmelden() {
 }
 .top .secondary {
   min-height: 44px;
+  white-space: nowrap;
   background: transparent;
   color: inherit;
   border-color: currentColor;
@@ -357,11 +358,6 @@ async function abmelden() {
 .keine-verbindung button {
   width: 100%;
   min-height: 44px;
-}
-.weiter {
-  width: 100%;
-  min-height: 44px;
-  margin-top: 24px;
 }
 main {
   padding: 16px;

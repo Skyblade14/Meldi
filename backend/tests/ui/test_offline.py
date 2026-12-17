@@ -597,7 +597,7 @@ def test_seite_startet_ohne_verbindung_sammelt_und_reicht_nach(melder_seite, elw
     lade_ohne_verbindung_neu(melder_seite)
     expect(kopfzeile(melder_seite)).to_have_text(OFFLINE_KOPF)
     expect(melder_seite.get_by_test_id("offline-leiste")).to_be_visible()
-    expect(melder_seite.get_by_role("button", name="Weiteren Melder hinzufügen")).to_have_count(0)  # braucht den ELW
+    expect(melder_seite.get_by_role("button", name="Zugang", exact=True)).to_have_count(0)  # braucht den ELW
     sende_offline(melder_seite, "Einsatzleitung", "Nach dem Neuladen im Funkloch", 1)
     expect(eintraege(melder_seite).first).to_contain_text("Wartet · abgesendet")
     expect(elw_seite.get_by_test_id("nachricht-zeile")).to_have_count(0)
