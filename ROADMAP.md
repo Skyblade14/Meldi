@@ -51,6 +51,10 @@ Die Funktionen sind gebaut und automatisch getestet, aber noch nicht auf den Zie
 - Offline-Puffer: Android beendet den Tab im Hintergrund. Sind Entwurf und Warteschlange danach vollständig?
 - Offline-Puffer: iPhone, Blobs in IndexedDB (Aufnahmen, Fotos) nach Neustart von Safari vorhanden?
 - Offline-Puffer: Speicherbedarf mit 10 Einträgen zu je 5 Fotos
+- Offline-Puffer, Service Worker: Registriert er sich auf Android (Chrome) und iPhone (Safari) mit der lokalen CA?
+  Öffnet sich die Melder-Seite nach einmaligem Laden im ELW-WLAN auch ohne Verbindung (Flugmodus, WLAN aus)?
+- Offline-Puffer, Service Worker: Nach einem Update von Meldi lädt das Handy die neue Version, sobald der ELW-Rechner
+  erreichbar ist (Seite zweimal öffnen). Bleiben Einträge im Puffer dabei erhalten?
 - QR-Code scannen mit der eingebauten Kamera-App (Android, iPhone): Öffnet sich der Link im Standardbrowser? Bleibt
   bei offener Seite der eingegebene Text erhalten, wenn ein neuer Code gescannt wird?
 

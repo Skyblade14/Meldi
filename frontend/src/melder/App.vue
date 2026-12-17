@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { computed, nextTick, onUnmounted, ref, watch } from "vue";
-import { api, ApiError } from "@/shared/api";
+import { api, ApiError, ZEIT_PRUEFUNG_MS } from "@/shared/api";
 import LoginForm from "@/shared/LoginForm.vue";
 import type { Me } from "@/shared/types";
 import { useSitzung } from "@/shared/useSitzung";
 import MessageForm from "./MessageForm.vue";
 import {
   alleEintraege,
+  HOECHSTALTER_MS,
   leereAlles,
   leseAbmeldemarke,
   leseSitzung,
@@ -20,7 +21,28 @@ import Rueckfrage, { type Aktion } from "./Rueckfrage.vue";
 import { type Kontext, ordneZu, PRUEFUNG_INTERVALL_MS, useWarteschlange, verbunden } from "./useWarteschlange";
 import WeitererMelder from "./WeitererMelder.vue";
 
-const { me, geladen, abgelaufen, angemeldet, abmelden: meldeAb } = useSitzung({ vorLaden: schliesseAbmeldungAb });
+/**
+ * Ohne Antwort des ELW beim Start gilt die letzte Anmeldung aus dem Puffer (Plan 1.5). Der Code wird dafür nie
+ * gespeichert, nur Name, Funktion und Einsatz. Eine Anmeldung ohne Änderung seit 48 h zählt nicht mehr. Wer sich ohne
+ * Verbindung abgemeldet hat (Abmeldemarke), ist nicht angemeldet, auch wenn noch eine Sitzung im Puffer stünde.
+ */
+async function offlineAnmeldung(): Promise<Me | null> {
+  if (await leseAbmeldemarke()) return null;
+  const s = await leseSitzung();
+  if (!s || Date.now() - Date.parse(s.aktualisiert_at) > HOECHSTALTER_MS) return null;
+  return { name: s.name, rolle: "melder", funktion: s.funktion, einsatz: s.einsatz, einsatz_uid: s.einsatz_uid };
+}
+
+const {
+  me,
+  geladen,
+  abgelaufen,
+  offline,
+  keineVerbindung,
+  pruefeAnmeldung,
+  angemeldet,
+  abmelden: meldeAb,
+} = useSitzung({ zeitMs: ZEIT_PRUEFUNG_MS, vorLaden: schliesseAbmeldungAb, offlineAnmeldung });
 
 const darfErfassen = computed(() => !!me.value && me.value.rolle !== "beobachter");
 /** Bleibt beim Ablauf der Sitzung stehen, damit das Formular samt Text bis zur neuen Anmeldung im Speicher bleibt. */
@@ -33,8 +55,9 @@ const hinweise = ref<string[]>([]);
 /** Name und Funktion für die Neuanmeldung, wenn Nachrichten einer anderen Person warten. */
 const vorbelegung = ref<{ name: string; funktion: string } | null>(null);
 
+// Solange der Server die Sitzung nicht bestätigt hat, wird nichts gesendet.
 const kontext = (): Kontext | null =>
-  me.value && me.value.rolle !== "beobachter"
+  me.value && me.value.rolle !== "beobachter" && !offline.value
     ? { einsatz_uid: me.value.einsatz_uid, name: me.value.name, funktion: me.value.funktion }
     : null;
 
@@ -73,14 +96,17 @@ async function bereiteVor(m: Me) {
     // bevor die Rückfrage zu Einträgen anderer Personen ihn für fremd hält.
     await nextTick();
     await formular.value?.sichere();
-    const bisher = await leseSitzung().catch(() => undefined);
-    let funktionen: string[];
-    try {
-      funktionen = (await api.funktionen()).map((f) => f.name);
-    } catch {
-      funktionen = bisher?.einsatz_uid === m.einsatz_uid ? bisher.funktionen : [];
+    // Offline stammt `m` aus dem Puffer: Die Anmeldung bleibt, wie sie ist, und Rückfragen folgen nach der Rückkehr.
+    if (!offline.value) {
+      const bisher = await leseSitzung().catch(() => undefined);
+      let funktionen: string[];
+      try {
+        funktionen = (await api.funktionen()).map((f) => f.name);
+      } catch {
+        funktionen = bisher?.einsatz_uid === m.einsatz_uid ? bisher.funktionen : [];
+      }
+      await schreibeSitzung({ name: m.name, funktion: m.funktion, einsatz: m.einsatz, einsatz_uid: m.einsatz_uid, funktionen });
     }
-    await schreibeSitzung({ name: m.name, funktion: m.funktion, einsatz: m.einsatz, einsatz_uid: m.einsatz_uid, funktionen });
 
     const weg = await raeumeAuf(m.einsatz_uid);
     if (weg.andererEinsatz)
@@ -88,13 +114,19 @@ async function bereiteVor(m: Me) {
     if (weg.veraltet)
       hinweise.value.push(`${weg.veraltet} nicht übermittelte ${weg.veraltet === 1 ? "Nachricht" : "Nachrichten"} nach über 48 Stunden verworfen`);
 
-    await frageNachFremden(m);
+    if (!offline.value) await frageNachFremden(m);
   } catch {
     // Ohne Puffer (z. B. privater Tab) arbeitet Meldi wie bisher.
   }
   pufferStand.value++;
   void warteschlange.pruefeVerbindung();
 }
+
+// Kommt die Verbindung zurück, entscheidet der Server, ob die Offline-Anmeldung noch gilt: Gültig, dann geht es mit
+// dem neuen `me` normal weiter (`watch(me)` sendet). Abgelaufen (401), dann erscheint der Login, der Puffer bleibt.
+watch(verbunden, async (da) => {
+  if (da && offline.value && !(await pruefeAnmeldung())) verbunden.value = false; // der ELW antwortet doch nicht
+});
 
 /** Nie still unter fremdem Namen senden: Nachrichten einer anderen Person werden neu angemeldet oder gelöscht. */
 async function frageNachFremden(m: Me) {
@@ -130,6 +162,8 @@ watch(me, (m) => {
   if (m && m.rolle !== "beobachter") {
     formularFuer.value = m;
     vorbelegung.value = null;
+    // Die erste erfolgreiche Prüfung der Verbindung stößt dann `watch(verbunden)` an.
+    if (offline.value) verbunden.value = false;
     warteschlange.starte();
     void bereiteVor(m);
   } else {
@@ -177,12 +211,15 @@ async function schliesseAbmeldungAb(): Promise<void> {
     }
     await loescheAbmeldemarke();
     stoppeAbmeldeversuche();
+    keineVerbindung.value = false; // Die Sitzung ist beendet: weiter mit dem Login statt mit der Meldung
   } catch {
     // Kein Puffer: Es gibt keine Marke.
   }
 }
 
 onUnmounted(stoppeAbmeldeversuche);
+
+const neuLaden = () => location.reload();
 
 async function abmelden() {
   await formular.value?.sichere(); // auch der Stand, der noch nicht gespeichert war, zählt als offen
@@ -196,7 +233,8 @@ async function abmelden() {
   }
   // Ab hier schreibt das Formular nichts mehr, ein noch laufender Schreibzugriff ist abgewartet.
   await formular.value?.schliesse();
-  let sitzungBleibt = false;
+  // Aus dem Puffer angemeldet heißt: Der ELW hat nicht geantwortet, die Serversitzung lebt also noch.
+  let sitzungBleibt = offline.value;
   try {
     await meldeAb();
   } catch (e) {
@@ -220,7 +258,7 @@ async function abmelden() {
   <header class="top">
     <strong>Meldi</strong>
     <template v-if="me && darfErfassen">
-      <span class="wer">{{ me.funktion }} · {{ me.name }}</span>
+      <span class="wer">{{ offline ? "Offline · " : "" }}{{ me.funktion }} · {{ me.name }}</span>
       <button class="secondary" @click="abmelden">Abmelden</button>
     </template>
   </header>
@@ -241,10 +279,14 @@ async function abmelden() {
       :versand="versand"
       :puffer-stand="pufferStand"
     />
-    <button v-if="darfErfassen" class="secondary weiter" @click="qrOffen = true">Weiteren Melder hinzufügen</button>
+    <button v-if="darfErfassen && !offline" class="secondary weiter" @click="qrOffen = true">Weiteren Melder hinzufügen</button>
     <WeitererMelder v-if="qrOffen && darfErfassen" @schliessen="qrOffen = false" />
+    <div v-if="keineVerbindung && !me" class="card keine-verbindung" role="alert" data-testid="keine-verbindung">
+      <p>Keine Verbindung zum ELW. Seite neu laden, sobald das ELW-WLAN erreichbar ist.</p>
+      <button @click="neuLaden">Neu laden</button>
+    </div>
     <LoginForm
-      v-if="!darfErfassen"
+      v-else-if="!darfErfassen"
       titel="Anmelden als Melder"
       rolle="melder"
       :standard-name="vorbelegung?.name"
@@ -306,6 +348,10 @@ async function abmelden() {
   gap: 12px;
   margin: 0 0 16px;
   border-color: var(--warn);
+}
+.keine-verbindung button {
+  width: 100%;
+  min-height: 44px;
 }
 .weiter {
   width: 100%;
