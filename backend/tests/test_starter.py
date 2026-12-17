@@ -391,9 +391,17 @@ def test_starter_sperre_endet_mit_dem_prozess(tmp_path):
         kind.kill()
         kind.wait()
         kind.stdout.close()
-    sperre = p.StarterSperre(tmp_path)
-    assert sperre.erwerben()
-    sperre.freigeben()
+    # Windows gibt Byte-Sperren nach dem Prozessende mit kurzer Verzögerung frei, deshalb wird gewartet.
+    erworben = []
+
+    def sperre_frei() -> bool:
+        sperre = p.StarterSperre(tmp_path)
+        if sperre.erwerben():
+            erworben.append(sperre)
+        return bool(erworben)
+
+    _warte_bis(sperre_frei)
+    erworben[0].freigeben()
 
 
 def test_server_umgebung(tmp_path):
