@@ -18,7 +18,8 @@ def felder(page):
     return page.get_by_label("An", exact=True), page.get_by_label("Inhalt", exact=True), page.get_by_role("button", name="Absenden")
 
 
-def test_absenden_erst_bei_gueltigen_feldern(melder_seite):
+def test_absenden_erst_bei_gueltigen_feldern(melder_seite, waechter):
+    waechter.erwarte_puffer()  # der Entwurf im Formular bleibt im Puffer
     an, inhalt, absenden = felder(melder_seite)
     expect(absenden).to_be_disabled()
     an.fill("Einsatzleitung")
@@ -51,7 +52,8 @@ def test_doppelklick_ergibt_eine_nachricht(melder_seite):
     assert anzahl() == 1
 
 
-def test_bestaetigung_leert_das_formular_und_merkt_den_empfaenger(melder_seite):
+def test_bestaetigung_leert_das_formular_und_merkt_den_empfaenger(melder_seite, waechter):
+    waechter.erwarte_puffer()  # der Entwurf im Formular bleibt im Puffer
     sende_text(melder_seite, "Einsatzleitung", "Lage stabil")
     status = melder_seite.get_by_role("status")
     expect(status).to_contain_text("Nachricht Nr. 1 übermittelt")
@@ -79,17 +81,19 @@ def test_gesendete_bleiben_nach_reload(melder_seite):
     expect(melder_seite.locator(".gesendet")).to_contain_text("Bleibt sichtbar")
 
 
-def test_netzfehler_text_bleibt_und_erneutes_senden_klappt(melder_seite, waechter):
+def test_netzfehler_beim_absenden_wird_nachgereicht(melder_seite, waechter):
+    """Ohne Antwort des ELW bleibt die Nachricht im Puffer und geht nach der Rückkehr raus (Näheres: test_offline.py)."""
     waechter.erlaube("ERR_FAILED")
     melder_seite.route("**/api/messages", lambda r: r.abort(), times=1)
     an, inhalt, absenden = felder(melder_seite)
     an.fill("ELW")
     inhalt.fill("Wichtige Meldung")
     absenden.click()
-    expect(melder_seite.get_by_text("Nicht übermittelt: Keine Verbindung zum ELW")).to_be_visible()
-    expect(inhalt).to_have_value("Wichtige Meldung")
-    absenden.click()
-    expect(melder_seite.get_by_role("status")).to_contain_text("Nr. 1")
+    expect(melder_seite.get_by_test_id("meldung")).to_contain_text("Gespeichert, wird gesendet")
+    expect(inhalt).to_have_value("")
+    assert anzahl() == 0
+    melder_seite.evaluate("window.dispatchEvent(new Event('online'))")
+    expect(melder_seite.get_by_test_id("meldung")).to_contain_text("1 Nachricht nachgereicht (Nr. 1)")
     assert anzahl() == 1
 
 
@@ -126,10 +130,10 @@ def test_verlorene_antwort_ergibt_keine_dublette(melder_seite, waechter):
     an.fill("ELW")
     inhalt.fill("Einmal bitte")
     absenden.click()
-    expect(melder_seite.get_by_text("Nicht übermittelt")).to_be_visible()
+    expect(melder_seite.get_by_test_id("meldung")).to_contain_text("Gespeichert, wird gesendet")
     assert anzahl() == 1
-    absenden.click()
-    expect(melder_seite.get_by_role("status")).to_contain_text("Nr. 1")
+    melder_seite.evaluate("window.dispatchEvent(new Event('online'))")  # zweiter Versuch mit derselben Sende-ID
+    expect(melder_seite.get_by_test_id("meldung")).to_contain_text("1 Nachricht nachgereicht (Nr. 1)")
     assert anzahl() == 1
 
 
@@ -214,7 +218,8 @@ def test_sitzung_laeuft_beim_tippen_ab_text_bleibt(melder_seite, erlaube_401):
     assert anzahl() == 1
 
 
-def test_sitzung_laeuft_bei_der_spracherkennung_ab(melder_seite, erlaube_401):
+def test_sitzung_laeuft_bei_der_spracherkennung_ab(melder_seite, erlaube_401, waechter):
+    waechter.erwarte_puffer()  # der Entwurf im Formular bleibt im Puffer
     an, inhalt, _ = felder(melder_seite)
     inhalt.fill("Schon getippt")
     beende_sitzungen()
@@ -229,8 +234,9 @@ def test_sitzung_beim_laden_der_gesendeten_abgelaufen(melder_seite, erlaube_401)
     expect(zugang_fehlt(melder_seite)).to_be_visible()  # Neuladen ohne Sitzung heißt: neu scannen
 
 
-def test_nach_neuer_anmeldung_nur_die_eigenen_gesendeten(melder_seite, erlaube_401):
+def test_nach_neuer_anmeldung_nur_die_eigenen_gesendeten(melder_seite, erlaube_401, waechter):
     """Meldet sich jemand anderes an, darf die Liste der vorherigen Anmeldung nicht stehen bleiben."""
+    waechter.erwarte_puffer()  # der Entwurf im Formular bleibt im Puffer
     sende_text(melder_seite, "ELW", "Von der alten Anmeldung")
     beende_sitzungen()
     melder_seite.get_by_label("An", exact=True).fill("ELW")
@@ -246,5 +252,9 @@ def test_abmelden_verwirft_das_formular(melder_seite):
     _, inhalt, _ = felder(melder_seite)
     inhalt.fill("Vertraulich")
     melder_seite.get_by_role("button", name="Abmelden").click()
+    # Auch der Entwurf zählt als nicht übermittelt: erst nach der Rückfrage ist er weg, samt Puffer.
+    dialog = melder_seite.get_by_role("alertdialog")
+    expect(dialog).to_contain_text("1 Nachricht nicht übermittelt. Trotzdem abmelden und löschen?")
+    dialog.get_by_role("button", name="Abmelden und löschen").click()
     anmelden(melder_seite, "melder", "Nächste Person", "EA Brand")
     expect(inhalt).to_have_value("")

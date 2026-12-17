@@ -19,6 +19,8 @@ export class ApiError extends Error {
   constructor(
     public status: number,
     message: string,
+    /** Bei 409 auf `anhaenge_streng`: IDs der Uploads, die auf dem ELW fehlen */
+    public fehlende?: string[],
   ) {
     super(message);
   }
@@ -35,25 +37,51 @@ export function sitzungBeendet() {
   abgelaufenHandler();
 }
 
-async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
-  let res: Response;
+/** Grenzen für die Wartezeit auf den ELW. Im schlechten WLAN wartet `fetch` sonst beliebig lange. */
+export const ZEIT_JSON_MS = 20_000;
+export const ZEIT_UPLOAD_MS = 60_000;
+/** Der Verbindungstest soll schnell antworten, sonst sieht der Melder zu spät, dass das ELW fehlt. */
+export const ZEIT_PRUEFUNG_MS = 5_000;
+
+const KEINE_VERBINDUNG = "Keine Verbindung zum ELW";
+const ZEITUEBERSCHREITUNG = "Zeitüberschreitung, keine Antwort vom ELW";
+
+async function request<T>(path: string, init: RequestInit = {}, zeitMs = ZEIT_JSON_MS): Promise<T> {
+  const abbruch = new AbortController();
+  let abgelaufen = false;
+  const timer = setTimeout(() => {
+    abgelaufen = true;
+    abbruch.abort();
+  }, zeitMs);
   try {
-    res = await fetch(path, { credentials: "same-origin", cache: "no-store", ...init });
-  } catch {
-    throw new ApiError(0, "Keine Verbindung zum ELW");
-  }
-  if (!res.ok) {
-    if (res.status === 401) sitzungBeendet();
-    let detail = res.statusText;
+    let res: Response;
     try {
-      const body = await res.json();
-      detail = typeof body.detail === "string" ? body.detail : "Eingabe ungültig. Bitte prüfen: leer oder zu lang?";
+      res = await fetch(path, { credentials: "same-origin", cache: "no-store", ...init, signal: abbruch.signal });
     } catch {
-      /* kein JSON */
+      // Wie „keine Verbindung“: Status 0, damit Aufrufer beides gleich behandeln.
+      throw new ApiError(0, abgelaufen ? ZEITUEBERSCHREITUNG : KEINE_VERBINDUNG);
     }
-    throw new ApiError(res.status, detail);
+    if (!res.ok) {
+      if (res.status === 401) sitzungBeendet();
+      let detail = res.statusText;
+      let fehlende: string[] | undefined;
+      try {
+        const body = await res.json();
+        detail = typeof body.detail === "string" ? body.detail : "Eingabe ungültig. Bitte prüfen: leer oder zu lang?";
+        if (Array.isArray(body.fehlende) && body.fehlende.every((x: unknown) => typeof x === "string")) fehlende = body.fehlende;
+      } catch {
+        /* kein JSON */
+      }
+      throw new ApiError(res.status, detail, fehlende);
+    }
+    return res.status === 204 ? (undefined as T) : await res.json();
+  } catch (e) {
+    // Das Zeitlimit gilt auch für das Lesen des Bodys.
+    if (abgelaufen && !(e instanceof ApiError)) throw new ApiError(0, ZEITUEBERSCHREITUNG);
+    throw e;
+  } finally {
+    clearTimeout(timer);
   }
-  return res.status === 204 ? (undefined as T) : res.json();
 }
 
 const json = (body: unknown): RequestInit => ({
@@ -68,6 +96,8 @@ export const api = {
     const code = zugang();
     return request<Funktion[]>("/api/auth/funktionen", code ? { headers: { "X-Meldi-Zugang": code } } : {});
   },
+  /** Ohne Anmeldung erreichbar. Nur für den Verbindungstest der Warteschlange. */
+  health: () => request<{ ok: boolean; stt_bereit: boolean }>("/api/health", {}, ZEIT_PRUEFUNG_MS),
   me: () => request<Me>("/api/auth/me"),
   login: (name: string, rolle: Rolle, funktion: string | undefined, code: string) =>
     request<Me>("/api/auth/login", json({ name, rolle, funktion, zugang: code })),
@@ -86,16 +116,18 @@ export const api = {
     request<Nachricht>(`/api/messages/${id}/status`, { ...json({ status }), method: "PUT" }),
   anhangUrl: (nachrichtId: number, anhangId: number) => `/api/messages/${nachrichtId}/anhaenge/${anhangId}`,
 
-  transcribe(audio: Blob, field: Feld, aufnahme = "") {
+  /** `sendeId`: Formular, zu dem die Aufnahme gehört. Der Server räumt nach dem Absenden nur dessen Uploads auf. */
+  transcribe(audio: Blob, field: Feld, aufnahme = "", sendeId?: string) {
     const form = new FormData();
     const ext = audio.type.includes("mp4") ? "m4a" : audio.type.includes("ogg") ? "ogg" : "webm";
     form.append("audio", audio, `aufnahme.${ext}`);
     form.append("field", field);
     form.append("aufnahme", aufnahme);
-    return request<TranscribeResult>("/api/speech/transcribe", { method: "POST", body: form });
+    if (sendeId) form.append("sende_id", sendeId);
+    return request<TranscribeResult>("/api/speech/transcribe", { method: "POST", body: form }, ZEIT_UPLOAD_MS);
   },
 
-  ladeFotoHoch(foto: VorbereitetesFoto) {
+  ladeFotoHoch(foto: VorbereitetesFoto, sendeId?: string) {
     const form = new FormData();
     form.append("datei", foto.blob, "foto.jpg");
     if (foto.gps) {
@@ -103,6 +135,7 @@ export const api = {
       form.append("gps_lon", String(foto.gps.lon));
     }
     if (foto.aufgenommenAt) form.append("aufgenommen_at", foto.aufgenommenAt);
-    return request<FotoUpload>("/api/uploads/foto", { method: "POST", body: form });
+    if (sendeId) form.append("sende_id", sendeId);
+    return request<FotoUpload>("/api/uploads/foto", { method: "POST", body: form }, ZEIT_UPLOAD_MS);
   },
 };

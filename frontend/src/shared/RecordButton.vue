@@ -5,8 +5,21 @@ import { fmtSek } from "./format";
 import type { Feld, TranscribeResult } from "./types";
 import { mikrofonVerfuegbar, useRecorder } from "./useRecorder";
 
-const props = defineProps<{ feld: Feld; label?: string }>();
-const emit = defineEmits<{ result: [TranscribeResult]; belegt: [boolean] }>();
+const props = defineProps<{
+  feld: Feld;
+  label?: string;
+  offline?: boolean;
+  /** Sende-ID des Formulars: Der Server ordnet die Aufnahme damit dem Formular zu */
+  sendeId?: string;
+}>();
+/**
+ * `result`: erkannter Text. `aufgenommen`: Das Audio ist da, aber nicht erkannt (ohne Verbindung): Der Aufrufer
+ * hebt es auf und lässt später erkennen.
+ */
+const emit = defineEmits<{ result: [TranscribeResult]; aufgenommen: [Blob, string]; belegt: [boolean] }>();
+
+/** Ohne Verbindung steht kein Empfänger fest, und ein falscher ginge ungeprüft raus: „An“ bleibt gesperrt. */
+const gesperrt = computed(() => !!props.offline && props.feld === "an");
 
 const rec = useRecorder({ maxSekunden: props.feld === "an" ? 10 : 60 });
 const erkennt = ref(false);
@@ -26,6 +39,7 @@ async function klick() {
   }
   fehler.value = null;
   info.value = null;
+  const sendeId = props.sendeId; // das Formular kann sich während der Aufnahme ändern, die Aufnahme gehört zum alten
   let fertig: Promise<Blob | null>;
   startet.value = true;
   try {
@@ -41,14 +55,33 @@ async function klick() {
   startet.value = false;
   const audio = await fertig;
   if (!audio) return;
+  if (props.offline) {
+    emit("aufgenommen", audio, rec.spur.value);
+    info.value = "Aufnahme gespeichert, wird erkannt, sobald das ELW erreichbar ist";
+    return;
+  }
   erkennt.value = true;
   try {
-    const r = await api.transcribe(audio, props.feld, rec.spur.value);
+    const r = await api.transcribe(audio, props.feld, rec.spur.value, sendeId);
     if (!r.text) fehler.value = "Nichts erkannt – bitte nochmal sprechen";
     else info.value = `erkannt in ${fmtSek(r.verarbeitung_sekunden + r.warte_sekunden)} · ${r.modell}`;
     emit("result", r);
   } catch (e) {
-    if (e instanceof ApiError && e.status === 401) fehler.value = "Anmeldung war abgelaufen – bitte nochmal sprechen";
+    // Der Inhalt soll nicht verloren gehen, wenn die Erkennung nicht antwortet, die Sitzung abgelaufen ist oder die
+    // Spracherkennung im ELW ausfällt: Die Aufnahme bleibt erhalten und wird später erkannt. Ein Empfänger lässt sich
+    // nicht nachholen, er muss gewählt oder getippt werden.
+    const status = e instanceof ApiError ? e.status : null;
+    const behaltbar = status === 0 || status === 401 || (status !== null && status >= 500);
+    if (status !== null && behaltbar && props.feld === "inhalt") {
+      emit("aufgenommen", audio, rec.spur.value);
+      info.value =
+        status === 0
+          ? "Keine Verbindung zum ELW. Aufnahme gespeichert, wird später erkannt"
+          : status === 401
+            ? "Anmeldung abgelaufen. Aufnahme gespeichert, wird nach der Anmeldung erkannt"
+            : "Spracherkennung im ELW nicht verfügbar. Aufnahme gespeichert, wird später erkannt";
+    } else if (status === 0) fehler.value = "Keine Verbindung zum ELW. Empfänger bitte wählen oder tippen";
+    else if (status === 401) fehler.value = "Anmeldung war abgelaufen – bitte nochmal sprechen";
     else fehler.value = e instanceof Error ? e.message : "Fehler bei der Erkennung";
   } finally {
     erkennt.value = false;
@@ -62,7 +95,7 @@ async function klick() {
       type="button"
       class="rec-btn"
       :class="phase"
-      :disabled="phase === 'processing' || !!mikrofonVerfuegbar()"
+      :disabled="phase === 'processing' || gesperrt || !!mikrofonVerfuegbar()"
       :aria-label="phase === 'recording' ? 'Aufnahme beenden' : (label ?? 'Sprechen')"
       @click="klick"
     >
@@ -80,7 +113,8 @@ async function klick() {
       </span>
       <span v-if="phase === 'recording'" class="pegel" :style="{ transform: `scaleX(${rec.pegel.value})` }"></span>
     </button>
-    <p v-if="fehler" class="rec-msg fehler">{{ fehler }}</p>
+    <p v-if="gesperrt" class="rec-msg">Ohne Verbindung nicht möglich. Empfänger bitte wählen oder tippen.</p>
+    <p v-else-if="fehler" class="rec-msg fehler">{{ fehler }}</p>
     <p v-else-if="info" class="rec-msg">{{ info }}</p>
   </div>
 </template>

@@ -15,7 +15,8 @@ Für Tests und Übungen ohne echte Daten gelten sie noch nicht. Testserver trotz
   Regeln (zeigen statt verschicken, Ausdrucke vernichten) in die Kurzanleitung aufnehmen.
 - **Datenschutz-Dokumentation** mit der/dem Datenschutzbeauftragten abstimmen: Verzeichnis von Verarbeitungstätigkeiten,
   TOMs, ggf. DSFA. Die Speicherung von Audio und Fotos auf der NAS sowie das Mitlesen auf Privathandys (Beobachter)
-  ausdrücklich aufnehmen, ebenso die Aufbewahrung: Die Nachrichten werden in EDP Web übernommen, Datenbanken und
+  ausdrücklich aufnehmen, ebenso den Offline-Puffer auf den Handys (Klartext im Browser, Löschregeln in
+  [docs/betrieb.md](docs/betrieb.md#datenschutz-im-betrieb)) und die Aufbewahrung: Die Nachrichten werden in EDP Web übernommen, Datenbanken und
   Einsatzablage bleiben auf dem ELW-Rechner und der NAS liegen. Meldi löscht nichts selbst.
 
 ---
@@ -45,6 +46,11 @@ Die Funktionen sind gebaut und automatisch getestet, aber noch nicht auf den Zie
 - Fotos auf Android und iPhone: Landen Kamerafotos wirklich nicht in der Galerie? Liefern die Handys GPS mit? Falls
   nicht: Standort optional über den Browser abfragen
 - Beobachter-Ansicht: Ist die Liste nach Bildschirm-aus oder App-Wechsel wieder aktuell?
+- Offline-Puffer: Funkloch nachstellen (WLAN am Handy aus bzw. Reichweite verlassen): Bleibt Android im WLAN ohne
+  Internet, oder wechselt es auf Mobilfunk und meldet „keine Verbindung“? Landet alles nach der Rückkehr im ELW?
+- Offline-Puffer: Android beendet den Tab im Hintergrund. Sind Entwurf und Warteschlange danach vollständig?
+- Offline-Puffer: iPhone, Blobs in IndexedDB (Aufnahmen, Fotos) nach Neustart von Safari vorhanden?
+- Offline-Puffer: Speicherbedarf mit 10 Einträgen zu je 5 Fotos
 - QR-Code scannen mit der eingebauten Kamera-App (Android, iPhone): Öffnet sich der Link im Standardbrowser? Bleibt
   bei offener Seite der eingegebene Text erhalten, wenn ein neuer Code gescannt wird?
 
@@ -161,7 +167,6 @@ Betriebsart im Startfenster ([Konzept](docs/konzept-fernzugriff.md)). Welcher Mo
 | Gesamtdiktat, aus dem die Felder automatisch erkannt werden | Mit kleinem lokalem LLM. Auf der CPU langsam, Nutzen erst nach dem Praxistest bewerten |
 | Fine-Tuning von Whisper auf eigene Aufnahmen | Lohnt sich, wenn Fachbegriffe bzw. Dialekt im Praxistest schwach bleiben |
 | Live-Transkription während des Sprechens (Streaming) | Komfort. Erhöht Komplexität und CPU-Last |
-| Offline-Puffer auf dem Handy bei Funkloch | Steht im Konflikt zum Datenschutz (Daten auf Privatgeräten). Nur verschlüsselt und kurzlebig, Abwägung nötig |
 | Installierbare PWA (Homescreen-Icon) | Ohne Offline-Cache für Daten |
 | Lagekarte / Abschnittsübersicht | Eigenes Thema, nicht Kern der Melder-Software |
 | Mehrere ELW bzw. Abschnittsleitungen synchronisieren | Erst bei Bedarf |

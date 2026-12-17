@@ -80,9 +80,30 @@ def _frontend_quellen() -> list[Path]:
     return [p for p in (FRONTEND / "src").rglob("*") if p.suffix in {".ts", ".vue"} and not p.name.endswith(".test.ts")]
 
 
+# Wo eine Browser-API ausnahmsweise vorkommen darf (Offline-Puffer der Melder-Seite, siehe docs/plan-offline.md).
+# Test-Dateien (*.test.ts) sind ausgenommen und dürfen fake-indexeddb nutzen.
+ERLAUBT_IN = {
+    "indexedDB": {"melder/puffer.ts"},
+    "serviceWorker": {"melder/main.ts", "melder/sw.ts"},
+}
+
+
 @pytest.mark.parametrize("verboten", ["SpeechRecognition", "localStorage", "sessionStorage", "indexedDB", "serviceWorker"])
 def test_verbotene_browser_apis_nicht_im_quellcode(verboten):
-    assert [p.name for p in _frontend_quellen() if verboten in p.read_text(encoding="utf-8")] == []
+    erlaubt = ERLAUBT_IN.get(verboten, set())
+    funde = [
+        p.relative_to(FRONTEND / "src").as_posix()
+        for p in _frontend_quellen()
+        if verboten in p.read_text(encoding="utf-8") and p.relative_to(FRONTEND / "src").as_posix() not in erlaubt
+    ]
+    assert funde == []
+
+
+def test_puffer_enthaelt_keinen_zugangscode():
+    """Zugangscodes gehören nie in den Puffer, nicht einmal als Verweis auf `shared/zugang.ts`."""
+    puffer = FRONTEND / "src/melder/puffer.ts"
+    if puffer.exists():
+        assert "zugang" not in puffer.read_text(encoding="utf-8").lower()
 
 
 def test_aufnahme_bleibt_roh():

@@ -18,6 +18,14 @@ class AnhangFehler(ValueError):
     """Zu viele Fotos an einer Nachricht."""
 
 
+class AnhaengeFehlen(Exception):
+    """Bei `anhaenge_streng` fehlen Uploads (Serverneustart, neue Anmeldung): Es wird keine Nachricht angelegt."""
+
+    def __init__(self, fehlende: list[str]):
+        super().__init__(f"{len(fehlende)} Anhang/Anhänge nicht auf dem ELW")
+        self.fehlende = fehlende
+
+
 @dataclass
 class Ergebnis:
     nachricht: Nachricht
@@ -46,17 +54,17 @@ def _snapshot(n: Nachricht) -> dict:
     }
 
 
-def _hole_anhaenge(anmeldung: Anmeldung, ids: list[str]) -> tuple[list[ablage.Vorgemerkt], int]:
-    """Gibt die vorhandenen Uploads und die Zahl der fehlenden zurück.
+def _hole_anhaenge(anmeldung: Anmeldung, ids: list[str]) -> tuple[list[ablage.Vorgemerkt], list[str]]:
+    """Gibt die vorhandenen Uploads und die IDs der fehlenden zurück.
 
     Fehlende (Serverneustart, Abmeldung, fremde ID) blockieren das Absenden nicht: Die Nachricht selbst ist
-    wichtiger. Das Fehlen wird im Protokoll und in der Ablage vermerkt.
+    wichtiger. Das Fehlen wird im Protokoll und in der Ablage vermerkt. Nur mit `anhaenge_streng` kommt es zum Fehler.
     """
-    vorgemerkt, fehlend = [], 0
+    vorgemerkt, fehlend = [], []
     for upload_id in dict.fromkeys(ids):  # doppelte IDs ignorieren, Reihenfolge behalten
         v = ablage.hole(anmeldung.id, upload_id)
         if v is None:
-            fehlend += 1
+            fehlend.append(upload_id)
         else:
             vorgemerkt.append(v)
     if sum(v.art == Anhangart.FOTO for v in vorgemerkt) > get_settings().max_fotos:
@@ -86,7 +94,10 @@ def create_nachricht(db: Session, anmeldung: Anmeldung, data: NachrichtCreate) -
         return Ergebnis(vorhanden, neu=False)
 
     beginn = utcnow()
-    vorgemerkt, fehlend = _hole_anhaenge(anmeldung, data.anhaenge)
+    vorgemerkt, fehlende_ids = _hole_anhaenge(anmeldung, data.anhaenge)
+    if fehlende_ids and data.anhaenge_streng:
+        raise AnhaengeFehlen(fehlende_ids)
+    fehlend = len(fehlende_ids)
     # Dateien kopieren und hashen, bevor die Datenbank gesperrt wird (UPDATE der lfd. Nr.).
     bereit = ablage.bereitstellen(vorgemerkt)
     ordner = None
@@ -155,8 +166,9 @@ def create_nachricht(db: Session, anmeldung: Anmeldung, data: NachrichtCreate) -
         db.rollback()
         _entferne(ordner, bereit)
         raise
-    # Übernommene und übrige Uploads dieses Formulars (neu eingesprochen, verworfen) nicht aufbewahren.
-    ablage.verwerfen(anmeldung.id, ids=[v.id for v in vorgemerkt], bis=beginn)
+    # Übernommene und übrige Uploads dieses Formulars (neu eingesprochen, verworfen) nicht aufbewahren. Formulare mit
+    # anderer Sende-ID warten womöglich noch auf ihren Versand und behalten ihre Uploads.
+    ablage.verwerfen(anmeldung.id, ids=[v.id for v in vorgemerkt], bis=beginn, sende_id=data.sende_id)
     return Ergebnis(nachricht, neu=True, fehlende_anhaenge=fehlend)
 
 

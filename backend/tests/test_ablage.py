@@ -1,4 +1,5 @@
 import hashlib
+import io
 import json
 import os
 from datetime import UTC, datetime, timedelta
@@ -6,6 +7,7 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+from PIL import Image
 
 from app.config import get_settings
 from app.db import new_session
@@ -18,9 +20,12 @@ def nachricht(**kw):
     return {"an": "Einsatzleitung", "inhalt": "Feuer unter Kontrolle", **kw}
 
 
-def sprich(client, stt, text: str, feld: str = "inhalt", audio: bytes = b"audio") -> str | None:
+def sprich(
+    client, stt, text: str, feld: str = "inhalt", audio: bytes = b"audio", sende_id: str | None = None
+) -> str | None:
     stt.next_text = text
-    r = client.post("/api/speech/transcribe", data={"field": feld}, files={"audio": ("a.webm", audio, "audio/webm")})
+    daten = {"field": feld, **({"sende_id": sende_id} if sende_id else {})}
+    r = client.post("/api/speech/transcribe", data=daten, files={"audio": ("a.webm", audio, "audio/webm")})
     assert r.status_code == 200, r.text
     return r.json()["aufnahme_id"]
 
@@ -357,3 +362,89 @@ def test_neuaufbau_nach_geloeschtem_ordner(melder, elw, stt, monkeypatch, tmp_pa
     assert elw.put(f"/api/messages/{nid}/status", json={"status": "erledigt"}).status_code == 200
     daten = json.loads((n_ordner / "nachricht.json").read_text(encoding="utf-8"))
     assert daten["status"] == "erledigt" and len(daten["fehlende_dateien"]) == 1
+
+
+# --- Mehrere Formulare je Anmeldung (Offline-Puffer) ---------------------------------------------------------
+
+def foto_hochladen(client, sende_id: str | None = None) -> str:
+    puffer = io.BytesIO()
+    Image.new("RGB", (20, 20), "red").save(puffer, "JPEG")
+    daten = {"sende_id": sende_id} if sende_id else {}
+    r = client.post("/api/uploads/foto", data=daten, files={"datei": ("f.jpg", puffer.getvalue(), "image/jpeg")})
+    assert r.status_code == 201, r.text
+    return r.json()["foto_id"]
+
+
+def test_absenden_verwirft_nur_uploads_des_eigenen_formulars_und_alter_ohne_sende_id(melder, stt):
+    # Formular X wartet noch, Formular Y wird abgesendet
+    fremd_foto = foto_hochladen(melder, "formular-x-0001")
+    fremd_aufnahme = sprich(melder, stt, "Wartet", sende_id="formular-x-0001")
+    alt_ohne = sprich(melder, stt, "Alter Client")  # ohne sende_id, vor dem Absenden hochgeladen
+    uebrig = sprich(melder, stt, "Neu eingesprochen", sende_id="formular-y-0001")  # nicht übernommen
+    eigen = foto_hochladen(melder, "formular-y-0001")
+
+    r = melder.post("/api/messages", json=nachricht(anhaenge=[eigen], sende_id="formular-y-0001"))
+    assert r.status_code == 201 and r.json()["fehlende_anhaenge"] == 0
+
+    d = get_settings().vorlaeufig_dir / "1"
+    uebrig_ids = {p.stem for p in d.glob("*.json")}
+    assert uebrig_ids == {fremd_foto, fremd_aufnahme}  # X bleibt, alles von Y und ohne sende_id ist weg
+    assert alt_ohne not in uebrig_ids and uebrig not in uebrig_ids
+    # X lässt sich danach noch absenden, mit allen Anhängen
+    n = melder.post("/api/messages", json=nachricht(anhaenge=[fremd_foto, fremd_aufnahme], sende_id="formular-x-0001"))
+    assert n.status_code == 201 and n.json()["fehlende_anhaenge"] == 0 and len(n.json()["anhaenge"]) == 2
+
+
+def test_absenden_ohne_sende_id_verwirft_wie_bisher_nur_aeltere_ohne_sende_id(melder, stt):
+    ohne = sprich(melder, stt, "Alt")
+    mit = sprich(melder, stt, "Formular X", sende_id="formular-x-0001")
+    melder.post("/api/messages", json=nachricht())
+    assert {p.stem for p in (get_settings().vorlaeufig_dir / "1").glob("*.json")} == {mit}
+    assert ohne not in vorlaeufig()
+
+
+def test_upload_mit_ungueltiger_sende_id_ergibt_422(melder, stt):
+    stt.next_text = "x"
+    r = melder.post("/api/speech/transcribe", data={"field": "inhalt", "sende_id": "../x"},
+                    files={"audio": ("a.webm", b"audio", "audio/webm")})
+    assert r.status_code == 422
+    r = melder.post("/api/uploads/foto", data={"sende_id": "kurz"}, files={"datei": ("f.jpg", b"x", "image/jpeg")})
+    assert r.status_code == 422
+
+
+def test_streng_ohne_fehlende_anhaenge_wird_angelegt(melder, stt):
+    aufnahme = sprich(melder, stt, "Feuer")
+    r = melder.post("/api/messages", json=nachricht(anhaenge=[aufnahme], anhaenge_streng=True))
+    assert r.status_code == 201 and r.json()["fehlende_anhaenge"] == 0
+
+
+def test_streng_mit_fehlendem_anhang_ergibt_409_und_legt_nichts_an(melder, elw, stt):
+    eigen = sprich(melder, stt, "Feuer")
+    weg = "0" * 32
+    r = melder.post("/api/messages", json=nachricht(
+        anhaenge=[eigen, weg, "1" * 32, weg], anhaenge_streng=True, sende_id="streng-0001"
+    ))
+    assert r.status_code == 409
+    assert isinstance(r.json()["detail"], str)
+    assert r.json()["fehlende"] == [weg, "1" * 32]
+    assert elw.get("/api/messages").json() == []
+    assert not [p for p in get_settings().ablage_root.iterdir() if p.name != ablage.SENDEN]
+    assert vorlaeufig() != []  # der vorhandene Upload bleibt für den nächsten Versuch
+    # Ohne streng kommt dieselbe Nachricht an und meldet die fehlenden
+    ok = melder.post("/api/messages", json=nachricht(anhaenge=[eigen, weg], sende_id="streng-0001"))
+    assert ok.status_code == 201 and ok.json()["fehlende_anhaenge"] == 1
+
+
+def test_streng_mit_fremdem_anhang_ergibt_409(melder, melder2, stt):
+    fremd = sprich(melder2, stt, "Feuer")
+    r = melder.post("/api/messages", json=nachricht(anhaenge=[fremd], anhaenge_streng=True))
+    assert r.status_code == 409 and r.json()["fehlende"] == [fremd]
+
+
+def test_wiederholte_sende_id_prueft_auch_streng_nicht_noch_einmal(melder, stt):
+    aufnahme = sprich(melder, stt, "Feuer")
+    body = nachricht(anhaenge=[aufnahme], anhaenge_streng=True, sende_id="streng-0002")
+    assert melder.post("/api/messages", json=body).status_code == 201
+    # Der Upload ist übernommen und damit weg: Die Wiederholung ist trotzdem 200, nicht 409
+    zweite = melder.post("/api/messages", json=body)
+    assert zweite.status_code == 200 and zweite.json()["lfd_nr"] == 1

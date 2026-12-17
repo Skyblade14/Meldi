@@ -7,6 +7,7 @@ from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile, s
 
 from app.api.deps import DB, CurrentAnmeldung, MeldeAnmeldung
 from app.config import get_settings
+from app.schemas.message import SENDE_ID_MUSTER
 from app.services import ablage
 from app.schemas.speech import FunktionVorschlag, SttStatus, TranscribeOut
 from app.stt.base import AudioDecodeError, AudioTooLongError, SpeechToText, Transcript
@@ -40,6 +41,7 @@ async def transcribe(
     audio: Annotated[UploadFile, File()],
     field: Annotated[Literal["an", "inhalt"], Form()],
     aufnahme: Annotated[str, Form(max_length=500)] = "",
+    sende_id: Annotated[str | None, Form(pattern=SENDE_ID_MUSTER)] = None,
 ) -> TranscribeOut:
     stt = _stt(request)
     if stt is None:
@@ -76,7 +78,7 @@ async def transcribe(
         # Für die Einsatzablage; landet erst beim Absenden bei der Nachricht.
         ext = _EXT.get((audio.content_type or "").split(";")[0].strip().lower(), "bin")
         aufnahme_id = ablage.vormerken(
-            anmeldung.id, art="audio", feld=field, ext=ext, data=data,
+            anmeldung.id, art="audio", feld=field, ext=ext, data=data, sende_id=sende_id,
             meta={"text": result.text, "rohtext": result.raw_text, "modell": result.model,
                   "audio_sekunden": round(result.audio_seconds, 1)},
         )

@@ -1,0 +1,562 @@
+"""Offline-Puffer der Melder-Seite: erfassen ohne Verbindung zum ELW, nachreichen nach der Rückkehr.
+
+„Verbindung weg“ heißt hier: Der Browser ist im WLAN, aber der ELW-Rechner antwortet nicht. Alle Anfragen an /api
+brechen ab. Die Rückkehr löst der Test mit dem `online`-Ereignis aus, statt 15 s auf den Zeitgeber zu warten.
+"""
+
+import pytest
+from playwright.sync_api import BrowserContext, Page, Route, expect
+
+from app.db import new_session
+from app.models import Einsatz, Nachricht
+from app.services.seed import neuer_einsatz
+from tests.conftest import code
+from tests.ui.conftest import PUFFER_JS, beende_sitzungen, jpeg, oeffnen, spreche, warte_bis, zugang_fehlt
+
+pytestmark = pytest.mark.ui
+
+GESPEICHERT = "Gespeichert, wird gesendet, sobald das ELW erreichbar ist"
+ABGEBROCHEN = r"ERR_FAILED|Load failed|Fetch API cannot load"
+ANMELDEN = {"name": "Anmelden", "exact": True}
+
+# Beide Speicher des Puffers: Einträge und die gespeicherte Anmeldung. Nur die Anzahl, nie der Inhalt.
+ANZAHL_ALLES_JS = """
+() => new Promise((ok, fehler) => {
+  const anfrage = indexedDB.open("meldi-melder");
+  anfrage.onerror = () => fehler(anfrage.error);
+  anfrage.onsuccess = () => {
+    const db = anfrage.result;
+    const namen = [...db.objectStoreNames];
+    if (!namen.length) { db.close(); return ok({}); }
+    const tx = db.transaction(namen, "readonly");
+    const ergebnis = {};
+    for (const name of namen) {
+      const z = tx.objectStore(name).count();
+      z.onsuccess = () => { ergebnis[name] = z.result; };
+    }
+    tx.oncomplete = () => { db.close(); ok(ergebnis); };
+    tx.onerror = () => fehler(tx.error);
+  };
+})
+"""
+
+
+# Schlüssel des Stores „sitzung“ und die Felder der Abmeldemarke, nie Werte außer der Marke selbst
+SITZUNG_JS = """
+() => new Promise((ok, fehler) => {
+  const anfrage = indexedDB.open("meldi-melder");
+  anfrage.onerror = () => fehler(anfrage.error);
+  anfrage.onsuccess = () => {
+    const db = anfrage.result;
+    const store = db.transaction("sitzung", "readonly").objectStore("sitzung");
+    const schluessel = store.getAllKeys();
+    schluessel.onsuccess = () => {
+      const marke = store.get("abgemeldet");
+      marke.onsuccess = () => { db.close(); ok({ schluessel: schluessel.result, marke: marke.result ? Object.keys(marke.result) : null }); };
+    };
+  };
+})
+"""
+
+
+@pytest.fixture(autouse=True)
+def abgebrochene_anfragen(waechter):
+    waechter.erlaube(ABGEBROCHEN)
+
+
+class Funkloch:
+    """Der ELW antwortet nicht. Der Browser selbst merkt nichts davon, bis eine Anfrage scheitert."""
+
+    muster = "**/api/**"
+
+    def __init__(self, page: Page) -> None:
+        self.page = page
+        self.context: BrowserContext = page.context
+
+    def _abbrechen(self, route: Route) -> None:
+        route.abort()
+
+    def beginne(self) -> None:
+        self.context.route(self.muster, self._abbrechen)
+        self.page.evaluate("window.dispatchEvent(new Event('offline'))")  # Anlass für die Prüfung beim ELW
+        expect(self.page.get_by_test_id("offline-leiste")).to_have_text("Keine Verbindung zum ELW, Nachrichten werden gesammelt")
+
+    def ende(self) -> None:
+        self.context.unroute(self.muster, self._abbrechen)
+        melde_rueckkehr(self.page)
+        expect(self.page.get_by_test_id("offline-leiste")).to_have_count(0)
+
+
+def melde_rueckkehr(page: Page) -> None:
+    page.evaluate("window.dispatchEvent(new Event('online'))")
+
+
+def felder(page: Page):
+    return page.get_by_label("An", exact=True), page.get_by_label("Inhalt", exact=True), page.get_by_role("button", name="Absenden")
+
+
+def eintraege(page: Page):
+    return page.get_by_test_id("puffer-eintrag")
+
+
+def puffer_anzahl(page: Page) -> int:
+    return page.evaluate(PUFFER_JS)
+
+
+def warte_auf_leeren_puffer(page: Page) -> None:
+    warte_bis(page, lambda: puffer_anzahl(page) == 0)
+
+
+def sende_offline(page: Page, an: str, inhalt: str, erwartet: int) -> None:
+    a, i, absenden = felder(page)
+    a.fill(an)
+    i.fill(inhalt)
+    absenden.click()
+    expect(page.get_by_test_id("meldung")).to_have_text(GESPEICHERT + "OK")
+    expect(a).to_have_value("")  # das Formular ist sofort frei
+    expect(i).to_have_value("")
+    expect(eintraege(page)).to_have_count(erwartet)
+
+
+def nachrichten() -> list[Nachricht]:
+    with new_session() as db:
+        liste = db.query(Nachricht).order_by(Nachricht.lfd_nr).all()
+        for n in liste:
+            _ = n.anhaenge
+        return liste
+
+
+# --- Absenden ohne Verbindung ---
+
+
+def test_zwei_nachrichten_ohne_verbindung_kommen_nach_der_rueckkehr_an(melder_seite, elw_seite):
+    funkloch = Funkloch(melder_seite)
+    funkloch.beginne()
+    sende_offline(melder_seite, "Einsatzleitung", "Erste im Funkloch", 1)
+    sende_offline(melder_seite, "ELW", "Zweite im Funkloch", 2)
+    expect(eintraege(melder_seite).first).to_contain_text("Wartet · abgesendet")
+    expect(elw_seite.get_by_test_id("nachricht-zeile")).to_have_count(0)
+
+    funkloch.ende()
+    zeilen = elw_seite.get_by_test_id("nachricht-zeile")
+    expect(zeilen).to_have_count(2)
+    expect(zeilen.first).to_contain_text("Zweite im Funkloch")  # die älteste ging zuerst raus
+    expect(melder_seite.get_by_test_id("meldung")).to_contain_text("2 Nachrichten nachgereicht (Nr. 1, 2)")
+    expect(eintraege(melder_seite)).to_have_count(0)
+    expect(melder_seite.locator(".gesendet article")).to_have_count(2)
+    warte_auf_leeren_puffer(melder_seite)
+
+    erste, zweite = nachrichten()
+    assert (erste.inhalt, zweite.inhalt) == ("Erste im Funkloch", "Zweite im Funkloch")
+    for n in (erste, zweite):
+        assert n.abgesendet_at is not None
+        assert n.abgesendet_at < n.eingang_at  # am Handy vor dem Eingang im ELW abgesendet
+        assert n.uhr_abweichung_s is not None
+
+
+def test_auch_ohne_vorherige_pruefung_wird_der_netzfehler_zum_wartenden_eintrag(melder_seite, elw_seite):
+    """Das Handy weiß noch nichts vom Funkloch: Das Senden scheitert ohne Antwort, nichts geht verloren."""
+    melder_seite.context.route("**/api/messages", lambda r: r.abort())
+    a, i, absenden = felder(melder_seite)
+    a.fill("ELW")
+    i.fill("Mitten im Absenden weg")
+    absenden.click()
+    expect(melder_seite.get_by_test_id("meldung")).to_contain_text(GESPEICHERT)
+    expect(melder_seite.get_by_test_id("offline-leiste")).to_be_visible()
+    expect(melder_seite.locator("p.fehler")).to_have_count(0)
+    expect(eintraege(melder_seite)).to_have_count(1)
+
+    melder_seite.context.unroute_all()
+    melde_rueckkehr(melder_seite)
+    expect(elw_seite.get_by_test_id("nachricht-zeile")).to_contain_text("Mitten im Absenden weg")
+    expect(eintraege(melder_seite)).to_have_count(0)
+
+
+def test_empfaenger_ohne_verbindung_nur_per_knopf_oder_tippen(melder_seite):
+    funkloch = Funkloch(melder_seite)
+    funkloch.beginne()
+    sprechen = melder_seite.get_by_role("button", name="Empfänger sprechen")
+    expect(sprechen).to_be_disabled()
+    expect(melder_seite.get_by_text("Ohne Verbindung nicht möglich")).to_be_visible()
+    knoepfe = melder_seite.get_by_test_id("an-funktionen")
+    expect(knoepfe.get_by_role("button", name="EA Brand")).to_have_count(0)  # nicht die eigene Funktion
+    knoepfe.get_by_role("button", name="EA Atemschutz").click()
+    an = melder_seite.get_by_label("An", exact=True)
+    expect(an).to_have_value("EA Atemschutz")
+    an.fill("Freitext")
+    expect(an).to_have_value("Freitext")
+    funkloch.ende()
+    expect(knoepfe).to_have_count(0)
+    expect(sprechen).to_be_enabled()
+    an.fill("")  # kein Entwurf zurücklassen
+    warte_auf_leeren_puffer(melder_seite)
+
+
+# --- Aufnahme ---
+
+
+def test_aufnahme_ohne_verbindung_wird_nach_der_rueckkehr_erkannt(melder_seite, elw_seite, stt):
+    stt.antworten = ["Feuer im Keller."]
+    funkloch = Funkloch(melder_seite)
+    funkloch.beginne()
+    a, i, absenden = felder(melder_seite)
+    a.fill("Einsatzleitung")
+    i.fill("Lage:")
+    spreche(melder_seite, "Inhalt sprechen")
+    expect(i).to_have_value("Lage: [Aufnahme 1]")
+    absenden.click()
+    expect(melder_seite.get_by_test_id("meldung")).to_contain_text(GESPEICHERT)
+    expect(eintraege(melder_seite)).to_contain_text("1 Aufnahme")
+
+    funkloch.ende()
+    zeile = elw_seite.get_by_test_id("nachricht-zeile")
+    expect(zeile).to_contain_text("Lage: Feuer im Keller.")
+    zeile.click()
+    expect(elw_seite.locator(".detail").get_by_test_id("nicht-geprueft-inhalt")).to_have_text(
+        "Text automatisch erkannt, vom Melder nicht geprüft"
+    )
+    warte_auf_leeren_puffer(melder_seite)
+    (n,) = nachrichten()
+    assert n.eingabe["inhalt"]["geprueft"] is False
+    assert [x.art for x in n.anhaenge] == ["audio"]
+
+
+def test_inhalt_sprechen_kurz_nach_dem_verbindungsverlust_geht_nicht_verloren(melder_seite, stt):
+    """Die Erkennung scheitert ohne Antwort: Aus der Aufnahme wird ein Platzhalter statt einer Fehlermeldung."""
+    melder_seite.context.route("**/api/speech/transcribe", lambda r: r.abort())
+    spreche(melder_seite, "Inhalt sprechen")
+    expect(melder_seite.get_by_label("Inhalt", exact=True)).to_have_value("[Aufnahme 1]")
+    expect(melder_seite.locator(".rec-msg.fehler")).to_have_count(0)
+    melder_seite.get_by_role("button", name="Inhalt leeren").click()  # kein Entwurf zurücklassen
+    warte_auf_leeren_puffer(melder_seite)
+
+
+# --- Entwurf ---
+
+
+def test_entwurf_mit_foto_ueberlebt_das_neuladen(melder_seite, elw_seite, tmp_path):
+    a, i, absenden = felder(melder_seite)
+    a.fill("ELW")
+    i.fill("Lagebild folgt")
+    melder_seite.set_input_files("input[type=file]", jpeg(tmp_path / "lage.jpg"))
+    expect(melder_seite.locator(".fotos .status")).to_have_count(0)
+    warte_bis(melder_seite, lambda: puffer_anzahl(melder_seite) == 1)
+
+    melder_seite.reload()
+    zeile = eintraege(melder_seite)
+    expect(zeile).to_have_count(1)
+    expect(zeile).to_contain_text("Entwurf")
+    expect(zeile).to_contain_text("an ELW")
+    expect(zeile).to_contain_text("1 Foto")
+    expect(a).to_have_value("")  # das neue Formular ist leer, der Entwurf wartet in der Liste
+
+    zeile.get_by_role("button", name="Öffnen").click()
+    expect(a).to_have_value("ELW")
+    expect(i).to_have_value("Lagebild folgt")
+    expect(melder_seite.get_by_test_id("foto-kachel")).to_have_count(1)
+    expect(melder_seite.get_by_test_id("foto-kachel").locator("img")).to_be_visible()
+    expect(eintraege(melder_seite)).to_have_count(0)  # der geöffnete Entwurf ist jetzt das Formular
+    expect(absenden).to_be_enabled()
+    absenden.click()
+    expect(melder_seite.get_by_role("status")).to_contain_text("Nr. 1")
+    expect(elw_seite.get_by_test_id("nachricht-zeile")).to_contain_text("Lagebild folgt")
+    (n,) = nachrichten()
+    assert [x.art for x in n.anhaenge] == ["foto"]
+    warte_auf_leeren_puffer(melder_seite)
+
+
+def test_foto_ohne_verbindung_bleibt_im_puffer_und_geht_nachgereicht_raus(melder_seite, tmp_path):
+    funkloch = Funkloch(melder_seite)
+    funkloch.beginne()
+    a, i, absenden = felder(melder_seite)
+    a.fill("ELW")
+    i.fill("Foto aus dem Funkloch")
+    melder_seite.set_input_files("input[type=file]", jpeg(tmp_path / "lage.jpg", gps=True))
+    expect(melder_seite.get_by_test_id("foto-kachel").locator("img")).to_be_visible()
+    expect(melder_seite.locator(".fotos li.fehler")).to_have_count(0)  # kein roter Fehler
+    expect(absenden).to_be_enabled()  # und kein Sperrgrund
+    absenden.click()
+    expect(eintraege(melder_seite)).to_contain_text("1 Foto")
+    funkloch.ende()
+    expect(eintraege(melder_seite)).to_have_count(0)
+    warte_auf_leeren_puffer(melder_seite)
+    (n,) = nachrichten()
+    (foto,) = n.anhaenge
+    assert foto.art == "foto"
+    assert foto.meta["gps"] == pytest.approx({"lat": 52.52, "lon": 13.405})
+
+
+def test_offener_eintrag_ersetzt_das_formular_und_sichert_es_als_entwurf(melder_seite):
+    funkloch = Funkloch(melder_seite)
+    funkloch.beginne()
+    sende_offline(melder_seite, "ELW", "Wartet", 1)
+    a, i, _ = felder(melder_seite)
+    a.fill("Polizei")
+    i.fill("Halber Gedanke")
+    eintraege(melder_seite).get_by_role("button", name="Öffnen").click()
+    expect(a).to_have_value("ELW")
+    expect(i).to_have_value("Wartet")
+    zeile = eintraege(melder_seite)
+    expect(zeile).to_have_count(1)
+    expect(zeile).to_contain_text("Entwurf")
+    expect(zeile).to_contain_text("an Polizei")
+    zeile.get_by_role("button", name="Löschen").click()
+    zeile.get_by_role("button", name="Ja, löschen").click()
+    expect(eintraege(melder_seite)).to_have_count(0)
+    # Das geöffnete Formular bleibt, bis es gesendet oder geleert ist.
+    felder(melder_seite)[2].click()
+    expect(melder_seite.get_by_test_id("meldung")).to_contain_text(GESPEICHERT)
+    funkloch.ende()
+    expect(eintraege(melder_seite)).to_have_count(0)
+    warte_auf_leeren_puffer(melder_seite)
+    assert [n.inhalt for n in nachrichten()] == ["Wartet"]
+
+
+def test_jetzt_senden_aus_der_liste(melder_seite, elw_seite):
+    funkloch = Funkloch(melder_seite)
+    funkloch.beginne()
+    sende_offline(melder_seite, "ELW", "Per Knopf", 1)
+    # Die Verbindung ist zurück, das Handy hat es noch nicht gemerkt (kein Ereignis).
+    melder_seite.context.unroute(Funkloch.muster, funkloch._abbrechen)
+    eintraege(melder_seite).get_by_role("button", name="Jetzt senden").click()
+    expect(elw_seite.get_by_test_id("nachricht-zeile")).to_contain_text("Per Knopf")
+    expect(eintraege(melder_seite)).to_have_count(0)
+    expect(melder_seite.get_by_test_id("offline-leiste")).to_have_count(0)
+    warte_auf_leeren_puffer(melder_seite)
+
+
+# --- Anmeldung, Abmelden, Einsatz ---
+
+
+def lade_login_neu(page: Page, name: str, funktion: str) -> None:
+    expect(page.get_by_role("heading", name="Anmelden als Melder")).to_be_visible()
+    page.get_by_label("Name").fill(name)
+    page.get_by_label("Funktion").fill(funktion)
+    page.get_by_role("button", **ANMELDEN).click()
+
+
+def test_ablauf_der_sitzung_im_funkloch_dann_neuanmeldung_ohne_doppelte(melder_seite, waechter):
+    waechter.erlaube(r"status of 401")
+    funkloch = Funkloch(melder_seite)
+    funkloch.beginne()
+    sende_offline(melder_seite, "ELW", "Einmal bitte", 1)
+
+    # Die Nachricht kommt beim Server an, die Antwort geht verloren: Das Handy weiß es nicht.
+    def antwort_geht_verloren(route: Route) -> None:
+        if route.request.method == "POST" and route.request.url.endswith("/api/messages"):
+            route.fetch()  # der Server speichert
+            route.abort()
+        else:
+            route.continue_()
+
+    melder_seite.context.unroute(Funkloch.muster, funkloch._abbrechen)
+    melder_seite.context.route(Funkloch.muster, antwort_geht_verloren)
+    melde_rueckkehr(melder_seite)
+    warte_bis(melder_seite, lambda: len(nachrichten()) == 1)
+    expect(eintraege(melder_seite)).to_have_count(1)  # nicht bestätigt, bleibt im Puffer
+
+    # Inzwischen läuft die Sitzung ab.
+    melder_seite.context.unroute(Funkloch.muster, antwort_geht_verloren)
+    beende_sitzungen()
+    melde_rueckkehr(melder_seite)
+    expect(melder_seite.get_by_text("Anmeldung abgelaufen")).to_be_visible()
+    expect(melder_seite.get_by_test_id("offline-leiste")).to_have_count(0)
+
+    lade_login_neu(melder_seite, "Max Melder", "EA Brand")
+    expect(eintraege(melder_seite)).to_have_count(0)
+    expect(melder_seite.get_by_test_id("meldung")).to_contain_text("1 Nachricht nachgereicht")
+    assert len(nachrichten()) == 1  # über die neue Anmeldung als Duplikat erkannt, nicht doppelt gespeichert
+    warte_auf_leeren_puffer(melder_seite)
+
+
+def fremde_nachricht_im_puffer(melder_seite: Page) -> Funkloch:
+    """Max Melder hat im Funkloch eine Nachricht gesammelt, dann läuft die Sitzung ab."""
+    funkloch = Funkloch(melder_seite)
+    funkloch.beginne()
+    sende_offline(melder_seite, "ELW", "Von Max", 1)
+    beende_sitzungen()
+    return funkloch
+
+
+def test_andere_person_loeschen(melder_seite, waechter):
+    waechter.erlaube(r"status of 401")
+    funkloch = fremde_nachricht_im_puffer(melder_seite)
+    funkloch.ende()
+    lade_login_neu(melder_seite, "Anna Anders", "EA Wasserversorgung")
+    dialog = melder_seite.get_by_role("alertdialog")
+    expect(dialog).to_contain_text("1 Nachricht von Max Melder (EA Brand). Als Max Melder neu anmelden, oder löschen?")
+    dialog.get_by_role("button", name="Löschen").click()
+    expect(dialog).to_have_count(0)
+    expect(melder_seite.get_by_role("button", name="Abmelden")).to_be_visible()
+    expect(eintraege(melder_seite)).to_have_count(0)
+    warte_auf_leeren_puffer(melder_seite)
+    assert nachrichten() == []  # nie unter fremdem Namen gesendet
+
+
+def test_andere_person_neu_anmelden(melder_seite, waechter):
+    waechter.erlaube(r"status of 401")
+    funkloch = fremde_nachricht_im_puffer(melder_seite)
+    funkloch.ende()
+    lade_login_neu(melder_seite, "Anna Anders", "EA Wasserversorgung")
+    melder_seite.get_by_role("alertdialog").get_by_role("button", name="Als Max Melder neu anmelden").click()
+    expect(melder_seite.get_by_role("heading", name="Anmelden als Melder")).to_be_visible()
+    expect(melder_seite.get_by_label("Name")).to_have_value("Max Melder")
+    expect(melder_seite.get_by_label("Funktion")).to_have_value("EA Brand")
+    assert nachrichten() == []  # bisher nichts gesendet
+    melder_seite.get_by_role("button", **ANMELDEN).click()
+    expect(melder_seite.get_by_test_id("meldung")).to_contain_text("1 Nachricht nachgereicht")
+    (n,) = nachrichten()
+    assert (n.von_user.name, n.inhalt) == ("Max Melder", "Von Max")
+    warte_auf_leeren_puffer(melder_seite)
+
+
+def test_abmelden_mit_offenen_eintraegen_fragt_nach_und_leert_den_puffer(melder_seite):
+    funkloch = Funkloch(melder_seite)
+    funkloch.beginne()
+    sende_offline(melder_seite, "ELW", "Eins", 1)
+    sende_offline(melder_seite, "ELW", "Zwei", 2)
+    abmelden = melder_seite.get_by_role("button", name="Abmelden")
+    dialog = melder_seite.get_by_role("alertdialog")
+
+    abmelden.click()
+    expect(dialog).to_contain_text("2 Nachrichten nicht übermittelt. Trotzdem abmelden und löschen?")
+    dialog.get_by_role("button", name="Abbrechen").click()
+    expect(dialog).to_have_count(0)
+    expect(abmelden).to_be_visible()
+    expect(eintraege(melder_seite)).to_have_count(2)
+
+    abmelden.click()
+    dialog.get_by_role("button", name="Abmelden und löschen").click()
+    expect(melder_seite.get_by_role("heading", name="Anmelden als Melder")).to_be_visible()
+    # Ohne Verbindung bleibt nur die Marke „abgemeldet“, ohne Name und Funktion
+    warte_bis(melder_seite, lambda: melder_seite.evaluate(ANZAHL_ALLES_JS) == {"eintraege": 0, "sitzung": 1})
+    assert melder_seite.evaluate(SITZUNG_JS) == {"schluessel": ["abgemeldet"], "marke": ["zeit"]}
+    assert nachrichten() == []
+
+
+def test_abmelden_ohne_offene_eintraege_fragt_nicht_und_loescht_die_gespeicherte_anmeldung(melder_seite):
+    warte_bis(melder_seite, lambda: melder_seite.evaluate(ANZAHL_ALLES_JS).get("sitzung") == 1)
+    melder_seite.get_by_role("button", name="Abmelden").click()
+    expect(melder_seite.get_by_role("heading", name="Anmelden als Melder")).to_be_visible()
+    expect(melder_seite.get_by_role("alertdialog")).to_have_count(0)
+    warte_bis(melder_seite, lambda: melder_seite.evaluate(ANZAHL_ALLES_JS) == {"eintraege": 0, "sitzung": 0})
+
+
+def test_anderer_einsatz_verwirft_die_eintraege_mit_hinweis(melder_seite, waechter):
+    waechter.erlaube(r"status of 401")
+    waechter.erlaube(r"status of 403 .*/api/auth/funktionen")  # der alte Code, bis der neue gescannt ist
+    funkloch = Funkloch(melder_seite)
+    funkloch.beginne()
+    sende_offline(melder_seite, "ELW", "Aus dem alten Einsatz", 1)
+    # Der Einsatz ist zu Ende, ein neuer läuft mit neuen Codes. Die alte Sitzung gilt nicht mehr.
+    with new_session() as db:
+        neuer_einsatz(db, "Zweiter Einsatz")
+    beende_sitzungen()
+    funkloch.ende()
+    expect(zugang_fehlt(melder_seite)).to_contain_text("ungültig oder ersetzt")  # die alten Codes gelten nicht mehr
+
+    melder_seite.goto(f"/melder/#z={code('melder')}")  # der neue QR-Code, ohne Neuladen
+    lade_login_neu(melder_seite, "Max Melder", "EA Brand")
+    expect(melder_seite.get_by_test_id("hinweis")).to_contain_text(
+        "1 nicht übermittelte Nachricht aus einem beendeten Einsatz verworfen"
+    )
+    expect(melder_seite.get_by_role("alertdialog")).to_have_count(0)  # eigener Name, aber anderer Einsatz: nur Hinweis
+    expect(eintraege(melder_seite)).to_have_count(0)
+    warte_auf_leeren_puffer(melder_seite)
+    assert nachrichten() == []
+    with new_session() as db:
+        assert db.query(Einsatz).filter(Einsatz.ende.is_(None)).count() == 1
+
+
+# --- Abmelden ohne Verbindung ---
+
+
+def server_kennt_sitzung(page: Page) -> bool:
+    """Gilt das Cookie des Browsers auf dem Server noch? Am Browser vorbei gefragt, das Funkloch betrifft nur ihn."""
+    return page.context.request.get("/api/auth/me").status == 200
+
+
+def test_abmelden_ohne_verbindung_beendet_die_serversitzung_nach_der_rueckkehr(melder_seite, waechter):
+    funkloch = Funkloch(melder_seite)
+    funkloch.beginne()
+    melder_seite.get_by_role("button", name="Abmelden").click()
+    expect(melder_seite.get_by_role("heading", name="Anmelden als Melder")).to_be_visible()
+    assert server_kennt_sitzung(melder_seite)  # das ELW hat nichts davon erfahren
+    warte_bis(melder_seite, lambda: melder_seite.evaluate(SITZUNG_JS)["schluessel"] == ["abgemeldet"])
+
+    funkloch.context.unroute(Funkloch.muster, funkloch._abbrechen)
+    melde_rueckkehr(melder_seite)
+    warte_bis(melder_seite, lambda: not server_kennt_sitzung(melder_seite))
+    warte_bis(melder_seite, lambda: melder_seite.evaluate(SITZUNG_JS)["schluessel"] == [])
+
+
+def test_neuladen_nach_abmelden_ohne_verbindung_zeigt_den_login_statt_der_alten_anmeldung(melder_seite, waechter):
+    funkloch = Funkloch(melder_seite)
+    funkloch.beginne()
+    melder_seite.get_by_role("button", name="Abmelden").click()
+    expect(melder_seite.get_by_role("heading", name="Anmelden als Melder")).to_be_visible()
+    assert server_kennt_sitzung(melder_seite)
+
+    # Das ELW ist wieder da, aber die Seite hat es noch nicht bemerkt: Neuladen vor dem nächsten Versuch
+    funkloch.context.unroute(Funkloch.muster, funkloch._abbrechen)
+    melder_seite.goto("about:blank")  # sonst bliebe es beim Wechsel des Fragments ohne Neuladen
+    oeffnen(melder_seite, "melder")  # wie nach erneutem Scan, der Code steht nur in der Adresse
+    expect(melder_seite.get_by_role("heading", name="Anmelden als Melder")).to_be_visible()
+    expect(melder_seite.get_by_role("button", name="Abmelden")).to_have_count(0)
+    assert not server_kennt_sitzung(melder_seite)
+    warte_bis(melder_seite, lambda: melder_seite.evaluate(SITZUNG_JS)["schluessel"] == [])
+
+
+# --- Anhänge fehlen auf dem ELW ---
+
+
+def test_fehlt_dem_elw_das_foto_wird_es_vom_handy_neu_hochgeladen(melder_seite, elw_seite, tmp_path, waechter):
+    from app.services import ablage
+
+    waechter.erlaube(r"status of 409")
+    a, i, absenden = felder(melder_seite)
+    a.fill("ELW")
+    i.fill("Lagebild folgt")
+    melder_seite.set_input_files("input[type=file]", jpeg(tmp_path / "lage.jpg"))
+    expect(melder_seite.get_by_test_id("foto-kachel").locator("img")).to_be_visible()
+    expect(melder_seite.locator(".fotos .status")).to_have_count(0)  # hochgeladen
+    ablage.aufraeumen()  # wie nach einem Neustart des Servers: Die vorläufigen Uploads sind weg
+
+    absenden.click()
+    expect(melder_seite.get_by_test_id("meldung")).to_contain_text("erneut")
+    expect(melder_seite.get_by_test_id("meldung")).to_contain_text("1 Nachricht nachgereicht")
+    expect(melder_seite.get_by_test_id("meldung-fehlende")).to_have_count(0)
+    expect(elw_seite.get_by_test_id("nachricht-zeile")).to_contain_text("Lagebild folgt")
+    (n,) = nachrichten()
+    assert [x.art for x in n.anhaenge] == ["foto"]  # kam mit dem Foto an, nicht ohne
+    warte_auf_leeren_puffer(melder_seite)
+
+
+# --- Spracherkennung im ELW fällt aus ---
+
+
+def test_ausfall_der_erkennung_zeigt_einen_hinweis_und_der_eintrag_geht_spaeter_raus(melder_seite, elw_seite, stt, waechter):
+    waechter.erlaube(r"status of 503")
+    stt.antworten = ["Feuer im Keller."]
+    funkloch = Funkloch(melder_seite)
+    funkloch.beginne()
+    a, i, absenden = felder(melder_seite)
+    a.fill("Einsatzleitung")
+    spreche(melder_seite, "Inhalt sprechen")
+    expect(i).to_have_value("[Aufnahme 1]")
+    absenden.click()
+    expect(eintraege(melder_seite)).to_have_count(1)
+
+    ausfall = lambda r: r.fulfill(status=503, json={"detail": "Spracherkennung nicht verfügbar – bitte tippen"})  # noqa: E731
+    melder_seite.context.route("**/api/speech/transcribe", ausfall)
+    funkloch.ende()
+    zeile = eintraege(melder_seite)
+    expect(zeile).to_contain_text("Spracherkennung im ELW nicht verfügbar, wird erneut versucht")
+    expect(zeile).to_have_attribute("data-zustand", "wartet")
+    assert nachrichten() == []
+
+    melder_seite.context.unroute("**/api/speech/transcribe", ausfall)
+    melde_rueckkehr(melder_seite)
+    expect(eintraege(melder_seite)).to_have_count(0)
+    expect(elw_seite.get_by_test_id("nachricht-zeile")).to_contain_text("Feuer im Keller.")
+    warte_auf_leeren_puffer(melder_seite)

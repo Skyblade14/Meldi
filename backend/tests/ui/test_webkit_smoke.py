@@ -4,11 +4,12 @@ Unter Linux braucht WebKit Systembibliotheken: sudo .venv/bin/playwright install
 """
 
 import os
+from pathlib import Path
 
 import pytest
 from playwright.sync_api import Error, expect
 
-from tests.ui.conftest import IPHONE, anmelden, sende_text
+from tests.ui.conftest import IPHONE, anmelden, jpeg, sende_text
 
 pytestmark = pytest.mark.ui
 
@@ -42,8 +43,15 @@ def webkit(playwright):
 def iphone(webkit, server, waechter, playwright):
     contexts = []
 
-    def oeffnen():
-        context = webkit.new_context(base_url=server.url, **playwright.devices[IPHONE])
+    def oeffnen(profil: Path | None = None):
+        if profil:
+            # Ein flüchtiger WebKit-Kontext von Playwright lehnt Blobs in IndexedDB ab, Safari mit Profil nimmt sie an.
+            geraet = {k: v for k, v in playwright.devices[IPHONE].items() if k != "default_browser_type"}
+            context = playwright.webkit.launch_persistent_context(
+                profil, env=_ohne_snap_umgebung(), base_url=server.url, **geraet
+            )
+        else:
+            context = webkit.new_context(base_url=server.url, **playwright.devices[IPHONE])
         contexts.append(context)
         waechter.beobachte(context, handy=True)
         return context.new_page()
@@ -64,3 +72,32 @@ def test_melden_und_live_mitlesen(iphone):
     anmelden(melder, "melder", "Max", "EA Brand")
     sende_text(melder, "ELW", "Hallo aus WebKit")
     expect(beobachter.get_by_test_id("nachricht-karte")).to_contain_text("Hallo aus WebKit")
+
+
+def test_offline_sammeln_mit_foto_und_nachreichen(iphone, tmp_path, waechter):
+    """Blobs in IndexedDB und die Rückkehr der Verbindung unter WebKit (Safari)."""
+    waechter.erlaube(r"Load failed|Fetch API cannot load|ERR_FAILED")
+    beobachter = iphone()
+    anmelden(beobachter, "beobachter", "Bea")
+    expect(beobachter.get_by_test_id("verbindung")).to_have_text("● live")
+    melder = iphone(tmp_path / "profil")
+    anmelden(melder, "melder", "Max", "EA Brand")
+
+    def abbrechen(route):
+        route.abort()
+
+    melder.context.route("**/api/**", abbrechen)
+    melder.evaluate("window.dispatchEvent(new Event('offline'))")
+    expect(melder.get_by_test_id("offline-leiste")).to_be_visible()
+    melder.get_by_label("An", exact=True).fill("ELW")
+    melder.get_by_label("Inhalt", exact=True).fill("Aus dem Funkloch")
+    melder.set_input_files("input[type=file]", jpeg(tmp_path / "lage.jpg"))
+    expect(melder.get_by_test_id("foto-kachel").locator("img")).to_be_visible()
+    melder.get_by_role("button", name="Absenden").click()
+    expect(melder.get_by_test_id("puffer-eintrag")).to_contain_text("1 Foto")
+    expect(beobachter.get_by_test_id("nachricht-karte")).to_have_count(0)
+
+    melder.context.unroute("**/api/**", abbrechen)
+    melder.evaluate("window.dispatchEvent(new Event('online'))")
+    expect(beobachter.get_by_test_id("nachricht-karte")).to_contain_text("Aus dem Funkloch")
+    expect(melder.get_by_test_id("puffer-eintrag")).to_have_count(0)

@@ -17,7 +17,7 @@ ELW-Personal sieht sie sofort.
 | Eingabe per Smartphone, vor allem per Sprache | Web-App (kein App-Store), Mikrofon-Taste pro Feld, Erkennung auf dem ELW-Rechner |
 | Selbstgehostet auf Standard-Office-PC mit Windows | Python + SQLite, kein Docker, keine GPU nötig, Betrieb als Windows-Dienst |
 | **Sensible Daten dürfen nur im ELW ankommen** | Keine Cloud-Dienste, keine CDNs, keine Browser-Spracherkennung, Offline-Betrieb |
-| Melder nutzen **private Handys** | Nichts installieren außer ggf. Zertifikat/VPN; keine Daten auf dem Gerät speichern |
+| Melder nutzen **private Handys** | Nichts installieren außer ggf. Zertifikat/VPN; Daten auf dem Gerät nur im Offline-Puffer der Melder-Seite (4.4), sonst nichts |
 
 **Qualitätsziele (Priorität absteigend):**
 1. **Datenschutz** – kein Datenabfluss außerhalb des ELW.
@@ -111,10 +111,10 @@ Vue 3 + TypeScript, mit Vite gebaut. Getrennte Einstiegspunkte (`/` mit drei Kac
 | Ordner | Inhalt |
 |---|---|
 | `start/` | `App.vue` (Startseite mit den Kacheln Melder, ELW, Beobachter) |
-| `melder/` | `App.vue` (Anmeldung/Abmeldung), `MessageForm.vue` (Formular, Empfänger-Vorschläge, gesendete Nachrichten), `WeitererMelder.vue` (Melder-QR im Vollbild) |
+| `melder/` | `App.vue` (Anmeldung/Abmeldung, Leiste „Keine Verbindung“, Aufräumen des Puffers), `MessageForm.vue` (Formular, Entwurf, Empfänger-Vorschläge, gesendete Nachrichten), `puffer.ts` (Offline-Puffer, einzige Stelle mit IndexedDB), `useWarteschlange.ts` (Verbindungszustand, Nachreichen), `NichtUebermittelt.vue` (Liste der Einträge im Puffer), `Rueckfrage.vue` (Rückfragen), `WeitererMelder.vue` (Melder-QR im Vollbild) |
 | `elw/` | Desktop. `App.vue` (Anmeldung), `Eingang.vue` (Tabelle mit Filter, Detail rechts, Status setzen, Link „Nachricht erfassen“ → `/melder/`), `Anmeldungen.vue` (wer gerade angemeldet ist), `Zugang.vue` (drei QR-Codes, Code ersetzen) |
 | `beobachter/` | Handy, nur lesen. `App.vue` (Anmeldung für Beobachter und ELW), `Lage.vue` (Kartenliste mit Filter, Detail im Vollbild, Zurück-Taste) |
-| `shared/` | `useEingang.ts` (Nachrichtenliste live, Filter und Suche im Browser), `useLiveFeed.ts` (WebSocket mit Reconnect), `NachrichtDetail.vue` (Detail, Fotos, Aufnahmen, Protokoll, Status-Buttons), `FilterLeiste.vue`, `api.ts` (fetch-Client), `types.ts`, `useRecorder.ts` (MediaRecorder, Pegel, Stille-Stopp), `RecordButton.vue`, `LoginForm.vue` (ohne Code nur der Hinweis auf den QR-Code), `zugang.ts` (Code aus dem Fragment, nur im Arbeitsspeicher), `format.ts`, `style.css` (Farbvariablen, Dark Mode) |
+| `shared/` | `useEingang.ts` (Nachrichtenliste live, Filter und Suche im Browser), `useLiveFeed.ts` (WebSocket mit Reconnect), `NachrichtDetail.vue` (Detail, Fotos, Aufnahmen, Protokoll, Status-Buttons), `FilterLeiste.vue`, `api.ts` (fetch-Client), `types.ts`, `useRecorder.ts` (MediaRecorder, Pegel, Stille-Stopp), `RecordButton.vue` (ohne Verbindung nur aufnehmen, nicht erkennen), `LoginForm.vue` (ohne Code nur der Hinweis auf den QR-Code), `zugang.ts` (Code aus dem Fragment, nur im Arbeitsspeicher), `format.ts`, `style.css` (Farbvariablen, Dark Mode) |
 
 Kein Router, kein State-Management-Framework – bewusst klein gehalten.
 
@@ -220,6 +220,49 @@ bekommen `{"type": "nachricht.geaendert", "nachricht": …}`.
 Filter und Suche laufen im Browser über die geladene Liste (ein Einsatz hat wenige hundert Nachrichten). So
 fallen live eintreffende Nachrichten sofort in den Filter. Der Filterzustand liegt nur im Speicher.
 
+### 4.4 Erfassen ohne Verbindung
+
+„Ohne Verbindung“ heißt: Eine Anfrage an den ELW scheitert ohne Antwort (`ApiError` mit Status 0, auch bei
+Zeitüberschreitung: 20 s für JSON, 60 s für Uploads und Erkennung). `navigator.onLine` ist nur ein Anlass, es neu zu
+versuchen, denn das Handy ist im WLAN, nur der ELW-Rechner antwortet nicht. Die Melder-Seite sammelt dann im Browser,
+nur in IndexedDB (`melder/puffer.ts`, Datenbank `meldi-melder`, Klartext):
+
+- **Entwurf:** Das offene Formular wird 500 ms nach jeder Änderung und bei `pagehide` als Eintrag gespeichert, auch
+  Fotos und Aufnahmen. Nach der Bestätigung durch den ELW wird er gelöscht.
+- **Absenden ohne Verbindung:** Der Eintrag wird „wartet“, das Formular ist frei. Oben steht „Keine Verbindung zum
+  ELW, Nachrichten werden gesammelt“. Aufnahmen für „Inhalt“ liegen als Audio im Eintrag, im Text steht der Platzhalter
+  `[Aufnahme 1]`. „An“ lässt sich ohne Verbindung nicht sprechen, dafür gibt es Knöpfe mit den Funktionen des Einsatzes
+  (aus dem Puffer) und das Tippen.
+- **Nachreichen** (`useWarteschlange.ts`): bei `online`, `offline`, Sichtbarwerden der Seite, beim Start und alle 15 s
+  über `GET /api/health`. Ein Tab sendet gleichzeitig (Web Locks). Je Eintrag, der älteste zuerst:
+
+  ```
+  Aufnahmen ohne Text → POST /speech/transcribe      Text und aufnahme_id im Eintrag merken
+  Fotos ohne foto_id  → POST /uploads/foto           foto_id im Eintrag merken
+  Platzhalter durch Texte ersetzen, geprueft = false bei erkannten Feldern
+  POST /messages  {…, abgesendet_at, uhr_handy, sende_id, anhaenge_streng}
+    201 oder 200 → Eintrag löschen (nur, wenn er noch „wartet“)
+    409          → fehlende Uploads (IDs in `fehlende`): Foto neu hochladen, Aufnahme neu erkennen (nur die ID
+                   übernehmen, der Text bleibt), erneut senden. Nach zwei Runden ohne `anhaenge_streng`
+    4xx          → Zustand „fehler“ mit der Meldung des Servers, nicht wiederholen
+    401          → anhalten, Login (der Puffer bleibt)
+    Status 0     → anhalten, später erneut
+  ```
+
+  Die Sende-ID bleibt über alle Versuche gleich. Der Server erkennt Doppelte je Einsatz und Person, auch über eine
+  neue Anmeldung hinweg. Uploads tragen dieselbe Sende-ID (Formularfeld `sende_id`), damit das Absenden eines
+  Formulars nicht die Uploads eines anderen löscht. Fällt die Spracherkennung im ELW aus (5xx), bleibt der Eintrag
+  „wartet“ und zeigt einen Hinweis. Ein Eintrag, den die Warteschlange gerade sendet, lässt sich nicht öffnen oder
+  löschen. Abmelden ohne Verbindung hinterlässt die Marke `abgemeldet` im Store `sitzung` (ohne Person): Sobald das
+  ELW erreichbar ist, beendet das Handy die Serversitzung. Entwürfe gehen nie von selbst raus, ihre Aufnahmen werden erkannt, wenn der Melder sie
+  öffnet. Ergibt eine Aufnahme keinen Text, wird der Eintrag zum Entwurf mit Hinweis.
+- **Löschen:** nach Bestätigung durch den Server, durch den Melder, beim Abmelden (mit Rückfrage, dann ist auch die
+  gespeicherte Anmeldung weg), bei einem anderen Einsatz (`einsatz_uid`, mit Hinweis) und nach 48 h ohne Änderung.
+  Einträge einer anderen Person im selben Einsatz werden nie still unter fremdem Namen gesendet: Die App fragt, ob sie
+  neu anmelden oder löschen soll.
+- Der Zugangscode kommt nie in den Puffer. Die Seite öffnet sich nur mit Verbindung, ohne zeigt der Browser seine
+  Fehlerseite.
+
 ---
 
 ## 5. Schnittstellen (HTTP-API)
@@ -232,12 +275,12 @@ Alle Endpunkte unter `/api`. OpenAPI-Dokumentation: `/api/docs`. Authentifizieru
 | `GET /health` | – | Für das Startfenster: `{ok, stt_bereit}`, nichts über den Einsatz |
 | `POST /auth/login` | – | Anmeldung `{name, rolle, funktion, zugang}` → Cookie. Der Code muss die Rolle erlauben. Beobachter ohne Funktion |
 | `GET /auth/anmeldungen` | elw | Aktive Anmeldungen des Einsatzes: Name, Rolle, Funktion, seit wann |
-| `GET /auth/me` | alle | eigene Anmeldung (Name, Rolle, Funktion, Einsatz) |
+| `GET /auth/me` | alle | eigene Anmeldung (Name, Rolle, Funktion, Einsatz, `einsatz_uid`) |
 | `POST /auth/logout` | alle | Session serverseitig beenden |
 | `GET /speech/status` | alle | Modell, bereit, Länge der Warteschlange |
 | `POST /speech/transcribe` | melder, elw | Audio + `field` (`an`/`inhalt`) → Text, Rohtext, Zeiten, Empfänger-Vorschläge |
-| `POST /uploads/foto` | melder, elw | Foto (+ optional `gps_lat`, `gps_lon`, `aufgenommen_at`) vorläufig ablegen → `foto_id` |
-| `POST /messages` | melder, elw | Nachricht anlegen (`201`), `anhaenge` = IDs vorläufig abgelegter Aufnahmen/Fotos. Bekannte `sende_id` → `200` mit der vorhandenen Nachricht |
+| `POST /uploads/foto` | melder, elw | Foto (+ optional `gps_lat`, `gps_lon`, `aufgenommen_at`, `sende_id`) vorläufig ablegen → `foto_id` |
+| `POST /messages` | melder, elw | Nachricht anlegen (`201`), `anhaenge` = IDs vorläufig abgelegter Aufnahmen/Fotos. Bekannte `sende_id` (je Einsatz und Person) → `200` mit der vorhandenen Nachricht. Mit `anhaenge_streng` und einem fehlenden Anhang wird nichts angelegt: `409` mit `detail` und `fehlende` (IDs). Zusätzlich `abgesendet_at` (Handy-Uhr beim Absenden), `uhr_handy` (Handy-Uhr beim Versand) und je Feld `eingabe.<feld>.geprueft = false` für Text, den der Melder nicht gesehen hat. Die Antwort nennt `abgesendet_at`, `uhr_abweichung_s` und `nachgereicht` |
 | `GET /messages` | alle | ELW und Beobachter: alle des Einsatzes · Melder: nur eigene der aktuellen Anmeldung. `?nur_eigene=true`: für alle nur die eigenen (Melder-Ansicht) |
 | `GET /messages/{id}` | elw, beobachter | Einzelne Nachricht |
 | `GET /messages/{id}/audit` | elw, beobachter | Änderungsprotokoll, mit Name |
@@ -276,12 +319,12 @@ einsatz 1───* funktion
 
 | Tabelle | Wesentliche Felder | Hinweise |
 |---|---|---|
-| `einsatz` | `bezeichnung`, `beginn`, `ende`, `naechste_lfd_nr`, `ablage_ordner` | Im Betrieb eine Datenbank pro Einsatz. Genau ein Einsatz mit `ende = NULL` ist aktiv. `ablage_ordner` wird bei der ersten Nachricht festgelegt. |
+| `einsatz` | `uid`, `bezeichnung`, `beginn`, `ende`, `naechste_lfd_nr`, `ablage_ordner` | Im Betrieb eine Datenbank pro Einsatz. Genau ein Einsatz mit `ende = NULL` ist aktiv. `ablage_ordner` wird bei der ersten Nachricht festgelegt. |
 | `funktion` | `einsatz_id`, `name`, `aliase`, `sortierung` | Je Einsatz. `aliase` = gesprochene Varianten („Einsatzleitwagen“ für „ELW“). Dient als Schnellauswahl, Empfänger-Zuordnung und STT-Vokabular. |
 | `user` | `name` | Nur der selbst angegebene Name. Wird bei der ersten Anmeldung angelegt. |
 | `zugang` | `einsatz_id`, `rolle`, `code`, `erstellt_at`, `ersetzt_at`, `ersetzt_von_anmeldung_id` | Höchstens ein gültiger Code je Einsatz und Rolle (`ersetzt_at = NULL`, partieller Index). Klartext, weil das ELW den QR-Code jederzeit wieder zeigen muss. Ersetzte Codes bleiben als Nachweis stehen. |
 | `anmeldung` | `user_id`, `einsatz_id`, `rolle` (`melder`/`elw`/`beobachter`), `funktion`, `zugang_id`, `token_hash`, `gueltig_bis`, `abgemeldet_at` | = Session. Token nur im Cookie, in der DB nur SHA-256. `zugang_id`: mit welchem Code die Anmeldung entstand. |
-| `nachricht` | `lfd_nr`, `von_funktion`, `von_user_id`, `anmeldung_id`, `an`, `an_funktion_id`, `inhalt`, `status`, `erfasst_at`, `eingang_at`, `eingabe` (JSON), `sende_id`, `ablage_ordner` | `(einsatz_id, lfd_nr)` und `(anmeldung_id, sende_id)` eindeutig. `ablage_ordner` relativ zu `MELDI_ABLAGE_DIR`, gespeichert statt berechnet. `eingabe` hält je Feld Art (Sprache/Text), STT-Rohtext und Modell – Grundlage für die Auswertung der Erkennung im Echtbetrieb. |
+| `nachricht` | `lfd_nr`, `von_funktion`, `von_user_id`, `anmeldung_id`, `an`, `an_funktion_id`, `inhalt`, `status`, `erfasst_at`, `abgesendet_at`, `eingang_at`, `uhr_abweichung_s`, `eingabe` (JSON), `sende_id`, `ablage_ordner` | `(einsatz_id, lfd_nr)` und `(einsatz_id, von_user_id, sende_id)` eindeutig. `abgesendet_at` und `erfasst_at` sind Handy-Uhren, `uhr_abweichung_s` = `eingang_at` − Handy-Uhr beim Versand. `ablage_ordner` relativ zu `MELDI_ABLAGE_DIR`, gespeichert statt berechnet. `eingabe` hält je Feld Art (Sprache/Text), STT-Rohtext und Modell – Grundlage für die Auswertung der Erkennung im Echtbetrieb. |
 | `anhang` | `nachricht_id`, `art` (`audio`/`foto`), `feld`, `dateiname`, `mime`, `groesse`, `sha256`, `hochgeladen_at`, `meta` (JSON) | Die Datei liegt in der Einsatzablage (Abschnitt 8.6). `meta`: bei Audio Rohtext, Modell, Dauer; bei Fotos Abmessungen, ggf. GPS und Aufnahmezeit. |
 | `audit_event` | `nachricht_id`, `user_id`, `funktion`, `aktion`, `zeitpunkt`, `aenderungen` (JSON alt/neu) | **Append-only**, wird nie geändert oder gelöscht. |
 
@@ -345,7 +388,7 @@ funktioniert. Mit echter Stimme und `large-v3-turbo` liegt die Wortfehlerrate be
 
 | Thema | Maßnahme |
 |---|---|
-| Datenfluss | Handy → HTTPS → ELW-Rechner → NAS daneben (Kabel). Sonst nichts. |
+| Datenfluss | Handy → HTTPS → ELW-Rechner → NAS daneben (Kabel). Sonst nichts. Auf dem Handy liegt nur der Offline-Puffer (4.4). |
 | Spracherkennung | Lokal mit Whisper. **Keine Web Speech API** (Chrome/Android sendet an Google, Safari an Apple). |
 | Externe Ressourcen | Keine CDNs, Schriften oder Telemetrie; erzwungen per CSP `default-src 'self'`. |
 | Offline | `MELDI_STT_LOCAL_FILES_ONLY=true`, `HF_HUB_OFFLINE=1` (in der Dienstkonfiguration gesetzt). |
@@ -354,8 +397,8 @@ funktioniert. Mit echter Stimme und `large-v3-turbo` liegt die Wortfehlerrate be
 | Anmeldung | **Zugang per QR-Code** je Einsatz und Rolle (4.1), serverseitig in `zugang_service` geprüft, auch für `GET /auth/funktionen`. Codes stehen nie im Log, in der Ablage oder im Browser-Speicher und nach dem Laden nicht mehr in der Adressleiste. Fehlversuche werden gezählt und geloggt. Das ELW sieht unter „Angemeldet“, wer im System ist, und kann jeden Code ersetzen. Namen sind weiter nicht geprüft. |
 | Session | Zufallstoken (256 bit) im Cookie `HttpOnly; Secure; SameSite=Strict`; in der DB nur SHA-256; Abmelden beendet serverseitig. |
 | Rechte | Die Rolle folgt aus dem Code. Serverseitig je Endpunkt (`ElwAnmeldung`, `LeseAnmeldung`, `MeldeAnmeldung` in `api/deps.py`); WebSocket prüft Rolle beim Verbindungsaufbau. Melder sehen nur eigene Nachrichten der aktuellen Anmeldung. |
-| Privathandys | `Cache-Control: no-store` für die API; keine Nachrichten in localStorage/IndexedDB. Die Beobachter-Ansicht zeigt **alle** Nachrichten des Einsatzes auf einem Privathandy: Rolle nur gezielt vergeben, Filter und Liste liegen nur im Speicher, Abmelden leert die Ansicht. |
-| Fotos | Vom Handy direkt hochgeladen (Kamera über `<input capture>`). Die App selbst speichert nichts auf dem Handy; ob die Kamera-App zusätzlich in die Galerie speichert, hängt vom Gerät ab (vor dem Einsatz prüfen). Der Server dekodiert und speichert sie neu als JPEG; nur GPS und Aufnahmezeit bleiben als EXIF erhalten. Ablage wie Audio (8.6). |
+| Privathandys | `Cache-Control: no-store` für die API; localStorage und sessionStorage bleiben ungenutzt. Nur die Melder-Seite hält im Klartext in IndexedDB, was noch nicht übermittelt ist, und die eigene Anmeldung (Name, Funktion, Funktionsliste), nie den Zugangscode (4.4). Gelöscht wird nach Bestätigung durch den ELW, beim Abmelden, bei anderem Einsatz und nach 48 h. Schutz bietet die Bildschirmsperre des Handys. Die Beobachter-Ansicht zeigt **alle** Nachrichten des Einsatzes auf einem Privathandy: Rolle nur gezielt vergeben, Filter und Liste liegen nur im Speicher, Abmelden leert die Ansicht. |
+| Fotos | Vom Handy direkt hochgeladen (Kamera über `<input capture>`). Die App hält ein Foto nur im Offline-Puffer (4.4), bis der ELW es bestätigt hat; ob die Kamera-App zusätzlich in die Galerie speichert, hängt vom Gerät ab (vor dem Einsatz prüfen). Der Server dekodiert und speichert sie neu als JPEG; nur GPS und Aufnahmezeit bleiben als EXIF erhalten. Ablage wie Audio (8.6). |
 | Audio | Aufnahmen abgesendeter Nachrichten liegen in der Einsatzablage auf dem ELW-Rechner (8.6). Nie abgesendete Aufnahmen werden nach dem Absenden bzw. Abmelden gelöscht, bei abgelaufenen Anmeldungen spätestens beim nächsten Serverstart. Zusätzlich `MELDI_STT_KEEP_AUDIO=true` (nur Testphase, Benchmark-Material). |
 | Header | CSP (`img-src` zusätzlich `blob:` für die Foto-Vorschau), `Permissions-Policy: microphone=(self)`, `Referrer-Policy: no-referrer`, `X-Content-Type-Options: nosniff`, `frame-ancestors 'none'` |
 
@@ -436,7 +479,9 @@ zusätzlich zur Datenbank als Ordner abgelegt (`services/ablage.py`):
   beim Absenden in `anhaenge` mitschickt. Der Server prüft, dass die ID zur selben Anmeldung gehört. Der
   MIME-Typ folgt aus einer festen Liste von Endungen, nie aus Angaben des Handys.
 - **Fehlende Uploads** (z.B. Serverneustart zwischen Aufnahme und Absenden) blockieren das Absenden nicht. Die
-  Nachricht kommt an, das Fehlen steht im Protokoll und in `nachricht.txt`, das Handy zeigt einen Hinweis.
+  Nachricht kommt an, das Fehlen steht im Protokoll und in `nachricht.txt`, das Handy zeigt einen Hinweis. Der
+  Offline-Puffer sendet mit `anhaenge_streng`: Dann antwortet der Server `409` mit den fehlenden IDs, das Handy lädt
+  sie aus seinem Puffer neu hoch, und die Nachricht kommt mit allen Anhängen an.
 - **Wiederholtes Absenden:** Jedes Formular schickt eine `sende_id`. Kommt sie ein zweites Mal (Antwort ging
   verloren), liefert der Server die schon angelegte Nachricht zurück (`200`) statt einer zweiten.
 - **Fotos:** Das Handy liest GPS und Aufnahmezeit aus den EXIF-Daten (`exifr`, gebündelt), verkleinert auf
@@ -449,8 +494,9 @@ zusätzlich zur Datenbank als Ordner abgelegt (`services/ablage.py`):
   gehasht. In der Transaktion wird dieser Ordner nur noch umbenannt und um `nachricht.txt/json` und
   `protokoll.jsonl` ergänzt. Schlägt etwas fehl, wird der Ordner entfernt und die Transaktion zurückgerollt; die
   vorläufigen Uploads bleiben erhalten, erneutes Senden funktioniert.
-- **Nie abgesendet:** Übrige vorläufige Uploads der Anmeldung (laut Server-Zeitstempel vor dem Absenden
-  hochgeladen) werden nach dem Absenden gelöscht, alle beim Abmelden. Bei abgelaufenen Anmeldungen ohne
+- **Nie abgesendet:** Nach dem Absenden fallen die übernommenen Uploads weg, alle mit derselben `sende_id` und alle
+  ohne `sende_id`, die laut Server-Zeitstempel vor dem Absenden hochgeladen wurden (alte Clients). Uploads mit anderer
+  `sende_id` gehören zu einem anderen Formular der Anmeldung, das noch wartet, und bleiben. Alle gehen beim Abmelden. Bei abgelaufenen Anmeldungen ohne
   Abmelden bleiben sie bis zum nächsten Serverstart liegen.
 - **Dateisperren (Windows):** Virenscanner oder geöffnete Programme sperren Dateien. Umbenennen, Ersetzen und
   Anhängen werden deshalb bis zu ca. 1,5 s wiederholt. Bleibt die Sperre, antwortet der Server mit `503`, die
@@ -537,7 +583,7 @@ Ablauf beim Start eines Einsatzes:
 | E8 | **Vue 3 ohne UI-Framework** | Kleine Bundles für Handys, keine externen Ressourcen, wenig Abhängigkeiten | React/Komponentenbibliotheken |
 | E9 | **Serverzeit maßgeblich**, Handyzeit informativ | Handyuhren weichen ab; eine Zeitquelle für die Dokumentation | Handyzeit als Erfassungszeit |
 | E10 | **Audit append-only** statt Überschreiben | Nachvollziehbarkeit wie beim Vordruck (Durchschläge) | Nur „zuletzt geändert“ |
-| E11 | **Kein Offline-Puffer auf dem Handy** | Keine sensiblen Daten auf Privatgeräten | Service Worker + IndexedDB (ggf. verschlüsselt, später prüfen) |
+| E11 | **Offline-Puffer nur auf der Melder-Seite, in IndexedDB im Klartext** | Im Funkloch geht sonst eine Meldung verloren. Der Puffer ist klein und kurzlebig (Löschen nach Bestätigung, beim Abmelden, bei anderem Einsatz, nach 48 h), die Bildschirmsperre schützt ihn | Kein Puffer (Meldungen gehen im Funkloch verloren), Puffer verschlüsselt (Schlüssel des Einsatzes, siehe [plan-offline.md](plan-offline.md)) |
 | E12 | **Datenbank lokal, Ablage auf der NAS** | SQLite im WAL-Modus braucht ein lokales Laufwerk; die lesbare Einsatzakte gehört auf die NAS | Datenbank auf der NAS |
 | E13 | **Ablage ohne Puffer** | Die NAS steht per Kabel neben dem Rechner; bei Ausfall wird ein lokaler Einsatz geöffnet | Erst lokal sichern, dann auf die NAS übertragen |
 | E14 | **Zugang per QR-Code je Einsatz und Rolle** | Nichts zu merken oder zu verwalten, Codes verfallen mit dem Einsatz, das ELW gibt sie aus und kann sie ersetzen. Funktioniert ohne Benutzerliste auch mit Kräften anderer Wehren | PIN je Benutzer (bis Phase 4, Benutzerverwaltung nötig), freie Rollenwahl ohne Prüfung (Phase 5) |

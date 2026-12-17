@@ -12,7 +12,9 @@ Aufbau (Wurzel = `MELDI_ABLAGE_DIR`, wird beim Serverstart festgelegt):
 
 Uploads (Aufnahmen, Fotos) entstehen, bevor die Nachricht existiert. Sie liegen bis zum Absenden lokal unter
 `vorlaeufig/<anmeldung_id>/` (`Settings.vorlaeufig_dir`) und werden gelöscht, wenn sie nie in einer Nachricht landen
-(nach dem Absenden, beim Abmelden, spätestens beim nächsten Serverstart).
+(nach dem Absenden, beim Abmelden, spätestens beim nächsten Serverstart). Mit dem Offline-Puffer sind je Anmeldung
+mehrere Formulare gleichzeitig offen: Jeder Upload trägt die `sende_id` seines Formulars, und das Absenden räumt nur
+dessen Uploads auf, nicht die der anderen.
 """
 
 import hashlib
@@ -97,6 +99,7 @@ class Vorgemerkt:
     ext: str
     hochgeladen_at: datetime
     meta: dict
+    sende_id: str | None = None  # Formular, zu dem der Upload gehört. Alte Clients schicken keine.
 
     @property
     def mime(self) -> str:
@@ -107,7 +110,9 @@ def _vorlaeufig_dir(anmeldung_id: int) -> Path:
     return get_settings().vorlaeufig_dir / str(anmeldung_id)
 
 
-def vormerken(anmeldung_id: int, *, art: str, feld: str | None, ext: str, data: bytes, meta: dict) -> str:
+def vormerken(
+    anmeldung_id: int, *, art: str, feld: str | None, ext: str, data: bytes, meta: dict, sende_id: str | None = None
+) -> str:
     """Legt einen Upload vorläufig ab und gibt seine ID zurück, die beim Absenden mitgeschickt wird."""
     if ext not in MIME:
         raise ValueError(f"Ungültige Dateiendung: {ext!r}")
@@ -116,6 +121,8 @@ def vormerken(anmeldung_id: int, *, art: str, feld: str | None, ext: str, data: 
     upload_id = secrets.token_hex(16)
     (d / f"{upload_id}.{ext}").write_bytes(data)
     info = {"art": art, "feld": feld, "ext": ext, "hochgeladen_at": utcnow().isoformat(), "meta": meta}
+    if sende_id:
+        info["sende_id"] = sende_id
     # Die JSON-Datei zuletzt schreiben: Erst wenn sie existiert, gilt der Upload als vollständig.
     (d / f"{upload_id}.json").write_text(json.dumps(info, ensure_ascii=False), encoding="utf-8")
     return upload_id
@@ -130,6 +137,7 @@ def _lies(info_datei: Path) -> Vorgemerkt | None:
         return Vorgemerkt(
             id=info_datei.stem, datei=datei, art=info["art"], feld=info["feld"], ext=info["ext"],
             hochgeladen_at=datetime.fromisoformat(info["hochgeladen_at"]), meta=info["meta"],
+            sende_id=info.get("sende_id"),
         )
     except (OSError, ValueError, KeyError):
         return None
@@ -150,16 +158,19 @@ def _loesche(*dateien: Path) -> None:
             pass  # z.B. gerade vom Virenscanner geöffnet – spätestens der Serverstart räumt auf
 
 
-def verwerfen(anmeldung_id: int, *, ids: list[str] | None = None, bis: datetime | None = None) -> None:
+def verwerfen(
+    anmeldung_id: int, *, ids: list[str] | None = None, bis: datetime | None = None, sende_id: str | None = None
+) -> None:
     """Löscht vorläufige Uploads der Anmeldung.
 
-    Ohne Angaben alle. Sonst die genannten `ids` und alle, die laut Server-Zeitstempel vor `bis` hochgeladen
-    wurden. Ein Upload, der parallel zum Absenden noch läuft, bleibt so erhalten.
+    Ohne Angaben alle. Sonst die genannten `ids`, alle mit derselben `sende_id` (anderes Formular der Anmeldung bleibt
+    unberührt) und alle ohne `sende_id`, die laut Server-Zeitstempel vor `bis` hochgeladen wurden (alte Clients).
+    Ein Upload, der parallel zum Absenden noch läuft, bleibt so erhalten.
     """
     d = _vorlaeufig_dir(anmeldung_id)
     if not d.is_dir():
         return
-    if ids is None and bis is None:
+    if ids is None and bis is None and sende_id is None:
         shutil.rmtree(d, ignore_errors=True)
         return
     weg = set(ids or [])
@@ -167,7 +178,9 @@ def verwerfen(anmeldung_id: int, *, ids: list[str] | None = None, bis: datetime 
         v = _lies(info_datei)
         if v is None:
             continue
-        if v.id in weg or (bis is not None and v.hochgeladen_at < bis):
+        gleiches_formular = sende_id is not None and v.sende_id == sende_id
+        alt_ohne_sende_id = bis is not None and v.sende_id is None and v.hochgeladen_at < bis
+        if v.id in weg or gleiches_formular or alt_ohne_sende_id:
             _loesche(v.datei, info_datei)
     try:
         d.rmdir()  # nur wenn leer

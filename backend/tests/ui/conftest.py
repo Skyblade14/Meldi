@@ -139,14 +139,34 @@ WAECHTER_JS = """
 """
 
 SPEICHER_JS = """
-async () => ({
-  localStorage: localStorage.length,
-  sessionStorage: sessionStorage.length,
-  indexedDB: (await indexedDB.databases()).length,
-  caches: (await caches.keys()).length,
-  serviceWorker: (await navigator.serviceWorker.getRegistrations()).length,
+async () => {
+  const datenbanken = (await indexedDB.databases()).map((d) => d.name);
+  return {
+    localStorage: localStorage.length,
+    sessionStorage: sessionStorage.length,
+    indexedDB: datenbanken,
+    caches: (await caches.keys()).length,
+    serviceWorker: (await navigator.serviceWorker.getRegistrations()).length,
+  };
+}
+"""
+
+# Nur die Anzahl der Einträge im Puffer, nie ihr Inhalt.
+PUFFER_JS = """
+() => new Promise((ok, fehler) => {
+  const anfrage = indexedDB.open("meldi-melder");
+  anfrage.onerror = () => fehler(anfrage.error);
+  anfrage.onsuccess = () => {
+    const db = anfrage.result;
+    if (!db.objectStoreNames.contains("eintraege")) { db.close(); return ok(0); }
+    const zaehler = db.transaction("eintraege", "readonly").objectStore("eintraege").count();
+    zaehler.onsuccess = () => { db.close(); ok(zaehler.result); };
+    zaehler.onerror = () => { db.close(); fehler(zaehler.error); };
+  };
 })
 """
+
+PUFFER_DB = "meldi-melder"
 
 HANDY_JS = """
 () => {
@@ -176,6 +196,8 @@ class Waechter:
         self.verstoesse: list[str] = []
         self.handy_kontexte: list[BrowserContext] = []
         self.kontexte: list[BrowserContext] = []
+        self._melder_kontexte: set[BrowserContext] = set()
+        self._puffer_erwartet = False
         # Vor der Anmeldung antwortet /api/auth/me erwartungsgemäß mit 401.
         self._erlaubt = [re.compile(r"status of 401 .*/api/auth/me")]
         if tracing:
@@ -185,6 +207,10 @@ class Waechter:
     def erlaube(self, muster: str) -> None:
         """Erwarteter Konsolenfehler in diesem Test. Geprüft wird gegen `Text @ URL`."""
         self._erlaubt.append(re.compile(muster))
+
+    def erwarte_puffer(self) -> None:
+        """Der Test lässt absichtlich Einträge im Offline-Puffer zurück (sonst muss er am Ende leer sein)."""
+        self._puffer_erwartet = True
 
     def _pruefe_url(self, url: str) -> None:
         teile = urlsplit(url)
@@ -203,8 +229,13 @@ class Waechter:
         if "#z=" in page.url:
             self.verstoesse.append(f"Zugangscode nach dem Laden noch in der Adresse: {urlsplit(page.url).path}")
 
+    def _merke_melder(self, page: Page) -> None:
+        if urlsplit(page.url).path.startswith("/melder/"):
+            self._melder_kontexte.add(page.context)
+
     def _seite(self, page: Page) -> None:
         page.on("load", self._pruefe_fragment)
+        page.on("load", self._merke_melder)
         page.on("console", self._konsole)
         page.on("pageerror", lambda e: self.verstoesse.append(f"Unbehandelter Fehler: {e}"))
         page.on("websocket", lambda ws: self._pruefe_url(ws.url.replace("ws://", "http://", 1).replace("wss://", "https://", 1)))
@@ -227,16 +258,35 @@ class Waechter:
         self.verstoesse += [f"{wo}: Touch-Ziel zu klein: {x}" for x in m["zuKlein"]]
         self.verstoesse += [f"{wo}: Schrift unter 16 px (iOS zoomt): {x}" for x in m["schriftZuKlein"]]
 
+    def _pruefe_speicher(self, page: Page) -> None:
+        """Nur der Offline-Puffer der Melder-Seite darf Daten im Browser halten, und am Ende ist er leer."""
+        melder = page.context in self._melder_kontexte
+        if melder:
+            # Ein Entwurf wird verzögert gespeichert: Wie beim Schließen der Seite jetzt sichern, damit er zählt.
+            page.evaluate("window.dispatchEvent(new Event('pagehide'))")
+        speicher = page.evaluate(SPEICHER_JS)
+        datenbanken = speicher.pop("indexedDB")
+        if datenbanken and not melder:
+            self.verstoesse.append(f"IndexedDB außerhalb der Melder-Seite: {datenbanken}")
+        elif set(datenbanken) - {PUFFER_DB}:
+            self.verstoesse.append(f"Unerlaubte IndexedDB: {datenbanken}")
+        # Jeder Eintrag zählt, also auch ein Zugangscode
+        if belegt := {k: v for k, v in speicher.items() if v}:
+            self.verstoesse.append(f"Daten im Browser hinterlassen: {belegt}")
+        if PUFFER_DB in datenbanken and not self._puffer_erwartet:
+            # Ein Löschen nach dem Absenden läuft im Hintergrund noch: kurz auf die Bedingung warten.
+            try:
+                warte_bis(page, lambda: page.evaluate(PUFFER_JS) == 0, sekunden=3)
+            except AssertionError:
+                self.verstoesse.append(f"Nicht übermittelte Nachrichten im Puffer: {page.evaluate(PUFFER_JS)}")
+
     def abschluss(self) -> None:
         for context in self.kontexte:
             for page in context.pages:
                 if urlsplit(page.url).netloc != self._netloc:
                     continue
                 self._pruefe_fragment(page)
-                # Jeder Eintrag zählt, also auch ein Zugangscode
-                speicher = {k: v for k, v in page.evaluate(SPEICHER_JS).items() if v}
-                if speicher:
-                    self.verstoesse.append(f"Daten im Browser hinterlassen: {speicher}")
+                self._pruefe_speicher(page)
                 if context in self.handy_kontexte:
                     self.pruefe_handy(page)
         assert not self.verstoesse, "Wächter:\n" + "\n".join(dict.fromkeys(self.verstoesse))

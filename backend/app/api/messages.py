@@ -2,7 +2,7 @@ import logging
 
 from fastapi import APIRouter, HTTPException, Request, Response, status
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 
 from app.api.deps import DB, LESE_ROLLEN, CurrentAnmeldung, ElwAnmeldung, LeseAnmeldung, MeldeAnmeldung
 from app.models import Anhang, Anmeldung, Nachricht
@@ -34,6 +34,12 @@ async def create(
         ergebnis = await run_in_threadpool(message_service.create_nachricht, db, anmeldung, body)
     except message_service.AnhangFehler as exc:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from None
+    except message_service.AnhaengeFehlen as exc:
+        # Maschinenlesbar, damit das Handy genau diese Uploads neu hochlädt.
+        return JSONResponse(
+            status_code=status.HTTP_409_CONFLICT,
+            content={"detail": f"{exc}. Bitte Aufnahmen und Fotos erneut hochladen.", "fehlende": exc.fehlende},
+        )
     except OSError as exc:
         raise _ablage_fehler(exc) from None
     out = to_out(ergebnis.nachricht, fehlende_anhaenge=ergebnis.fehlende_anhaenge)

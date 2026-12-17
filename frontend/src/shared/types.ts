@@ -51,6 +51,8 @@ export interface NachrichtCreate {
   anhaenge: string[];
   /** Je Formular einmal erzeugt: erneutes Senden nach verlorener Antwort legt keine zweite Nachricht an. */
   sende_id: string;
+  /** Fehlt ein Anhang, legt der ELW nichts an und antwortet 409 mit den fehlenden IDs */
+  anhaenge_streng?: boolean;
 }
 
 export interface Anhang {

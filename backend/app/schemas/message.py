@@ -6,6 +6,10 @@ from app.models import Anhangart, Eingabeart, Status
 from app.models.message import ist_nachgereicht
 
 
+# Gilt für die Nachricht und für Uploads desselben Formulars
+SENDE_ID_MUSTER = r"^[0-9A-Za-z-]{8,64}$"
+
+
 class FeldEingabe(BaseModel):
     """Wie ein Feld befüllt wurde – für die Auswertung der Spracherkennung."""
 
@@ -26,7 +30,9 @@ class NachrichtCreate(BaseModel):
     # IDs vorläufiger Uploads (Sprachaufnahmen aus /api/speech/transcribe, Fotos aus /api/uploads/foto)
     anhaenge: list[str] = Field(default_factory=list, max_length=40)
     # Je Formular vom Handy erzeugt; dieselbe ID zweimal ergibt keine zweite Nachricht.
-    sende_id: str | None = Field(default=None, pattern=r"^[0-9A-Za-z-]{8,64}$")
+    sende_id: str | None = Field(default=None, pattern=SENDE_ID_MUSTER)
+    # Fehlt ein Anhang, wird nichts angelegt (409 mit den fehlenden IDs). Der Offline-Puffer lädt dann neu hoch.
+    anhaenge_streng: bool = False
 
     @model_validator(mode="after")
     def _abgesendet_vor_versand(self) -> "NachrichtCreate":

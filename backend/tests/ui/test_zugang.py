@@ -45,6 +45,7 @@ def test_zweiter_scan_bei_offener_seite(handy, server):
 
 
 def test_elw_ersetzt_den_melder_code(melder_seite, elw_seite, handy, waechter):
+    waechter.erwarte_puffer()  # der Entwurf im Formular bleibt im Puffer
     waechter.erlaube(r"status of 401 ")
     waechter.erlaube(r"status of 403 .*/api/auth/funktionen")
     alt = code("melder")
@@ -90,6 +91,7 @@ def test_elw_zeigt_alle_drei_codes(elw_seite):
 
 
 def test_melder_holt_weiteren_melder_dazu(melder_seite, waechter):
+    waechter.erwarte_puffer()  # der Entwurf im Formular bleibt im Puffer
     inhalt = melder_seite.get_by_label("Inhalt", exact=True)
     inhalt.fill("Bleibt stehen")
     melder_seite.get_by_role("button", name="Weiteren Melder hinzufügen").click()
