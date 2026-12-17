@@ -6,6 +6,7 @@ const antwort = (status: number, body?: unknown) =>
   new Response(body === undefined ? null : JSON.stringify(body), { status });
 
 afterEach(() => {
+  vi.useRealTimers();
   setzeZugang(null);
   beiAbgelaufenerSitzung(() => {});
   vi.unstubAllGlobals();
@@ -107,5 +108,78 @@ describe("Zugang", () => {
   it("QR-Adresse mit Stand für ein neues Bild nach dem Ersetzen", () => {
     expect(api.qrUrl("melder")).toBe("/api/zugang/melder/qr.svg");
     expect(api.qrUrl("elw", "2026-11-29T10:00:00+00:00")).toBe("/api/zugang/elw/qr.svg?stand=2026-11-29T10%3A00%3A00%2B00%3A00");
+  });
+});
+
+describe("Zeitüberschreitung", () => {
+  /** fetch, das nie antwortet, sondern nur auf den Abbruch reagiert. */
+  const haengt = () =>
+    vi.fn((_url: string, init: RequestInit) => new Promise<Response>((_, reject) => {
+      init.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));
+    }));
+
+  it("bricht JSON-Anfragen nach 20 s ab und meldet Status 0", async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal("fetch", haengt());
+    const ergebnis = api.nachrichten().catch((e) => e);
+    await vi.advanceTimersByTimeAsync(19_999);
+    expect(await Promise.race([ergebnis, "offen"])).toBe("offen");
+    await vi.advanceTimersByTimeAsync(1);
+    const fehler = await ergebnis;
+    expect(fehler).toBeInstanceOf(ApiError);
+    expect(fehler).toMatchObject({ status: 0, message: "Zeitüberschreitung, keine Antwort vom ELW" });
+  });
+
+  it("gibt Erkennung und Foto-Upload 60 s", async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal("fetch", haengt());
+    const erkennung = api.transcribe(new Blob(["x"], { type: "audio/webm" }), "inhalt").catch((e) => e);
+    const foto = api.ladeFotoHoch({ blob: new Blob(["x"]) }).catch((e) => e);
+    await vi.advanceTimersByTimeAsync(59_999);
+    expect(await Promise.race([erkennung, foto, "offen"])).toBe("offen");
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await erkennung).toMatchObject({ status: 0, message: "Zeitüberschreitung, keine Antwort vom ELW" });
+    expect(await foto).toMatchObject({ status: 0 });
+  });
+
+  it("der Verbindungstest gibt nach 5 s auf", async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal("fetch", haengt());
+    const ergebnis = api.health().catch((e) => e);
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(await ergebnis).toMatchObject({ status: 0 });
+  });
+
+  it("bricht auch ab, wenn nur der Body hängt", async () => {
+    vi.useFakeTimers();
+    // Wie im Browser: Der Abbruch lässt auch das Lesen des Bodys scheitern.
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_url: string, init: RequestInit) => ({
+        ok: true,
+        status: 200,
+        json: () =>
+          new Promise<never>((_, reject) => {
+            init.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));
+          }),
+      }) as unknown as Response),
+    );
+    const ergebnis = api.nachrichten().catch((e) => e);
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(await ergebnis).toMatchObject({ status: 0, message: "Zeitüberschreitung, keine Antwort vom ELW" });
+  });
+
+  it("räumt den Timer nach einer Antwort auf", async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(antwort(200, [])));
+    await api.nachrichten();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("schickt ein Abbruch-Signal mit", async () => {
+    const f = vi.fn().mockResolvedValue(antwort(200, []));
+    vi.stubGlobal("fetch", f);
+    await api.nachrichten();
+    expect(f.mock.calls[0][1].signal).toBeInstanceOf(AbortSignal);
   });
 });
