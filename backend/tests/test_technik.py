@@ -164,8 +164,9 @@ class Pruefer:
         return AblageErgebnis(True, 10 * GB, 100 * GB, None, self.uhr[0])
 
 
-def pruefung(uhr: list[float], pruefer: Pruefer) -> AblagePruefung:
-    return AblagePruefung(pruefer, jetzt=lambda: uhr[0], warte_s=0.05)
+def pruefung(uhr: list[float], pruefer: Pruefer, warte_s: float = 10) -> AblagePruefung:
+    """Großes `warte_s`: `stand()` kehrt sofort zurück, sobald die Prüfung fertig ist. Klein nur, wo gehangen wird."""
+    return AblagePruefung(pruefer, jetzt=lambda: uhr[0], warte_s=warte_s)
 
 
 def lauf(coro_fn):
@@ -209,7 +210,7 @@ def test_haengende_pruefung_blockiert_nicht_und_startet_keine_zweite():
     uhr = [0.0]
     pruefer = Pruefer(uhr)
     pruefer.haengen()
-    p = pruefung(uhr, pruefer)
+    p = pruefung(uhr, pruefer, warte_s=0.05)
 
     async def ablauf():
         try:
@@ -225,6 +226,7 @@ def test_haengende_pruefung_blockiert_nicht_und_startet_keine_zweite():
             assert pruefer.aufrufe == 1  # auch mit frisch kein zweiter Thread
         finally:
             pruefer.freigeben()
+        await asyncio.wait({p._laeuft}, timeout=10)  # erst warten, bis die hängende Prüfung wirklich fertig ist
         uhr[0] = 61.0
         ergebnis, haengt = await p.stand()
         assert ergebnis is not None and ergebnis.beschreibbar and haengt is None
@@ -236,7 +238,7 @@ def test_haengende_pruefung_blockiert_nicht_und_startet_keine_zweite():
 def test_haengende_pruefung_behaelt_das_letzte_ergebnis():
     uhr = [0.0]
     pruefer = Pruefer(uhr)
-    p = pruefung(uhr, pruefer)
+    p = pruefung(uhr, pruefer, warte_s=0.05)
 
     async def ablauf():
         await p.stand()
@@ -250,7 +252,53 @@ def test_haengende_pruefung_behaelt_das_letzte_ergebnis():
             assert ergebnis is not None and haengt == pytest.approx(6.0)
         finally:
             pruefer.freigeben()
+        await asyncio.wait({p._laeuft}, timeout=10)
         await p.stand()
+
+    lauf(ablauf)
+
+
+def test_verspaetet_fertige_pruefung_verhindert_keine_frische():
+    """Eine Prüfung, die länger als `warte_s` brauchte und danach fertig wurde, darf `frisch` nicht schlucken."""
+    uhr = [0.0]
+    pruefer = Pruefer(uhr)
+    p = pruefung(uhr, pruefer, warte_s=0.05)
+
+    async def ablauf():
+        await p.stand()
+        pruefer.haengen()
+        uhr[0] = 20.0
+        try:
+            await p.stand()  # zweite Prüfung startet und hängt
+            assert pruefer.aufrufe == 2
+        finally:
+            pruefer.freigeben()
+        await asyncio.wait({p._laeuft}, timeout=10)
+        uhr[0] = 80.0
+        ergebnis, haengt = await p.stand(frisch=True)
+        assert pruefer.aufrufe == 3  # nicht nur das Ergebnis der verspäteten Prüfung übernommen
+        assert ergebnis is not None and ergebnis.zeitpunkt == 80.0 and haengt is None
+
+    lauf(ablauf)
+
+
+def test_verspaetet_fertige_pruefung_wird_bei_altem_ergebnis_neu_gestartet():
+    uhr = [0.0]
+    pruefer = Pruefer(uhr)
+    p = pruefung(uhr, pruefer, warte_s=0.05)
+
+    async def ablauf():
+        await p.stand()
+        pruefer.haengen()
+        uhr[0] = 20.0
+        try:
+            await p.stand()
+        finally:
+            pruefer.freigeben()
+        await asyncio.wait({p._laeuft}, timeout=10)
+        uhr[0] = 100.0  # Ergebnis der verspäteten Prüfung (Zeit 20) ist älter als `gueltig_s`
+        await p.stand()
+        assert pruefer.aufrufe == 3
 
     lauf(ablauf)
 
@@ -310,12 +358,13 @@ def test_pruefe_ablage_wurzel_nicht_anlegbar(db_url, tmp_path, monkeypatch):
 # --- Endpunkt ------------------------------------------------------------------------------------------------
 
 
-def test_ablage_nicht_beschreibbar_ist_rot_und_danach_wieder_gruen(elw, monkeypatch):
+def test_ablage_nicht_beschreibbar_ist_rot_und_danach_wieder_gruen(viel_platz, elw, monkeypatch):
     assert elw.get("/api/technik", params={"frisch": 1}).json()["ablage"]["beschreibbar"] is True
 
     def kaputt():
         raise PermissionError("Zugriff verweigert: \\\\nas\\geheim")
 
+    echt = ablage.pruefe_schreibbar
     monkeypatch.setattr(ablage, "pruefe_schreibbar", kaputt)
     r = elw.get("/api/technik", params={"frisch": 1})
     assert r.status_code == 200  # auch bei Rot
@@ -324,7 +373,7 @@ def test_ablage_nicht_beschreibbar_ist_rot_und_danach_wieder_gruen(elw, monkeypa
     assert any(m["bereich"] == "ablage" and m["stufe"] == "fehler" for m in daten["meldungen"])
     assert "PermissionError" in r.text and "geheim" not in r.text  # nur die Klasse, nie der Text
 
-    monkeypatch.undo()
+    monkeypatch.setattr(ablage, "pruefe_schreibbar", echt)  # nicht undo(): `viel_platz` soll bleiben
     daten = elw.get("/api/technik", params={"frisch": 1}).json()
     assert daten["stufe"] == "ok" and daten["ablage"]["beschreibbar"] is True
 
@@ -340,10 +389,11 @@ def test_ohne_frisch_gilt_das_zwischengespeicherte_ergebnis(elw, monkeypatch):
     assert elw.get("/api/technik", params={"frisch": 1}).json()["ablage"]["beschreibbar"] is False
 
 
-def test_fehler_beim_absenden_ist_rot_bis_zum_naechsten_erfolg(melder, elw, monkeypatch):
+def test_fehler_beim_absenden_ist_rot_bis_zum_naechsten_erfolg(viel_platz, melder, elw, monkeypatch):
     def kaputt(*a, **kw):
         raise PermissionError("Datenträger voll")
 
+    echt = ablage.protokolliere
     monkeypatch.setattr(ablage, "protokolliere", kaputt)
     r = melder.post("/api/messages", json={"an": "ELW", "inhalt": "Lage"})
     assert r.status_code == 503
@@ -353,7 +403,7 @@ def test_fehler_beim_absenden_ist_rot_bis_zum_naechsten_erfolg(melder, elw, monk
     assert daten["ablage"]["letzter_erfolg_at"] is None
     assert any("PermissionError" in m["text"] for m in daten["meldungen"])
 
-    monkeypatch.undo()
+    monkeypatch.setattr(ablage, "protokolliere", echt)  # nicht undo(): `viel_platz` soll bleiben
     assert melder.post("/api/messages", json={"an": "ELW", "inhalt": "Lage"}).status_code == 201
     daten = elw.get("/api/technik").json()
     assert daten["stufe"] == "ok" and daten["ablage"]["letzter_erfolg_at"] is not None
@@ -393,6 +443,24 @@ def test_ladefehler_des_modells_ist_rot_und_steht_in_health(app, stt, elw):
     assert daten["stufe"] == "fehler" and daten["spracherkennung"]["ladefehler"] is True
     assert any(m["bereich"] == "spracherkennung" and m["stufe"] == "fehler" for m in daten["meldungen"])
     assert TestClient(app).get("/api/health").json() == {"ok": True, "stt_bereit": False, "stt_fehler": True}
+
+
+def test_ladefehler_ist_vergessen_sobald_die_erkennung_doch_bereit_ist(viel_platz, app, stt, elw):
+    """Die Engine lädt bei der nächsten Erkennung erneut. Läuft sie dann, darf der alte Fehler nicht rot bleiben."""
+
+    def kaputt():
+        raise RuntimeError("Modell fehlt")
+
+    stt.ready = False
+    stt.load = kaputt
+    main._load_stt(stt, app.state.technik)
+    assert elw.get("/api/technik").json()["stufe"] == "fehler"
+
+    stt.ready = True  # spätere Erkennung hat das Modell nachgeladen
+    daten = elw.get("/api/technik").json()
+    assert daten["spracherkennung"]["bereit"] is True and daten["spracherkennung"]["ladefehler"] is False
+    assert daten["stufe"] == "ok" and daten["meldungen"] == []
+    assert TestClient(app).get("/api/health").json() == {"ok": True, "stt_bereit": True, "stt_fehler": False}
 
 
 def test_health_ohne_ladefehler(app):

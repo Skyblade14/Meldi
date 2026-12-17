@@ -35,7 +35,7 @@ Die Funktionen sind gebaut und automatisch getestet, aber noch nicht auf den Zie
 - Gelöschter Einsatzordner: rote Warnung im laufenden Betrieb, „In neuem Ordner fortsetzen“ mit Neuaufbau
 - Technik in der ELW-Ansicht: Freier Platz der NAS über UNC-Pfad und über verbundenes Laufwerk stimmt mit dem Explorer
   überein
-- Technik in der ELW-Ansicht: NAS-Kabel ziehen. Rot innerhalb von etwa 15 s, ELW-Ansicht bleibt bedienbar, nach dem
+- Technik in der ELW-Ansicht: NAS-Kabel ziehen. Rot nach 15 bis 30 s, ELW-Ansicht bleibt bedienbar, nach dem
   Einstecken wieder grün
 - Technik in der ELW-Ansicht: Modell fehlt (Ordner `data\models` umbenennen, ohne Internet starten): Rot in der
   ELW-Ansicht und Meldung im Startfenster

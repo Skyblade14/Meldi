@@ -1352,6 +1352,7 @@ def test_betriebsansicht_zeigt_ladefehler_des_modells(tmp_path):
             ({"ok": True, "stt_bereit": False, "stt_fehler": False}, "Modell lädt…"),
             ({"ok": True, "stt_bereit": False, "stt_fehler": True}, "Modell konnte nicht geladen werden, Log: server.log"),
             ({"ok": True, "stt_bereit": True, "stt_fehler": False}, "bereit"),
+            ({"ok": True, "stt_bereit": True, "stt_fehler": True}, "bereit"),  # bereit hat Vorrang
         ]:
             ansicht._health = health
             ansicht._aktualisiere()

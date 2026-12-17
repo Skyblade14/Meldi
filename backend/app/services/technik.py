@@ -52,6 +52,12 @@ class AblageErgebnis:
     zeitpunkt: float  # Wert von jetzt() beim Ende der Prüfung
 
 
+def freier_platz(pfad: Path) -> tuple[int, int]:
+    """Freier und gesamter Platz des Laufwerks. Eigene Funktion, damit Tests den echten Platz nicht brauchen."""
+    platz = shutil.disk_usage(pfad)
+    return platz.free, platz.total
+
+
 def pruefe_ablage() -> AblageErgebnis:
     """Schreibprobe und freier Platz. Blockiert, wenn die NAS hängt: nur über `AblagePruefung` aufrufen."""
     beschreibbar, fehler, frei, gesamt = True, None, None, None
@@ -60,8 +66,7 @@ def pruefe_ablage() -> AblageErgebnis:
     except OSError as exc:
         beschreibbar, fehler = False, type(exc).__name__
     try:
-        platz = shutil.disk_usage(ablage.wurzel())
-        frei, gesamt = platz.free, platz.total
+        frei, gesamt = freier_platz(ablage.wurzel())
     except OSError:
         pass
     return AblageErgebnis(beschreibbar, frei, gesamt, fehler, time.monotonic())
@@ -97,8 +102,15 @@ class AblagePruefung:
         except Exception as exc:
             return AblageErgebnis(False, None, None, type(exc).__name__, self._jetzt())
 
+    def _uebernehme(self, laeuft: asyncio.Future[AblageErgebnis]) -> None:
+        if self._laeuft is laeuft:  # parallele Aufrufer übernehmen nur einmal
+            self._ergebnis = laeuft.result()
+            self._laeuft = None
+
     async def stand(self, frisch: bool = False) -> tuple[AblageErgebnis | None, float | None]:
         """Letztes Ergebnis und ggf. seit wann die laufende Prüfung hängt (nur ab `haengt_ab_s`, sonst None)."""
+        if self._laeuft is not None and self._laeuft.done():  # verspätet fertig: erst übernehmen, dann entscheiden
+            self._uebernehme(self._laeuft)
         if self._laeuft is None and (
             self._ergebnis is None or frisch or self._jetzt() - self._ergebnis.zeitpunkt >= self._gueltig_s
         ):
@@ -109,9 +121,7 @@ class AblagePruefung:
             return self._ergebnis, None
         await asyncio.wait({laeuft}, timeout=self._warte_s)  # nie wait_for: Das bricht die Prüfung ab
         if laeuft.done():
-            if self._laeuft is laeuft:  # parallele Aufrufer übernehmen nur einmal
-                self._ergebnis = laeuft.result()
-                self._laeuft = None
+            self._uebernehme(laeuft)
             return self._ergebnis, None
         haengt = self._jetzt() - self._gestartet
         return self._ergebnis, haengt if haengt >= self._haengt_ab_s else None
@@ -203,8 +213,7 @@ def _speicher(pfad: Path) -> tuple[int, int]:
     """Freier und gesamter Platz. Fehlt der Ordner noch, zählt der nächste vorhandene darüber."""
     for kandidat in (pfad, *pfad.parents):
         try:
-            platz = shutil.disk_usage(kandidat)
-            return platz.free, platz.total
+            return freier_platz(kandidat)
         except OSError:
             continue
     return 0, 0
@@ -233,10 +242,11 @@ class Technik:
 
     def _sprache(self, stt: SpeechToText | None) -> SpracherkennungOut:
         zeiten = list(self._antwortzeiten)
+        bereit = bool(stt and stt.ready)
         return SpracherkennungOut(
             aktiv=stt is not None,
-            bereit=bool(stt and stt.ready),
-            ladefehler=self.stt_ladefehler,
+            bereit=bereit,
+            ladefehler=self.stt_ladefehler and not bereit,  # die Engine lädt bei der nächsten Erkennung erneut
             modell=stt.model_name if stt else None,
             warteschlange=stt.pending if stt else 0,
             antwortzeit_s=sum(zeiten) / len(zeiten) if zeiten else None,

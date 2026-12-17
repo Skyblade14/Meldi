@@ -91,8 +91,8 @@ ELW-Ansicht ab (gemeinsame Sitzung). Den Melder-Tab einfach schließen.
 
 In der ELW-Ansicht zeigt der Knopf „Technik“ in der Kopfzeile, ob die Technik trägt. Der Punkt am Knopf hat die Farbe der
 schlechtesten Stufe, bei Rot erscheint zusätzlich eine Leiste unter der Kopfzeile. Das Panel zeigt je Bereich Wert und
-Hinweis. Es fragt alle 15 s ab, „Jetzt prüfen“ fragt sofort und prüft die Einsatzablage neu. Sehen kann es nur das
-ELW. Die Schwellen sind Startwerte und werden nach dem Praxistest angepasst.
+Hinweis. Es fragt alle 15 s ab, „Jetzt prüfen“ fragt sofort und prüft die Einsatzablage neu. Ein Ausfall der NAS
+(z. B. gezogenes Kabel) zeigt sich deshalb erst nach 15 bis 30 s als Rot. Sehen kann es nur das ELW. Die Schwellen sind Startwerte und werden nach dem Praxistest angepasst.
 
 | Bereich | Gelb | Rot |
 |---|---|---|

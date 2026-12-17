@@ -473,10 +473,12 @@ class Fenster:
             self.server_var.set(f"abgestürzt (Code {server.exitcode}), Log: {server.logdatei}")
         if self._health is None:
             self.stt_var.set("–" if not server.laeuft else "wartet auf Server…")
+        elif self._health.get("stt_bereit"):  # bereit hat Vorrang vor einem früheren Ladefehler
+            self.stt_var.set("bereit")
         elif self._health.get("stt_fehler"):
             self.stt_var.set(f"Modell konnte nicht geladen werden, Log: {dienste.server.logdatei}")
         else:
-            self.stt_var.set("bereit" if self._health.get("stt_bereit") else "Modell lädt…")
+            self.stt_var.set("Modell lädt…")
         if dienste.caddy_fehler:
             self.caddy_var.set(f"{dienste.caddy_fehler}: Handys erreichen den Server nicht")
         elif dienste.caddy is not None and not dienste.caddy_laeuft:

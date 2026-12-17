@@ -241,7 +241,7 @@ Log: …“ statt endlos „Modell lädt…“. Keine weiteren Angaben in `/api/
 In ROADMAP.md unter „Test auf echter Hardware → Windows-Rechner“ aufnehmen:
 
 - Freier Platz der NAS über UNC-Pfad und über verbundenes Laufwerk stimmt mit dem Explorer überein
-- NAS-Kabel ziehen: Rot innerhalb von etwa 15 s, ELW-Ansicht bleibt bedienbar, nach dem Einstecken wieder grün
+- NAS-Kabel ziehen: Rot nach 15 bis 30 s, ELW-Ansicht bleibt bedienbar, nach dem Einstecken wieder grün
 - Modell fehlt (Ordner `data\models` umbenennen, ohne Internet starten): Rot in der ELW-Ansicht und Meldung im
   Startfenster
 

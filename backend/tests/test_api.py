@@ -353,7 +353,7 @@ def test_health_ohne_anmeldung(app):
         assert c.get("/api/health").json() == {"ok": True, "stt_bereit": True, "stt_fehler": False}
 
 
-def test_technik_fuer_elw_vollstaendig_mit_bereiter_spracherkennung(elw):
+def test_technik_fuer_elw_vollstaendig_mit_bereiter_spracherkennung(viel_platz, elw):
     r = elw.get("/api/technik")
     assert r.status_code == 200
     d = r.json()

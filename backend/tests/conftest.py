@@ -14,7 +14,7 @@ from app.db import init_engine, new_session
 from app.main import create_app
 from app.migrations import upgrade_database
 from app.models import Rolle
-from app.services import zugang_service
+from app.services import technik, zugang_service
 from app.services.auth_service import aktiver_einsatz
 from app.services.seed import neuer_einsatz
 from app.stt.base import Transcript, TranscribeHint
@@ -76,6 +76,12 @@ def db_url(tmp_path, monkeypatch):
 @pytest.fixture
 def stt():
     return FakeSTT()
+
+
+@pytest.fixture
+def viel_platz(monkeypatch):
+    """Meldet 100 GB frei, damit die Ampel nicht vom freien Platz des Testrechners abhängt (unter 5 GB wäre sie gelb)."""
+    monkeypatch.setattr(technik, "freier_platz", lambda _pfad: (100 * 1024**3, 500 * 1024**3))
 
 
 @pytest.fixture

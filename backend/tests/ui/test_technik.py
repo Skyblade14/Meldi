@@ -15,7 +15,7 @@ def jetzt_pruefen(page):
     page.get_by_test_id("technik-jetzt-pruefen").click()
 
 
-def test_technik_gruen_dann_ablage_kaputt_und_wieder_gruen(elw_seite, waechter, monkeypatch):
+def test_technik_gruen_dann_ablage_kaputt_und_wieder_gruen(viel_platz, elw_seite, waechter, monkeypatch):
     """Alles ohne Warten auf den 15-s-Takt: „Jetzt prüfen“ fragt frisch. /api/technik antwortet auch bei Rot mit 200."""
     elw_seite.get_by_test_id("technik-knopf").click()
     panel = elw_seite.get_by_test_id("technik-panel")
@@ -28,6 +28,7 @@ def test_technik_gruen_dann_ablage_kaputt_und_wieder_gruen(elw_seite, waechter, 
     def kaputt(*_a, **_kw):
         raise PermissionError("NAS weg")
 
+    echt = ablage.pruefe_schreibbar
     monkeypatch.setattr(ablage, "pruefe_schreibbar", kaputt)
     jetzt_pruefen(elw_seite)
     expect(punkt(elw_seite)).to_have_class("ampel fehler")
@@ -42,7 +43,7 @@ def test_technik_gruen_dann_ablage_kaputt_und_wieder_gruen(elw_seite, waechter, 
     elw_seite.get_by_test_id("technik-details").click()
     expect(panel).to_be_visible()
 
-    monkeypatch.undo()
+    monkeypatch.setattr(ablage, "pruefe_schreibbar", echt)  # nicht undo(): `viel_platz` soll bleiben
     jetzt_pruefen(elw_seite)
     expect(punkt(elw_seite)).to_have_class("ampel ok")
     expect(elw_seite.get_by_test_id("technik-leiste")).to_have_count(0)
