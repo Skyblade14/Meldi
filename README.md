@@ -54,8 +54,10 @@ Meldi ist für sensible Einsatzdaten gebaut. Deshalb gilt ohne Ausnahme:
 
 ## Auch im Funkloch
 
-Reißt die Verbindung ab, nimmt die Melder-Seite trotzdem Nachrichten an. Sie stehen unter „Nicht übermittelt“ und
-gehen von selbst raus, sobald das Handy wieder Verbindung hat.
+Reißt die Verbindung zum ELW ab, sammelt das Handy die Nachrichten. Gesprochenes wird als Aufnahme aufgehoben und
+erst im ELW in Text umgewandelt. Die Nachrichten stehen unter „Nicht übermittelt“ und gehen von selbst raus, sobald das
+Handy wieder Verbindung hat. Die Melder-Seite startet sogar ohne Verbindung, wenn sie vorher einmal im ELW-WLAN geöffnet
+und neu geladen wurde, nicht im privaten Tab (siehe [Hinweise für die Melder](docs/betrieb.md#hinweise-für-die-melder-kurzanleitung)).
 
 ## Was man braucht
 
