@@ -252,7 +252,7 @@ class Waechter:
         page.on("load", self._pruefe_fragment)
         page.on("load", self._merke_melder)
         page.on("console", self._konsole)
-        page.on("pageerror", lambda e: self.verstoesse.append(f"Unbehandelter Fehler: {e}"))
+        page.on("pageerror", lambda e: self._melde(f"Unbehandelter Fehler: {e}"))  # auch erlaubbar, WebKit meldet so manche Netzfehler
         page.on("websocket", lambda ws: self._pruefe_url(ws.url.replace("ws://", "http://", 1).replace("wss://", "https://", 1)))
 
     def beobachte(self, context: BrowserContext, handy: bool) -> None:
