@@ -1,6 +1,6 @@
 # Roadmap
 
-Stand: 29.11.2026 · Architektur: [docs/architecture.md](docs/architecture.md) · Betrieb: [docs/betrieb.md](docs/betrieb.md)
+Stand: 17.12.2026 · Architektur: [docs/architecture.md](docs/architecture.md) · Betrieb: [docs/betrieb.md](docs/betrieb.md)
 
 Hier stehen nur offene Themen. Was fertig ist, steht im Code, in der Doku und in der Git-Historie.
 
@@ -69,11 +69,12 @@ weiteren Ausbau passieren, weil die Ergebnisse die Bedienung beeinflussen.
 
 ## Netz und HTTPS
 
-- **Netzwerk:** Je Einsatz entweder ELW-WLAN oder Mobilfunk über ein Relay am Heimanschluss, siehe
-  [Konzept Fernzugriff](docs/konzept-fernzugriff.md). Welcher Router bzw. Mobilfunktarif ist im ELW verbaut?
-- **HTTPS ohne Zertifikatsinstallation:** Let's Encrypt per DNS-Challenge über deSEC mit `lego`, siehe
-  [Umsetzungsplan, Teil B](docs/plan-zugang-zertifikat.md).
-- Anleitung für die Handys (QR-Code scannen, nicht weitergeben)
+Vorerst nur ELW-WLAN mit der lokalen Zertifizierungsstelle von Caddy
+([Betrieb, HTTPS-Zertifikat](docs/betrieb.md#https-zertifikat)). Zertifikat über deSEC und Fernzugriff über Mobilfunk
+sind [zurückgestellt](#zurückgestellt-zertifikat-über-desec-und-fernzugriff).
+
+- Welcher Router ist im ELW verbaut?
+- Anleitung für die Handys: Root-Zertifikat installieren (Android, iPhone), QR-Code scannen, nicht weitergeben
 - Im Fahrzeug einrichten (eigenes WLAN-Passwort, kein Gastzugang) und mit Android und iPhone prüfen
 
 ---
@@ -104,14 +105,32 @@ Ziel: Meldi läuft auf dem echten ELW-Rechner mit NAS, Netz und Handys und ist e
 - **Datenordner prüfen:** Der Installer legt die Datenbanken nach `<Zielordner>\data`. Zielordner auf einem lokalen, von
   BitLocker erfassten Laufwerk wählen, nie die NAS. Das Startfenster zeigt den Pfad nicht an. Entscheiden, ob es das
   soll
-- **Eigene Caddy-Einstellungen:** `deploy\Caddyfile` und `caddy.exe` liegen im Versionsordner. Eine Umstellung auf Let's
-  Encrypt ginge beim nächsten Update verloren. Mit der Festlegung zu Netz und HTTPS lösen
+- **Eigene Caddy-Einstellungen:** `deploy\Caddyfile` und `caddy.exe` liegen im Versionsordner. Eine Änderung von Hand
+  ginge beim nächsten Update verloren. Mit der lokalen Zertifizierungsstelle nicht nötig, das zurückgestellte
+  Zertifikat über deSEC legt seine Einstellungen in den Datenordner
 - **Rechner absichern:** BitLocker, Windows-Firewall eingehend TCP 443 und 80 nur für das private Netz
 - **NAS einrichten:** Freigabe mit Schreiben und Löschen nur für das Konto des ELW-Rechners, Snapshots oder Papierkorb,
   Verschlüsselung, Laufwerk unter demselben Konto wie `meldi-start` verbinden
 - **Offline-Probe:** Rechner ohne Internet starten, Modell lädt, Sprachaufnahme, Foto und Absenden funktionieren
 - **Kurzanleitung für das ELW-Personal:** Starten, Beenden, Vorgehen bei NAS-Ausfall und gelöschtem Einsatzordner
 - **Generalprobe** in einer Übung mit dem kompletten Aufbau. Testaufnahmen löschen, `MELDI_STT_KEEP_AUDIO` ist aus
+
+---
+
+## Zurückgestellt: Zertifikat über deSEC und Fernzugriff
+
+Erst wieder aufgreifen, wenn der Betrieb im ELW-WLAN mit lokaler Zertifizierungsstelle steht.
+
+- **HTTPS ohne Zertifikatsinstallation:** Let's Encrypt per DNS-Challenge über deSEC mit `lego`
+  ([Umsetzungsplan, Teil B](docs/plan-zugang-zertifikat.md)). Umgesetzt in PR #8 (Branch `feature/zertifikat-desec`),
+  CI grün, Handtests stehen aus. Zu bedenken: Der ELW-Rechner muss regelmäßig mit Internet starten, weil die Zertifikate
+  nur kurz gelten (derzeit 90 Tage, Let's Encrypt verkürzt das). deSEC löscht Namen nach sechs Monaten ohne Änderung.
+  Betrieb ohne Internet braucht lokales DNS. Für eine eigene Domain ohne DNS-API: `_acme-challenge` per CNAME an deSEC
+  delegieren
+- **Fernzugriff über Mobilfunk ohne VPN-App:** Je Einsatz entweder ELW-WLAN oder Mobilfunk. Ein Relay am
+  Heimanschluss eines Mitglieds (Raspberry Pi mit WireGuard und nginx, Name per deSEC-DynDNS) leitet TLS nur durch und
+  sieht keine Inhalte. Kostenlos, Anschluss mit öffentlicher IPv4 geprüft. Setzt das Zertifikat über deSEC voraus.
+  [Konzept](docs/konzept-fernzugriff.md). Welcher Mobilfunktarif ist im ELW?
 
 ---
 
@@ -130,4 +149,3 @@ Ziel: Meldi läuft auf dem echten ELW-Rechner mit NAS, Netz und Handys und ist e
 | Nachricht im ELW korrigieren | Erkennungsfehler berichtigen, Original bleibt im Protokoll. Derzeit nicht nötig, korrigiert wird in EDP Web |
 | Rückmeldung an den Melder | „im ELW gelesen“ bzw. „erledigt“. Alternative: Der Melder schickt seine Telefonnummer mit, damit das ELW ihn erreicht |
 | Akustische und optische Signale | Bei neuen Nachrichten, konfigurierbar (z.B. nur für bestimmte Empfänger) |
-| Fernzugriff über Mobilfunk ohne VPN-App | Ein Relay am Heimanschluss eines Mitglieds (Raspberry Pi mit WireGuard und nginx, Name per deSEC-DynDNS) leitet TLS nur durch und sieht keine Inhalte. Kostenlos, Anschluss mit öffentlicher IPv4 geprüft. Der Zugang per QR-Code ist umgesetzt, das Zertifikat über deSEC geplant. [Konzept](docs/konzept-fernzugriff.md), [Plan](docs/plan-zugang-zertifikat.md) |
