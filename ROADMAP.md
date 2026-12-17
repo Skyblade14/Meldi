@@ -97,7 +97,9 @@ Fällen über `http://localhost:8000` ([Plan](docs/plan-verbindung.md),
   ohne Warnung auf `http://localhost:8000/elw/`
 - Firefox und Edge bzw. Chrome am ELW-Rechner: Anmelden über `localhost`, neu laden (Cookie bleibt), Sprachaufnahme
 - Android und iPhone: Zertifikat-QR scannen, Root installieren, Melder-QR scannen, Seite ohne Warnung, Aufnahme und
-  Foto. Firefox unter Android einmal mit
+  Foto. Firefox unter Android einmal mit, dabei den Weg zu „Use third party CA certificates“ prüfen (Seite
+  `/zertifikat` und `betrieb.md`)
+- `data/caddy/` löschen und neu starten: neue CA (anderer Fingerabdruck), die alte wird nicht noch einmal übernommen
 - Neustart, Update und nach einer Woche (neues Zwischenzertifikat): Fingerabdruck gleich, Handys ohne Warnung
 - Per HTTP nur `/zertifikat`: `http://<ip>/` und `/api/health` leiten auf HTTPS um, `/zertifikat/root.key` ergibt `404`
 - Windows: CA aus `%AppData%\Caddy` übernommen, Handy mit altem Root ohne Warnung, keine Rückfrage zum Installieren

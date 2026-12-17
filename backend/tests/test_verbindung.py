@@ -235,7 +235,7 @@ def test_vorhandenes_ziel_wird_nicht_ueberschrieben(tmp_path):
 
 def test_ohne_alten_ort_nichts_zu_uebernehmen(tmp_path):
     assert v.uebernimm_alte_ca(tmp_path / "data", [tmp_path / "gibtsnicht"]) is None
-    assert not (tmp_path / "data").exists()
+    assert not v.caddy_dir(tmp_path / "data").exists()
 
 
 def test_root_ohne_schluessel_wird_nicht_uebernommen(tmp_path):
@@ -279,6 +279,45 @@ def test_uebernahme_scheitert_ohne_halbe_ca_und_ohne_inhalte_im_log(tmp_path, mo
     assert str(tmp_path / "alt") in caplog.text and "inhalt von" not in caplog.text
 
 
+def test_uebernahme_geschieht_nur_einmal_auch_nach_loeschen_von_data_caddy(tmp_path):
+    """Wer `data\\caddy\\` löscht, will eine neue CA und nicht die alte aus dem Profil zurück."""
+    _alte_ca(tmp_path / "alt")
+    data = tmp_path / "data"
+    assert v.uebernimm_alte_ca(data, [tmp_path / "alt"]) == tmp_path / "alt"
+    shutil.rmtree(v.caddy_dir(data))
+    assert v.uebernimm_alte_ca(data, [tmp_path / "alt"]) is None
+    assert not v.caddy_dir(data).exists()
+
+
+def test_erster_aufruf_ohne_alte_ca_setzt_die_marke_ebenfalls(tmp_path):
+    data = tmp_path / "data"
+    assert v.uebernimm_alte_ca(data, [tmp_path / "gibtsnicht"]) is None
+    assert json.loads((data / "einstellungen.json").read_text(encoding="utf-8")) == {"ca_uebernahme_geprueft": True}
+    _alte_ca(tmp_path / "alt")  # taucht erst später auf: wird nicht mehr übernommen
+    assert v.uebernimm_alte_ca(data, [tmp_path / "alt"]) is None
+    assert not v.ca_root(data).exists()
+
+
+def test_marke_und_verbindungswahl_ueberschreiben_sich_nicht(tmp_path):
+    v.speichere_wahl(tmp_path, Verbindung.LOKAL)
+    v.uebernimm_alte_ca(tmp_path, [tmp_path / "gibtsnicht"])
+    assert v.lade_wahl(tmp_path) is Verbindung.LOKAL
+    v.speichere_wahl(tmp_path, Verbindung.DESEC)
+    assert json.loads((tmp_path / "einstellungen.json").read_text(encoding="utf-8")) == {
+        "verbindung": "desec", "ca_uebernahme_geprueft": True,
+    }
+    _alte_ca(tmp_path / "alt")
+    assert v.uebernimm_alte_ca(tmp_path, [tmp_path / "alt"]) is None
+    assert [d.name for d in tmp_path.iterdir() if d.name.endswith(".tmp")] == []
+
+
+@pytest.mark.parametrize("inhalt", [b"", b"kein json", b"[]", b"\xff\xfe\x00"])
+def test_marke_setzen_ueberlebt_kaputte_einstellungen(tmp_path, inhalt):
+    (tmp_path / "einstellungen.json").write_bytes(inhalt)
+    assert v.uebernimm_alte_ca(tmp_path, [tmp_path / "gibtsnicht"]) is None
+    assert json.loads((tmp_path / "einstellungen.json").read_text(encoding="utf-8")) == {"ca_uebernahme_geprueft": True}
+
+
 def test_uebernahme_im_start_laeuft_vor_caddy_und_stoppt_den_start_nicht(tmp_path, monkeypatch, caddy_attrappe):
     _alte_ca(tmp_path / "alt")
     monkeypatch.setattr(v, "standard_orte", lambda: [tmp_path / "alt"])
@@ -286,10 +325,10 @@ def test_uebernahme_im_start_laeuft_vor_caddy_und_stoppt_den_start_nicht(tmp_pat
     assert v.ca_root(tmp_path / "data").is_file()
 
 
-def test_standard_orte_enthalten_das_profil(monkeypatch, tmp_path):
+def test_standard_orte_enthalten_das_profil(monkeypatch, tmp_path, echte_standard_orte):
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "xdg"))
     monkeypatch.setattr(Path, "home", lambda: tmp_path / "home")
-    assert v.standard_orte()[-2:] == [
+    assert echte_standard_orte()[-2:] == [
         tmp_path / "xdg" / "caddy", tmp_path / "home" / ".local" / "share" / "caddy"
     ]
 
@@ -406,6 +445,7 @@ def test_caddyfile_legt_ca_im_datenordner_ab_und_installiert_nichts(adaptiert, d
     config = adaptiere(datei)
     assert config["storage"] == {"module": "file_system", "root": (ordner / "caddy").as_posix()}
     assert config["apps"]["pki"]["certificate_authorities"]["local"]["install_trust"] is False
+    assert config["admin"]["config"]["persist"] is False  # kein `autosave.json` im Benutzerprofil
 
 
 @pytest.mark.parametrize("datei", ["Caddyfile", "Caddyfile.zertifikat"])

@@ -59,7 +59,8 @@ SEITE = """<!doctype html>
 <h2>Firefox unter Android</h2>
 <ol>
   <li>Zertifikat wie unter Android installieren.</li>
-  <li>In Firefox: Einstellungen, Erweitert, „Zertifikate von Drittanbietern verwenden“ einschalten.</li>
+  <li>In Firefox: Einstellungen, Über Firefox, fünfmal auf das Logo tippen.</li>
+  <li>Zurück in den Einstellungen: Secret Settings, „Use third party CA certificates“ einschalten.</li>
 </ol>
 
 <p class="hinweis">Zum Vergleich: Der Fingerabdruck muss mit dem im Startfenster am ELW-Rechner übereinstimmen.</p>

@@ -504,10 +504,12 @@ def test_zertifikat_liefert_nie_etwas_anderes_als_ein_zertifikat(app, ca_root, m
 
 @pytest.mark.parametrize(
     "url",
-    ["/zertifikat/root.key", "/zertifikat/../root.key", "/zertifikat/%2e%2e/root.key", "/zertifikat/meldi-root.crt/root.key",
-     "/zertifikat/..%2froot.key", "/zertifikat/%2Froot.key"],
+    ["/zertifikat/root.key", "/zertifikat/%2e%2e/root.key", "/zertifikat/%2E%2E/root.key", "/zertifikat/.%2e/root.key",
+     "/zertifikat/meldi-root.crt/root.key", "/zertifikat/..%2froot.key", "/zertifikat/%2e%2e%2froot.key",
+     "/zertifikat/%2Froot.key"],
 )
 def test_zertifikat_pfadanhaenge_liefern_den_schluessel_nie(app, ca_root, url):
+    # Ein wörtliches `..` normalisiert schon der Client zu `/root.key`. Kodiert kommt es als `..` beim Server an.
     with TestClient(app) as c:
         r = c.get(url)
     assert r.status_code == 404

@@ -18,6 +18,8 @@
 	storage file_system "{$MELDI_CADDY_DIR}"
 	# Der ELW-Rechner braucht das Root nicht, und der Eintrag ins System (sudo, Rückfrage) soll unterbleiben.
 	skip_install_trust
+	# Sonst schreibt Caddy beim Start `autosave.json` in sein Profil, außerhalb des Datenordners.
+	persist_config off
 	# Wer per IP zugreift, sendet keinen Servernamen (SNI) – dann dieses Zertifikat nehmen.
 	default_sni {$MELDI_HOST:localhost}
 }

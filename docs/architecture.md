@@ -569,7 +569,8 @@ ohne Zertifikat. `Secure`-Cookies gelten dort auch ohne HTTPS. Die Links in den 
 
 - `storage file_system {$MELDI_CADDY_DIR}` (`data/caddy/`) in beiden Caddyfiles und `skip_install_trust`. Die CA
   hängt so nicht am Benutzerprofil und bleibt über Updates und Benutzer gleich. Eine CA am alten Ort (`%AppData%\Caddy`,
-  `$XDG_DATA_HOME/caddy`, `~/.local/share/caddy`) übernimmt das Startfenster einmalig (`verbindung.uebernimm_alte_ca`).
+  `$XDG_DATA_HOME/caddy`, `~/.local/share/caddy`) übernimmt das Startfenster einmalig (`verbindung.uebernimm_alte_ca`, Marke in `data/einstellungen.json`, damit ein
+  gelöschtes `data/caddy/` eine neue CA bekommt).
 - Per HTTP leitet Caddy nur `/zertifikat*` an den Server, alles andere per `308` auf HTTPS. `GET /zertifikat` ist eine
   Anleitung mit Fingerabdruck, `GET /zertifikat/meldi-root.crt` die Datei aus `MELDI_CA_ROOT`. Beide ohne Anmeldung, der
   Server liest nur diese eine Datei. Ohne `MELDI_CA_ROOT` (deSEC aktiv) `404`.

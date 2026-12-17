@@ -22,6 +22,7 @@ log = logging.getLogger("meldi.starter")
 
 WINDOWS = sys.platform == "win32"
 EINSTELLUNGEN_DATEI = "einstellungen.json"  # `starter.json` gibt es schon je Einsatz
+MARKE_CA_UEBERNAHME = "ca_uebernahme_geprueft"
 CA_DATEIEN = ("root.crt", "root.key", "intermediate.crt", "intermediate.key")
 CA_SCHLUESSEL = ("root.key", "intermediate.key")
 
@@ -56,25 +57,38 @@ class Verbindung(StrEnum):
 # --- Wahl ------------------------------------------------------------------------------------------------------
 
 
-def lade_wahl(data_dir: Path) -> Verbindung | None:
-    """Die gespeicherte Wahl. None, wenn es keine gibt oder die Datei kaputt ist (dann gilt die Vorgabe)."""
+def _lese_einstellungen(data_dir: Path) -> dict:
+    """Der Inhalt von `einstellungen.json`. Fehlt die Datei oder ist sie kaputt, ein leeres Dict."""
     try:
         daten = json.loads((data_dir / EINSTELLUNGEN_DATEI).read_text(encoding="utf-8-sig"))
-        return Verbindung(daten["verbindung"])
-    except (OSError, ValueError, KeyError, TypeError):  # JSONDecodeError und UnicodeDecodeError sind ValueErrors
-        return None
+    except (OSError, ValueError):  # JSONDecodeError und UnicodeDecodeError sind ValueErrors
+        return {}
+    return daten if isinstance(daten, dict) else {}
 
 
-def speichere_wahl(data_dir: Path, wahl: Verbindung) -> None:
-    """Atomar wie `starter.json`: Ein Absturz mittendrin hinterlässt nie eine halbe Datei."""
+def _schreibe_einstellung(data_dir: Path, **werte: object) -> None:
+    """Setzt Werte und lässt die übrigen stehen. Atomar wie `starter.json`: Ein Absturz mittendrin hinterlässt nie eine
+    halbe Datei."""
     datei = data_dir / EINSTELLUNGEN_DATEI
     datei.parent.mkdir(parents=True, exist_ok=True)
     tmp = datei.with_name(f".{datei.name}.{secrets.token_hex(4)}.tmp")
     try:
-        tmp.write_text(json.dumps({"verbindung": str(wahl)}), encoding="utf-8")
+        tmp.write_text(json.dumps({**_lese_einstellungen(data_dir), **werte}), encoding="utf-8")
         os.replace(tmp, datei)
     finally:
         tmp.unlink(missing_ok=True)
+
+
+def lade_wahl(data_dir: Path) -> Verbindung | None:
+    """Die gespeicherte Wahl. None, wenn es keine gibt oder die Datei kaputt ist (dann gilt die Vorgabe)."""
+    try:
+        return Verbindung(_lese_einstellungen(data_dir)["verbindung"])
+    except (ValueError, KeyError, TypeError):
+        return None
+
+
+def speichere_wahl(data_dir: Path, wahl: Verbindung) -> None:
+    _schreibe_einstellung(data_dir, verbindung=str(wahl))
 
 
 def vorgabe(data_dir: Path) -> Verbindung:
@@ -160,13 +174,29 @@ def _kopiere(quelle: Path, ziel: Path, privat: bool) -> None:
 def uebernimm_alte_ca(data_dir: Path, alte_orte: list[Path] | None = None) -> Path | None:
     """Kopiert eine vorhandene CA einmalig nach `data/caddy/`, damit Handys mit installiertem Root weiter gehen.
 
+    „Einmalig“ heißt: nur beim ersten Aufruf je Datenordner, egal ob etwas übernommen wurde. Danach steht die Marke
+    `ca_uebernahme_geprueft` in `einstellungen.json`. Wer `data/caddy/` löscht, etwa bei Missbrauchsverdacht, bekommt so
+    eine neue CA und nicht die alte aus dem Profil zurück.
+
     Gibt den Ort zurück, von dem übernommen wurde, sonst None. Fehler werden geloggt und stoppen den Start nicht, dann
     erzeugt Caddy eine neue CA. Geloggt wird nur der Pfad, nie ein Inhalt.
     """
+    if _lese_einstellungen(data_dir).get(MARKE_CA_UEBERNAHME) is True:
+        return None
+    try:
+        return _uebernimm(data_dir, standard_orte() if alte_orte is None else alte_orte)
+    finally:
+        try:
+            _schreibe_einstellung(data_dir, **{MARKE_CA_UEBERNAHME: True})
+        except OSError as exc:
+            log.warning("Marke für die CA-Übernahme nicht gespeichert: %s", exc.strerror or type(exc).__name__)
+
+
+def _uebernimm(data_dir: Path, alte_orte: list[Path]) -> Path | None:
     ziel = ca_ordner(data_dir)
     if (ziel / "root.crt").exists():
         return None
-    for ort in standard_orte() if alte_orte is None else alte_orte:
+    for ort in alte_orte:
         quelle = ort / "pki" / "authorities" / "local"
         try:
             if not ((quelle / "root.crt").is_file() and (quelle / "root.key").is_file()):

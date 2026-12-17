@@ -182,8 +182,10 @@ Startfensters, also mit Server beenden und neu starten.
 
 Caddy erzeugt eine eigene Zertifizierungsstelle (`tls internal`) und legt sie in `data\caddy\` ab. Sie bleibt über
 Updates, Windows-Benutzer und Neustarts gleich. Ältere Versionen von Meldi hatten sie im Benutzerprofil
-(`%AppData%\Caddy`). Das Startfenster übernimmt sie von dort einmalig, bereits eingerichtete Handys funktionieren
-weiter. Caddy trägt das Root-Zertifikat nicht ins System ein, der ELW-Rechner braucht es nicht.
+(`%AppData%\Caddy`). Das Startfenster übernimmt sie von dort beim ersten Start einmalig, bereits eingerichtete Handys
+funktionieren weiter. Dass die Übernahme erledigt ist, merkt es sich in `data\einstellungen.json`
+(`ca_uebernahme_geprueft`, entfernen erzwingt eine neue Übernahme). Caddy trägt das Root-Zertifikat nicht ins System
+ein, der ELW-Rechner braucht es nicht.
 
 **Root-Zertifikat aufs Handy (einmal je Gerät):**
 
@@ -204,7 +206,9 @@ Per HTTP sind nur diese Seite und die Datei erreichbar, alles andere leitet Cadd
 **`data\caddy\` enthält den privaten Schlüssel der Zertifizierungsstelle.** Wer ihn hat, kann sich gegenüber allen
 Handys mit installiertem Root als beliebige Website ausgeben. Den Ordner nie weitergeben und nicht auf die NAS legen.
 Bei einem Rechnertausch mitnehmen, dann bleibt das Root auf den Handys gültig. Bei Verdacht auf Missbrauch
-`data\caddy\` löschen, Meldi neu starten und das Root auf allen Geräten ersetzen, das alte dort entfernen.
+`data\caddy\` löschen, Meldi neu starten und das Root auf allen Geräten ersetzen, das alte dort entfernen. Caddy
+erzeugt dann eine neue Zertifizierungsstelle, eine alte aus `%AppData%\Caddy` übernimmt das Startfenster nicht noch
+einmal. Liegt dort noch eine, den Ordner `%AppData%\Caddy\pki` ebenfalls löschen.
 
 Für Privathandys im Dauerbetrieb ist die Installation lästig, dafür gibt es Variante B.
 
@@ -285,7 +289,7 @@ Ein Test-Zertifikat (Staging) ist nur brauchbar, solange `server` in `zertifikat
 |---|---|---|
 | Verbindung „Lokal“ | Variante A, lego läuft nie, auch mit `zertifikat.json` | nicht angezeigt |
 | keine `zertifikat.json` | „deSEC“ ist nicht wählbar, Variante A | nicht angezeigt |
-| `zertifikat.json` fehlerhaft | „deSEC“ ist nicht wählbar, das Startfenster nennt den Grund. Variante A, lego läuft nicht | „lokale Zertifizierungsstelle“ |
+| `zertifikat.json` fehlerhaft | „deSEC“ ist nicht wählbar, das Startfenster nennt den Grund grau unter „Verbindung“. Variante A, lego läuft nicht | nicht angezeigt |
 | brauchbar, mehr als 30 Tage Rest, Namen unverändert | Caddy startet mit dem Zertifikat. lego startet nicht, kein Internet nötig | „gültig bis …“ |
 | brauchbar, höchstens 30 Tage Rest oder Namensliste geändert | Caddy startet sofort mit dem vorhandenen Zertifikat. lego erneuert danach im Hintergrund. Bei Erfolg startet Caddy kurz neu, die Handys verlieren kurz die Verbindung und bauen sie selbst wieder auf | „gültig bis …, wird erneuert…“, bei Misserfolg „…, Erneuerung fehlgeschlagen: …“ |
 | kein brauchbares Zertifikat | lego läuft vor dem Start, höchstens 180 s („Zertifikat wird geholt…“). „Ohne Zertifikat starten“ oder Schließen des Fensters bricht ab. Ein vorhandenes, unbrauchbares Zertifikat stellt lego neu aus. Bei Misserfolg Variante A, rote Meldung | „gültig bis …“ bzw. „keins, lokale Zertifizierungsstelle“ |
@@ -301,7 +305,7 @@ dafür schon ausgelegt.
 
 | Meldung | Bedeutung | Was tun |
 |---|---|---|
-| rot: „zertifikat.json fehlerhaft: …“ | Die Datei ist kein gültiges JSON, nicht UTF-8 oder ein Feld fehlt bzw. ist ungültig | Datei nach dem genannten Grund korrigieren, Startfenster schließen und neu öffnen |
+| grau unter „Verbindung“: „zertifikat.json fehlerhaft: …“, „deSEC“ nicht wählbar | Die Datei ist kein gültiges JSON, nicht UTF-8 oder ein Feld fehlt bzw. ist ungültig. Es läuft Variante A | Datei nach dem genannten Grund korrigieren, Startfenster schließen und neu öffnen |
 | rot: „Kein Zertifikat: Handys ohne installiertes Zertifikat kommen nicht hinein (…)“ | lego hat kein Zertifikat bekommen, in Klammern die Ursache. Es läuft Variante A | Internet prüfen, `data\logs\lego.log` lesen, Token und Namen prüfen, dann neu starten. Bis dahin kommen nur Handys mit installiertem Root-Zertifikat hinein |
 | rot: „Zertifikat abgelaufen: …“ | Das Zertifikat ist im laufenden Betrieb abgelaufen, die Handys zeigen eine Warnung | Internet herstellen, Meldi erneuert dann innerhalb eines Tages selbst, oder neu starten |
 | gelb: „Erneuerung fehlgeschlagen, Internet prüfen.“ | Das Zertifikat gilt noch weniger als 14 Tage, die Erneuerung hat nicht geklappt | Bald mit Internet neu starten, die Ursache steht in der Zeile „Zertifikat“ und in `lego.log` |
