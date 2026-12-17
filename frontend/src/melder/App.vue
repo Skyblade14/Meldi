@@ -175,6 +175,7 @@ watch(me, (m) => {
 
 // --- Abmelden ohne Verbindung ---
 
+let abmeldungLaeuft = false;
 let abmeldeTimer: ReturnType<typeof setInterval> | undefined;
 
 function stoppeAbmeldeversuche() {
@@ -196,6 +197,8 @@ function planeAbmeldeversuche() {
  * bis der ELW erreichbar ist: beim Start der Seite (vor der Prüfung der Anmeldung) oder sofort bei der Rückkehr.
  */
 async function schliesseAbmeldungAb(): Promise<void> {
+  if (abmeldungLaeuft) return; // `online` und Zeitgeber kommen oft zugleich: Nur ein Versuch, sonst ein überflüssiges 401
+  abmeldungLaeuft = true;
   try {
     if (!(await leseAbmeldemarke())) return stoppeAbmeldeversuche();
     if (me.value) {
@@ -214,6 +217,8 @@ async function schliesseAbmeldungAb(): Promise<void> {
     keineVerbindung.value = false; // Die Sitzung ist beendet: weiter mit dem Login statt mit der Meldung
   } catch {
     // Kein Puffer: Es gibt keine Marke.
+  } finally {
+    abmeldungLaeuft = false;
   }
 }
 

@@ -173,6 +173,8 @@ def test_auch_ohne_vorherige_pruefung_wird_der_netzfehler_zum_wartenden_eintrag(
 
 
 def test_empfaenger_ohne_verbindung_nur_per_knopf_oder_tippen(melder_seite):
+    # Die Funktionen für die Knöpfe stehen erst im Puffer, wenn die App sie nach der Anmeldung geladen hat
+    warte_bis(melder_seite, lambda: melder_seite.evaluate(ANZAHL_ALLES_JS).get("sitzung") == 1)
     funkloch = Funkloch(melder_seite)
     funkloch.beginne()
     sprechen = melder_seite.get_by_role("button", name="Empfänger sprechen")
@@ -679,6 +681,10 @@ def test_abmelden_ohne_verbindung_fragt_nach_und_leert_den_puffer(melder_seite):
 def test_abmelden_im_offline_start_gilt_nach_dem_neuladen_und_beendet_die_serversitzung_bei_der_rueckkehr(melder_seite):
     lade_unter_aufsicht_des_workers(melder_seite)
     warte_bis(melder_seite, lambda: melder_seite.evaluate(ANZAHL_ALLES_JS).get("sitzung") == 1)
+    # Wie `Funkloch`: Anfragen an /api brechen ab, bevor sie den Server erreichen. `set_offline` allein ließe im Browser
+    # manchmal eine Anfrage durch, und das ELW würde die Abmeldung doch noch sehen.
+    funkloch = Funkloch(melder_seite)
+    funkloch.context.route(Funkloch.muster, funkloch._abbrechen)
     lade_ohne_verbindung_neu(melder_seite)
     expect(kopfzeile(melder_seite)).to_have_text(OFFLINE_KOPF)
 
@@ -695,6 +701,7 @@ def test_abmelden_im_offline_start_gilt_nach_dem_neuladen_und_beendet_die_server
     assert server_kennt_sitzung(melder_seite)
 
     # Verbindung zurück: erst die Serversitzung beenden und die Marke löschen, dann der Login statt der Meldung
+    funkloch.context.unroute(Funkloch.muster, funkloch._abbrechen)
     melder_seite.context.set_offline(False)
     melde_rueckkehr(melder_seite)
     warte_bis(melder_seite, lambda: not server_kennt_sitzung(melder_seite))

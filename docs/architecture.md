@@ -279,8 +279,11 @@ nur in IndexedDB (`melder/puffer.ts`, Datenbank `meldi-melder`, Klartext):
   aus dem Speicher der Seite nimmt, muss dafür der QR-Code neu gescannt werden. Ohne Anmeldung im Puffer (nie
   angemeldet, schon abgemeldet, älter als 48 h) zeigt die Seite „Keine Verbindung zum ELW. Seite neu laden, sobald das
   ELW-WLAN erreichbar ist.“
-- **Abmelden ohne Verbindung:** Rückfrage und Löschen des Puffers wie sonst. Der Server-Logout wird nur versucht
-  (ohne zu warten), die Sitzung läuft sonst auf dem Server von selbst ab. Das Cookie bleibt bis dahin im Browser.
+- **Abmelden ohne Verbindung** (auch nach einem Start ohne Verbindung): Rückfrage und Löschen des Puffers wie sonst,
+  dann die Marke `abgemeldet`. Die Seite wartet nicht auf den ELW. Der Server-Logout folgt bei `online` und alle 15 s,
+  beim Start der Seite noch vor der Prüfung der Anmeldung. Solange die Marke liegt, gibt es keine Offline-Anmeldung
+  (Meldung „Keine Verbindung“). Kommt der ELW zurück, wird erst die Serversitzung beendet und die Marke gelöscht, dann
+  erscheint der Login.
 - Der Zugangscode kommt nie in den Puffer. Der Worker hält keine Daten außer den gebauten Dateien, nie eine
   API-Antwort.
 

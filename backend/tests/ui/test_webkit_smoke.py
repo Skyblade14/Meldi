@@ -105,7 +105,10 @@ def test_offline_sammeln_mit_foto_und_nachreichen(iphone, tmp_path, waechter):
 
 def test_seite_startet_ohne_verbindung_aus_dem_cache_des_service_workers(iphone, waechter):
     """Der Service Worker unter WebKit (Safari): Nach einmaligem Laden öffnet sich die Seite auch ohne Netz."""
-    waechter.erlaube(r"Load failed|Fetch API cannot load|ERR_FAILED|WebKit encountered an internal error")
+    # WebKit meldet die scheiternde Prüfung beim ELW manchmal als Fehler der Seite, nur mit dem Rest der Meldung
+    waechter.erlaube(
+        r"Load failed|Fetch API cannot load|ERR_FAILED|WebKit encountered an internal error|/api/health due to access control checks"
+    )
     melder = iphone()
     anmelden(melder, "melder", "Max", "EA Brand")
     melder.wait_for_function("navigator.serviceWorker.ready.then((r) => !!r.active)")
