@@ -11,6 +11,11 @@ import {
   type Eintrag,
   HOECHSTALTER_MS,
   leereAlles,
+  leseAbmeldemarke,
+  loescheAbmeldemarke,
+  loescheEntwurf,
+  schreibeAbmeldemarke,
+  schreibeEntwurf,
   leseEintrag,
   leseSitzung,
   loescheEintrag,
@@ -113,6 +118,48 @@ describe("aktualisiereEintrag", () => {
     await schreibeEintrag(eintrag("a", { an: "alt" }));
     expect(await aktualisiereEintrag("a", () => undefined)).toBeUndefined();
     expect((await leseEintrag("a"))!.an).toBe("alt");
+  });
+});
+
+describe("Entwurf schreiben", () => {
+  it("legt einen fehlenden Entwurf an und ersetzt einen vorhandenen", async () => {
+    expect(await schreibeEntwurf(eintrag("a", { zustand: "entwurf", an: "alt" }), JETZT)).toBe(true);
+    expect(await schreibeEntwurf(eintrag("a", { zustand: "entwurf", an: "neu" }), JETZT)).toBe(true);
+    expect(await leseEintrag("a")).toMatchObject({ an: "neu", aktualisiert_at: JETZT.toISOString() });
+  });
+
+  it.each(["wartet", "fehler"] as const)("überschreibt nie einen Eintrag im Zustand %s", async (zustand) => {
+    await schreibeEintrag(eintrag("a", { zustand, an: "wartend" }));
+    expect(await schreibeEntwurf(eintrag("a", { zustand: "entwurf", an: "veralteter Entwurf" }))).toBe(false);
+    expect(await leseEintrag("a")).toMatchObject({ zustand, an: "wartend" });
+  });
+
+  it("löscht nur Entwürfe", async () => {
+    await schreibeEintrag(eintrag("wartend"));
+    await schreibeEintrag(eintrag("entwurf", { zustand: "entwurf" }));
+    await loescheEntwurf("wartend");
+    await loescheEntwurf("entwurf");
+    expect((await alleEintraege()).map((e) => e.sende_id)).toEqual(["wartend"]);
+  });
+});
+
+describe("Abmeldemarke", () => {
+  it("hält nur die Zeit fest und lässt die gespeicherte Anmeldung unberührt", async () => {
+    await schreibeSitzung({ name: "Max", funktion: "EA Brand", einsatz: "Brand", einsatz_uid: "u1", funktionen: [] });
+    await schreibeAbmeldemarke(JETZT);
+    expect(await leseAbmeldemarke()).toEqual({ zeit: JETZT.toISOString() });
+    expect(await leseSitzung()).toMatchObject({ name: "Max" });
+    await loescheAbmeldemarke();
+    expect(await leseAbmeldemarke()).toBeUndefined();
+  });
+
+  it("übersteht leereAlles nicht, eine neue Anmeldung löscht sie", async () => {
+    await schreibeAbmeldemarke(JETZT);
+    await leereAlles();
+    expect(await leseAbmeldemarke()).toBeUndefined();
+    await schreibeAbmeldemarke(JETZT);
+    await schreibeSitzung({ name: "Max", funktion: "EA Brand", einsatz: "Brand", einsatz_uid: "u1", funktionen: [] });
+    expect(await leseAbmeldemarke()).toBeUndefined();
   });
 });
 

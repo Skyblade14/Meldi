@@ -105,11 +105,22 @@ def test_stt_ausfall_tippen_geht_weiter(melder_seite, stt, waechter):
     waechter.erlaube("status of 503")
     stt.antworten = [RuntimeError("Modell fehlt")]
     spreche(melder_seite, INHALT)
-    expect(melder_seite.get_by_text("Spracherkennung nicht verfügbar – bitte tippen")).to_be_visible()
+    # Die Aufnahme geht nicht verloren: Sie bleibt als Platzhalter im Text und wird später erkannt.
+    expect(melder_seite.get_by_text("Spracherkennung im ELW nicht verfügbar. Aufnahme gespeichert")).to_be_visible()
+    expect(inhalt(melder_seite)).to_have_value("[Aufnahme 1]")
+    melder_seite.get_by_role("button", name="Inhalt leeren").click()  # wer lieber tippt, verwirft sie
     an(melder_seite).fill("ELW")
     inhalt(melder_seite).fill("Getippt statt gesprochen")
     absenden(melder_seite).click()
     expect(melder_seite.get_by_role("status")).to_contain_text("Nr. 1")
+
+
+def test_stt_ausfall_beim_empfaenger_meldet_den_fehler(melder_seite, stt, waechter):
+    waechter.erlaube("status of 503")
+    stt.antworten = [RuntimeError("Modell fehlt")]
+    spreche(melder_seite, "Empfänger sprechen")
+    expect(melder_seite.get_by_text("Spracherkennung nicht verfügbar – bitte tippen")).to_be_visible()
+    expect(an(melder_seite)).to_have_value("")
 
 
 @pytest.mark.parametrize(

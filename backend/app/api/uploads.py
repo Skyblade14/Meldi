@@ -5,6 +5,7 @@ from pydantic import AwareDatetime, BaseModel
 
 from app.api.deps import MeldeAnmeldung
 from app.config import get_settings
+from app.schemas.message import SENDE_ID_MUSTER
 from app.services import ablage, foto
 
 router = APIRouter(prefix="/api/uploads", tags=["uploads"])
@@ -23,6 +24,7 @@ def upload_foto(
     gps_lat: Annotated[float | None, Form(ge=-90, le=90)] = None,
     gps_lon: Annotated[float | None, Form(ge=-180, le=180)] = None,
     aufgenommen_at: Annotated[AwareDatetime | None, Form()] = None,
+    sende_id: Annotated[str | None, Form(pattern=SENDE_ID_MUSTER)] = None,
 ) -> FotoOut:
     """Foto vorläufig ablegen. Die ID kommt beim Absenden in `anhaenge` der Nachricht.
 
@@ -46,5 +48,5 @@ def upload_foto(
         meta["gps"] = {"lat": gps.lat, "lon": gps.lon}
     if aufgenommen_at:
         meta["aufgenommen_at"] = aufgenommen_at.isoformat()
-    foto_id = ablage.vormerken(anmeldung.id, art="foto", feld=None, ext="jpg", data=f.data, meta=meta)
+    foto_id = ablage.vormerken(anmeldung.id, art="foto", feld=None, ext="jpg", data=f.data, meta=meta, sende_id=sende_id)
     return FotoOut(foto_id=foto_id, breite=f.breite, hoehe=f.hoehe)

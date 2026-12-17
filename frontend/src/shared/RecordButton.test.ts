@@ -73,11 +73,43 @@ describe("Verbindung fällt beim Erkennen weg", () => {
     expect(w.get(".rec-msg.fehler").text()).toBe("Keine Verbindung zum ELW. Empfänger bitte wählen oder tippen");
   });
 
-  it("meldet andere Fehler wie bisher", async () => {
-    vi.mocked(api.transcribe).mockRejectedValue(new ApiError(503, "Spracherkennung nicht verfügbar"));
+  it.each([
+    [401, "Anmeldung abgelaufen"],
+    [503, "Spracherkennung im ELW nicht verfügbar"],
+    [500, "Spracherkennung im ELW nicht verfügbar"],
+  ])("behält die Aufnahme für den Inhalt auch bei Status %i", async (status, text) => {
+    vi.mocked(api.transcribe).mockRejectedValue(new ApiError(status, "Fehler des Servers"));
     const w = mount(RecordButton, { props: { feld: "inhalt" } });
+    await spreche(w);
+    expect(w.emitted("aufgenommen")![0]).toEqual([audio, "roh"]);
+    expect(w.emitted("result")).toBeUndefined();
+    expect(w.find(".rec-msg.fehler").exists()).toBe(false);
+    expect(w.get(".rec-msg").text()).toContain(text);
+    expect(w.get(".rec-msg").text()).toContain("Aufnahme gespeichert");
+  });
+
+  it("meldet beim Empfänger weiter den Fehler, ohne Aufnahme", async () => {
+    vi.mocked(api.transcribe).mockRejectedValue(new ApiError(503, "Spracherkennung nicht verfügbar"));
+    const w = mount(RecordButton, { props: { feld: "an" } });
     await spreche(w);
     expect(w.emitted("aufgenommen")).toBeUndefined();
     expect(w.get(".rec-msg.fehler").text()).toContain("nicht verfügbar");
+  });
+
+  it("meldet Fehler, die eine Wiederholung nicht behebt (4xx), ohne Aufnahme", async () => {
+    vi.mocked(api.transcribe).mockRejectedValue(new ApiError(400, "Audioformat nicht lesbar"));
+    const w = mount(RecordButton, { props: { feld: "inhalt" } });
+    await spreche(w);
+    expect(w.emitted("aufgenommen")).toBeUndefined();
+    expect(w.get(".rec-msg.fehler").text()).toContain("Audioformat nicht lesbar");
+  });
+});
+
+describe("Sende-ID", () => {
+  it("schickt die Sende-ID des Formulars bei der Erkennung mit", async () => {
+    vi.mocked(api.transcribe).mockResolvedValue({ text: "Hallo", verarbeitung_sekunden: 1, warte_sekunden: 0, modell: "m" } as never);
+    const w = mount(RecordButton, { props: { feld: "inhalt", sendeId: "formular-0001" } });
+    await spreche(w);
+    expect(api.transcribe).toHaveBeenCalledWith(audio, "inhalt", "roh", "formular-0001");
   });
 });

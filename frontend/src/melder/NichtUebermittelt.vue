@@ -3,7 +3,13 @@ import { ref } from "vue";
 import { fmtZeit } from "@/shared/format";
 import type { Eintrag } from "./puffer";
 
-defineProps<{ eintraege: Eintrag[] }>();
+defineProps<{
+  eintraege: Eintrag[];
+  /** Sende-ID des Eintrags, den die Warteschlange gerade sendet: nicht zu öffnen, nicht zu löschen */
+  sendend?: string | null;
+  /** Grund, warum sich gerade kein Eintrag öffnen lässt (das Formular ist belegt) */
+  sperre?: string | null;
+}>();
 const emit = defineEmits<{ oeffnen: [Eintrag]; loeschen: [Eintrag]; senden: [Eintrag] }>();
 
 /** Löschen fragt in der Zeile nach: Der Eintrag lässt sich nicht wiederherstellen. */
@@ -39,6 +45,7 @@ function loesche(e: Eintrag) {
 <template>
   <section v-if="eintraege.length" class="nicht-uebermittelt" aria-labelledby="nu-titel">
     <h2 id="nu-titel">Nicht übermittelt</h2>
+    <p v-if="sperre" class="muted" data-testid="oeffnen-gesperrt">Öffnen nicht möglich: {{ sperre }}</p>
     <article
       v-for="e in eintraege"
       :key="e.sende_id"
@@ -50,15 +57,26 @@ function loesche(e: Eintrag) {
       <p class="kopf" :class="{ fehler: e.zustand === 'fehler' }">{{ beschreibung(e) }}</p>
       <p v-if="vorschau(e)" class="muted vorschau">{{ vorschau(e) }}</p>
       <p v-if="e.hinweis" class="hinweis">{{ e.hinweis }}</p>
+      <p v-if="sendend === e.sende_id" class="muted" data-testid="wird-gesendet">Wird gerade gesendet</p>
       <div v-if="frageNach === e.sende_id" class="aktionen" role="group" aria-label="Löschen bestätigen">
         <span>Wirklich löschen?</span>
         <button type="button" class="secondary gefahr" @click="loesche(e)">Ja, löschen</button>
         <button type="button" class="secondary" @click="frageNach = null">Abbrechen</button>
       </div>
       <div v-else class="aktionen">
-        <button type="button" class="secondary" @click="emit('oeffnen', e)">Öffnen</button>
-        <button v-if="e.zustand === 'wartet'" type="button" class="secondary" @click="emit('senden', e)">Jetzt senden</button>
-        <button type="button" class="secondary" @click="frageNach = e.sende_id">Löschen</button>
+        <button type="button" class="secondary" :disabled="sendend === e.sende_id || !!sperre" @click="emit('oeffnen', e)">
+          Öffnen
+        </button>
+        <button
+          v-if="e.zustand === 'wartet'"
+          type="button"
+          class="secondary"
+          :disabled="sendend === e.sende_id"
+          @click="emit('senden', e)"
+        >
+          Jetzt senden
+        </button>
+        <button type="button" class="secondary" :disabled="sendend === e.sende_id" @click="frageNach = e.sende_id">Löschen</button>
       </div>
     </article>
   </section>

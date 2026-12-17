@@ -3,7 +3,7 @@ import { api, beiAbgelaufenerSitzung } from "./api";
 import type { Me } from "./types";
 
 /** Anmeldung einer Ansicht. Läuft sie ab, wechselt die Ansicht von selbst zum Login, egal bei welcher Anfrage. */
-export function useSitzung() {
+export function useSitzung(optionen: { vorLaden?: () => Promise<void> } = {}) {
   const me = ref<Me | null>(null);
   const geladen = ref(false);
   const abgelaufen = ref(false);
@@ -14,6 +14,8 @@ export function useSitzung() {
   });
 
   onMounted(async () => {
+    // Z. B. eine beim Abmelden ohne Verbindung liegen gebliebene Serversitzung beenden, bevor `me` sie wiederfindet.
+    await optionen.vorLaden?.().catch(() => {});
     try {
       me.value = await api.me();
     } catch {

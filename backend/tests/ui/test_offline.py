@@ -11,7 +11,7 @@ from app.db import new_session
 from app.models import Einsatz, Nachricht
 from app.services.seed import neuer_einsatz
 from tests.conftest import code
-from tests.ui.conftest import PUFFER_JS, beende_sitzungen, jpeg, spreche, warte_bis, zugang_fehlt
+from tests.ui.conftest import PUFFER_JS, beende_sitzungen, jpeg, oeffnen, spreche, warte_bis, zugang_fehlt
 
 pytestmark = pytest.mark.ui
 
@@ -36,6 +36,24 @@ ANZAHL_ALLES_JS = """
     }
     tx.oncomplete = () => { db.close(); ok(ergebnis); };
     tx.onerror = () => fehler(tx.error);
+  };
+})
+"""
+
+
+# Schlüssel des Stores „sitzung“ und die Felder der Abmeldemarke, nie Werte außer der Marke selbst
+SITZUNG_JS = """
+() => new Promise((ok, fehler) => {
+  const anfrage = indexedDB.open("meldi-melder");
+  anfrage.onerror = () => fehler(anfrage.error);
+  anfrage.onsuccess = () => {
+    const db = anfrage.result;
+    const store = db.transaction("sitzung", "readonly").objectStore("sitzung");
+    const schluessel = store.getAllKeys();
+    schluessel.onsuccess = () => {
+      const marke = store.get("abgemeldet");
+      marke.onsuccess = () => { db.close(); ok({ schluessel: schluessel.result, marke: marke.result ? Object.keys(marke.result) : null }); };
+    };
   };
 })
 """
@@ -410,7 +428,9 @@ def test_abmelden_mit_offenen_eintraegen_fragt_nach_und_leert_den_puffer(melder_
     abmelden.click()
     dialog.get_by_role("button", name="Abmelden und löschen").click()
     expect(melder_seite.get_by_role("heading", name="Anmelden als Melder")).to_be_visible()
-    warte_bis(melder_seite, lambda: melder_seite.evaluate(ANZAHL_ALLES_JS) == {"eintraege": 0, "sitzung": 0})
+    # Ohne Verbindung bleibt nur die Marke „abgemeldet“, ohne Name und Funktion
+    warte_bis(melder_seite, lambda: melder_seite.evaluate(ANZAHL_ALLES_JS) == {"eintraege": 0, "sitzung": 1})
+    assert melder_seite.evaluate(SITZUNG_JS) == {"schluessel": ["abgemeldet"], "marke": ["zeit"]}
     assert nachrichten() == []
 
 
@@ -446,3 +466,97 @@ def test_anderer_einsatz_verwirft_die_eintraege_mit_hinweis(melder_seite, waecht
     assert nachrichten() == []
     with new_session() as db:
         assert db.query(Einsatz).filter(Einsatz.ende.is_(None)).count() == 1
+
+
+# --- Abmelden ohne Verbindung ---
+
+
+def server_kennt_sitzung(page: Page) -> bool:
+    """Gilt das Cookie des Browsers auf dem Server noch? Am Browser vorbei gefragt, das Funkloch betrifft nur ihn."""
+    return page.context.request.get("/api/auth/me").status == 200
+
+
+def test_abmelden_ohne_verbindung_beendet_die_serversitzung_nach_der_rueckkehr(melder_seite, waechter):
+    funkloch = Funkloch(melder_seite)
+    funkloch.beginne()
+    melder_seite.get_by_role("button", name="Abmelden").click()
+    expect(melder_seite.get_by_role("heading", name="Anmelden als Melder")).to_be_visible()
+    assert server_kennt_sitzung(melder_seite)  # das ELW hat nichts davon erfahren
+    warte_bis(melder_seite, lambda: melder_seite.evaluate(SITZUNG_JS)["schluessel"] == ["abgemeldet"])
+
+    funkloch.context.unroute(Funkloch.muster, funkloch._abbrechen)
+    melde_rueckkehr(melder_seite)
+    warte_bis(melder_seite, lambda: not server_kennt_sitzung(melder_seite))
+    warte_bis(melder_seite, lambda: melder_seite.evaluate(SITZUNG_JS)["schluessel"] == [])
+
+
+def test_neuladen_nach_abmelden_ohne_verbindung_zeigt_den_login_statt_der_alten_anmeldung(melder_seite, waechter):
+    funkloch = Funkloch(melder_seite)
+    funkloch.beginne()
+    melder_seite.get_by_role("button", name="Abmelden").click()
+    expect(melder_seite.get_by_role("heading", name="Anmelden als Melder")).to_be_visible()
+    assert server_kennt_sitzung(melder_seite)
+
+    # Das ELW ist wieder da, aber die Seite hat es noch nicht bemerkt: Neuladen vor dem nächsten Versuch
+    funkloch.context.unroute(Funkloch.muster, funkloch._abbrechen)
+    melder_seite.goto("about:blank")  # sonst bliebe es beim Wechsel des Fragments ohne Neuladen
+    oeffnen(melder_seite, "melder")  # wie nach erneutem Scan, der Code steht nur in der Adresse
+    expect(melder_seite.get_by_role("heading", name="Anmelden als Melder")).to_be_visible()
+    expect(melder_seite.get_by_role("button", name="Abmelden")).to_have_count(0)
+    assert not server_kennt_sitzung(melder_seite)
+    warte_bis(melder_seite, lambda: melder_seite.evaluate(SITZUNG_JS)["schluessel"] == [])
+
+
+# --- Anhänge fehlen auf dem ELW ---
+
+
+def test_fehlt_dem_elw_das_foto_wird_es_vom_handy_neu_hochgeladen(melder_seite, elw_seite, tmp_path, waechter):
+    from app.services import ablage
+
+    waechter.erlaube(r"status of 409")
+    a, i, absenden = felder(melder_seite)
+    a.fill("ELW")
+    i.fill("Lagebild folgt")
+    melder_seite.set_input_files("input[type=file]", jpeg(tmp_path / "lage.jpg"))
+    expect(melder_seite.get_by_test_id("foto-kachel").locator("img")).to_be_visible()
+    expect(melder_seite.locator(".fotos .status")).to_have_count(0)  # hochgeladen
+    ablage.aufraeumen()  # wie nach einem Neustart des Servers: Die vorläufigen Uploads sind weg
+
+    absenden.click()
+    expect(melder_seite.get_by_test_id("meldung")).to_contain_text("erneut")
+    expect(melder_seite.get_by_test_id("meldung")).to_contain_text("1 Nachricht nachgereicht")
+    expect(melder_seite.get_by_test_id("meldung-fehlende")).to_have_count(0)
+    expect(elw_seite.get_by_test_id("nachricht-zeile")).to_contain_text("Lagebild folgt")
+    (n,) = nachrichten()
+    assert [x.art for x in n.anhaenge] == ["foto"]  # kam mit dem Foto an, nicht ohne
+    warte_auf_leeren_puffer(melder_seite)
+
+
+# --- Spracherkennung im ELW fällt aus ---
+
+
+def test_ausfall_der_erkennung_zeigt_einen_hinweis_und_der_eintrag_geht_spaeter_raus(melder_seite, elw_seite, stt, waechter):
+    waechter.erlaube(r"status of 503")
+    stt.antworten = ["Feuer im Keller."]
+    funkloch = Funkloch(melder_seite)
+    funkloch.beginne()
+    a, i, absenden = felder(melder_seite)
+    a.fill("Einsatzleitung")
+    spreche(melder_seite, "Inhalt sprechen")
+    expect(i).to_have_value("[Aufnahme 1]")
+    absenden.click()
+    expect(eintraege(melder_seite)).to_have_count(1)
+
+    ausfall = lambda r: r.fulfill(status=503, json={"detail": "Spracherkennung nicht verfügbar – bitte tippen"})  # noqa: E731
+    melder_seite.context.route("**/api/speech/transcribe", ausfall)
+    funkloch.ende()
+    zeile = eintraege(melder_seite)
+    expect(zeile).to_contain_text("Spracherkennung im ELW nicht verfügbar, wird erneut versucht")
+    expect(zeile).to_have_attribute("data-zustand", "wartet")
+    assert nachrichten() == []
+
+    melder_seite.context.unroute("**/api/speech/transcribe", ausfall)
+    melde_rueckkehr(melder_seite)
+    expect(eintraege(melder_seite)).to_have_count(0)
+    expect(elw_seite.get_by_test_id("nachricht-zeile")).to_contain_text("Feuer im Keller.")
+    warte_auf_leeren_puffer(melder_seite)

@@ -41,6 +41,12 @@ describe("Fehlerbehandlung", () => {
     expect(fehler).toMatchObject({ status: 0, message: "Keine Verbindung zum ELW" });
   });
 
+  it("reicht die fehlenden IDs einer 409-Antwort am Fehler weiter", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(antwort(409, { detail: "1 Anhang fehlt", fehlende: ["a1", "b2"] })));
+    const fehler = await api.sende({ an: "x", inhalt: "y", eingabe: {}, anhaenge: ["a1"], sende_id: "s" }).catch((e) => e);
+    expect(fehler).toMatchObject({ status: 409, message: "1 Anhang fehlt", fehlende: ["a1", "b2"] });
+  });
+
   it("kommt mit einer Fehlerantwort ohne JSON zurecht", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("<html>Bad Gateway</html>", { status: 502, statusText: "Bad Gateway" })));
     await expect(api.me()).rejects.toMatchObject({ status: 502, message: "Bad Gateway" });
@@ -70,6 +76,31 @@ describe("Anfragen", () => {
     const anhaengen = vi.spyOn(FormData.prototype, "append");
     await api.transcribe(new Blob(["x"], { type: typ }), "inhalt");
     expect(anhaengen.mock.calls[0][2]).toBe(name);
+  });
+});
+
+describe("Sende-ID bei Uploads", () => {
+  const felder = () =>
+    Object.fromEntries(
+      vi.mocked(fetch).mock.calls[0][1]!.body instanceof FormData ? [...(vi.mocked(fetch).mock.calls[0][1]!.body as FormData).entries()] : [],
+    );
+
+  it("schickt sie bei der Erkennung mit", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(antwort(200, {})));
+    await api.transcribe(new Blob(["x"]), "inhalt", "roh", "sende-id-0001");
+    expect(felder()).toMatchObject({ field: "inhalt", sende_id: "sende-id-0001" });
+  });
+
+  it("schickt sie beim Foto mit", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(antwort(201, {})));
+    await api.ladeFotoHoch({ blob: new Blob(["x"]) }, "sende-id-0001");
+    expect(felder()).toMatchObject({ sende_id: "sende-id-0001" });
+  });
+
+  it("lässt das Feld ohne Sende-ID weg", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(antwort(200, {})));
+    await api.transcribe(new Blob(["x"]), "inhalt");
+    expect(felder()).not.toHaveProperty("sende_id");
   });
 });
 

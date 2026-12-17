@@ -14,6 +14,7 @@ export const HOECHSTALTER_MS = 48 * 60 * 60 * 1000;
 const SITZUNG = "sitzung";
 const EINTRAEGE = "eintraege";
 const SITZUNG_SCHLUESSEL = "aktuell";
+const ABMELDEMARKE = "abgemeldet";
 
 export interface PufferSitzung {
   name: string;
@@ -22,6 +23,11 @@ export interface PufferSitzung {
   einsatz_uid: string;
   funktionen: string[];
   aktualisiert_at: string;
+}
+
+/** Abmelden ohne Verbindung: Die Serversitzung lebt noch und wird beim nächsten Kontakt beendet. Enthält keine Person. */
+export interface Abmeldemarke {
+  zeit: string;
 }
 
 export interface Eintrag {
@@ -136,12 +142,33 @@ export function leseSitzung(): Promise<PufferSitzung | undefined> {
   });
 }
 
+/** Eine neue Anmeldung macht die Abmeldemarke gegenstandslos: Das Cookie gehört jetzt zur neuen Sitzung. */
 export async function schreibeSitzung(s: Omit<PufferSitzung, "aktualisiert_at">, jetzt = new Date()): Promise<PufferSitzung> {
   const gespeichert: PufferSitzung = { ...s, aktualisiert_at: jetzt.toISOString() };
   await transaktion<void>([SITZUNG], "readwrite", (tx) => {
     tx.objectStore(SITZUNG).put(gespeichert, SITZUNG_SCHLUESSEL);
+    tx.objectStore(SITZUNG).delete(ABMELDEMARKE);
   });
   return gespeichert;
+}
+
+export async function schreibeAbmeldemarke(jetzt = new Date()): Promise<void> {
+  const marke: Abmeldemarke = { zeit: jetzt.toISOString() };
+  await transaktion<void>([SITZUNG], "readwrite", (tx) => {
+    tx.objectStore(SITZUNG).put(marke, ABMELDEMARKE);
+  });
+}
+
+export function leseAbmeldemarke(): Promise<Abmeldemarke | undefined> {
+  return transaktion<Abmeldemarke | undefined>([SITZUNG], "readonly", (tx, ergebnis) => {
+    tx.objectStore(SITZUNG).get(ABMELDEMARKE).onsuccess = (ev) => ergebnis((ev.target as IDBRequest).result);
+  });
+}
+
+export async function loescheAbmeldemarke(): Promise<void> {
+  await transaktion<void>([SITZUNG], "readwrite", (tx) => {
+    tx.objectStore(SITZUNG).delete(ABMELDEMARKE);
+  });
 }
 
 /** Alle Einträge, die ältesten zuerst. */
@@ -186,6 +213,55 @@ export function aktualisiereEintrag(
       const gespeichert: Eintrag = { ...neu, aktualisiert_at: jetzt.toISOString() };
       store.put(gespeichert);
       ergebnis(gespeichert);
+    };
+  });
+}
+
+/**
+ * Speichert den Entwurf des Formulars, aber nie über einen Eintrag, der kein Entwurf mehr ist: Ein veralteter Entwurf
+ * (etwa von `pagehide`) darf „wartet“ nicht zurückstufen. Gibt zurück, ob geschrieben wurde.
+ */
+export function schreibeEntwurf(e: Eintrag, jetzt = new Date()): Promise<boolean> {
+  return transaktion<boolean>([EINTRAEGE], "readwrite", (tx, ergebnis) => {
+    const store = tx.objectStore(EINTRAEGE);
+    store.get(e.sende_id).onsuccess = (ev) => {
+      const alt = (ev.target as IDBRequest).result as Eintrag | undefined;
+      if (alt && alt.zustand !== "entwurf") return ergebnis(false);
+      store.put({ ...e, aktualisiert_at: jetzt.toISOString() });
+      ergebnis(true);
+    };
+  });
+}
+
+export type Loeschergebnis = "geloescht" | "fehlt" | "geaendert";
+
+/**
+ * Nach dem Versand: Löscht den Eintrag nur, wenn er noch „wartet“. Hat der Melder ihn inzwischen geöffnet (Entwurf), bleibt
+ * er stehen und `sonst` ändert ihn, z. B. um zu vermerken, dass er schon angekommen ist. Alles in einer Transaktion.
+ */
+export function loescheWennWartet(sendeId: string, sonst?: (e: Eintrag) => Eintrag): Promise<Loeschergebnis> {
+  return transaktion<Loeschergebnis>([EINTRAEGE], "readwrite", (tx, ergebnis) => {
+    const store = tx.objectStore(EINTRAEGE);
+    store.get(sendeId).onsuccess = (ev) => {
+      const alt = (ev.target as IDBRequest).result as Eintrag | undefined;
+      if (!alt) return ergebnis("fehlt");
+      if (alt.zustand === "wartet") {
+        store.delete(sendeId);
+        return ergebnis("geloescht");
+      }
+      if (sonst) store.put({ ...sonst(alt), aktualisiert_at: new Date().toISOString() });
+      ergebnis("geaendert");
+    };
+  });
+}
+
+/** Löscht nur einen Entwurf, nie einen wartenden oder abgelehnten Eintrag derselben Sende-ID. */
+export function loescheEntwurf(sendeId: string): Promise<void> {
+  return transaktion<void>([EINTRAEGE], "readwrite", (tx) => {
+    const store = tx.objectStore(EINTRAEGE);
+    store.get(sendeId).onsuccess = (ev) => {
+      const alt = (ev.target as IDBRequest).result as Eintrag | undefined;
+      if (alt?.zustand === "entwurf") store.delete(sendeId);
     };
   });
 }

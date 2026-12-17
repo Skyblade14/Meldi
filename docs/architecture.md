@@ -240,15 +240,21 @@ nur in IndexedDB (`melder/puffer.ts`, Datenbank `meldi-melder`, Klartext):
   Aufnahmen ohne Text → POST /speech/transcribe      Text und aufnahme_id im Eintrag merken
   Fotos ohne foto_id  → POST /uploads/foto           foto_id im Eintrag merken
   Platzhalter durch Texte ersetzen, geprueft = false bei erkannten Feldern
-  POST /messages  {…, abgesendet_at, uhr_handy, sende_id}
-    201 oder 200 → Eintrag löschen
+  POST /messages  {…, abgesendet_at, uhr_handy, sende_id, anhaenge_streng}
+    201 oder 200 → Eintrag löschen (nur, wenn er noch „wartet“)
+    409          → fehlende Uploads (IDs in `fehlende`): Foto neu hochladen, Aufnahme neu erkennen (nur die ID
+                   übernehmen, der Text bleibt), erneut senden. Nach zwei Runden ohne `anhaenge_streng`
     4xx          → Zustand „fehler“ mit der Meldung des Servers, nicht wiederholen
     401          → anhalten, Login (der Puffer bleibt)
     Status 0     → anhalten, später erneut
   ```
 
   Die Sende-ID bleibt über alle Versuche gleich. Der Server erkennt Doppelte je Einsatz und Person, auch über eine
-  neue Anmeldung hinweg. Entwürfe gehen nie von selbst raus, ihre Aufnahmen werden erkannt, wenn der Melder sie
+  neue Anmeldung hinweg. Uploads tragen dieselbe Sende-ID (Formularfeld `sende_id`), damit das Absenden eines
+  Formulars nicht die Uploads eines anderen löscht. Fällt die Spracherkennung im ELW aus (5xx), bleibt der Eintrag
+  „wartet“ und zeigt einen Hinweis. Ein Eintrag, den die Warteschlange gerade sendet, lässt sich nicht öffnen oder
+  löschen. Abmelden ohne Verbindung hinterlässt die Marke `abgemeldet` im Store `sitzung` (ohne Person): Sobald das
+  ELW erreichbar ist, beendet das Handy die Serversitzung. Entwürfe gehen nie von selbst raus, ihre Aufnahmen werden erkannt, wenn der Melder sie
   öffnet. Ergibt eine Aufnahme keinen Text, wird der Eintrag zum Entwurf mit Hinweis.
 - **Löschen:** nach Bestätigung durch den Server, durch den Melder, beim Abmelden (mit Rückfrage, dann ist auch die
   gespeicherte Anmeldung weg), bei einem anderen Einsatz (`einsatz_uid`, mit Hinweis) und nach 48 h ohne Änderung.
@@ -273,8 +279,8 @@ Alle Endpunkte unter `/api`. OpenAPI-Dokumentation: `/api/docs`. Authentifizieru
 | `POST /auth/logout` | alle | Session serverseitig beenden |
 | `GET /speech/status` | alle | Modell, bereit, Länge der Warteschlange |
 | `POST /speech/transcribe` | melder, elw | Audio + `field` (`an`/`inhalt`) → Text, Rohtext, Zeiten, Empfänger-Vorschläge |
-| `POST /uploads/foto` | melder, elw | Foto (+ optional `gps_lat`, `gps_lon`, `aufgenommen_at`) vorläufig ablegen → `foto_id` |
-| `POST /messages` | melder, elw | Nachricht anlegen (`201`), `anhaenge` = IDs vorläufig abgelegter Aufnahmen/Fotos. Bekannte `sende_id` (je Einsatz und Person) → `200` mit der vorhandenen Nachricht. Zusätzlich `abgesendet_at` (Handy-Uhr beim Absenden), `uhr_handy` (Handy-Uhr beim Versand) und je Feld `eingabe.<feld>.geprueft = false` für Text, den der Melder nicht gesehen hat. Die Antwort nennt `abgesendet_at`, `uhr_abweichung_s` und `nachgereicht` |
+| `POST /uploads/foto` | melder, elw | Foto (+ optional `gps_lat`, `gps_lon`, `aufgenommen_at`, `sende_id`) vorläufig ablegen → `foto_id` |
+| `POST /messages` | melder, elw | Nachricht anlegen (`201`), `anhaenge` = IDs vorläufig abgelegter Aufnahmen/Fotos. Bekannte `sende_id` (je Einsatz und Person) → `200` mit der vorhandenen Nachricht. Mit `anhaenge_streng` und einem fehlenden Anhang wird nichts angelegt: `409` mit `detail` und `fehlende` (IDs). Zusätzlich `abgesendet_at` (Handy-Uhr beim Absenden), `uhr_handy` (Handy-Uhr beim Versand) und je Feld `eingabe.<feld>.geprueft = false` für Text, den der Melder nicht gesehen hat. Die Antwort nennt `abgesendet_at`, `uhr_abweichung_s` und `nachgereicht` |
 | `GET /messages` | alle | ELW und Beobachter: alle des Einsatzes · Melder: nur eigene der aktuellen Anmeldung. `?nur_eigene=true`: für alle nur die eigenen (Melder-Ansicht) |
 | `GET /messages/{id}` | elw, beobachter | Einzelne Nachricht |
 | `GET /messages/{id}/audit` | elw, beobachter | Änderungsprotokoll, mit Name |
@@ -473,7 +479,9 @@ zusätzlich zur Datenbank als Ordner abgelegt (`services/ablage.py`):
   beim Absenden in `anhaenge` mitschickt. Der Server prüft, dass die ID zur selben Anmeldung gehört. Der
   MIME-Typ folgt aus einer festen Liste von Endungen, nie aus Angaben des Handys.
 - **Fehlende Uploads** (z.B. Serverneustart zwischen Aufnahme und Absenden) blockieren das Absenden nicht. Die
-  Nachricht kommt an, das Fehlen steht im Protokoll und in `nachricht.txt`, das Handy zeigt einen Hinweis.
+  Nachricht kommt an, das Fehlen steht im Protokoll und in `nachricht.txt`, das Handy zeigt einen Hinweis. Der
+  Offline-Puffer sendet mit `anhaenge_streng`: Dann antwortet der Server `409` mit den fehlenden IDs, das Handy lädt
+  sie aus seinem Puffer neu hoch, und die Nachricht kommt mit allen Anhängen an.
 - **Wiederholtes Absenden:** Jedes Formular schickt eine `sende_id`. Kommt sie ein zweites Mal (Antwort ging
   verloren), liefert der Server die schon angelegte Nachricht zurück (`200`) statt einer zweiten.
 - **Fotos:** Das Handy liest GPS und Aufnahmezeit aus den EXIF-Daten (`exifr`, gebündelt), verkleinert auf
@@ -486,8 +494,9 @@ zusätzlich zur Datenbank als Ordner abgelegt (`services/ablage.py`):
   gehasht. In der Transaktion wird dieser Ordner nur noch umbenannt und um `nachricht.txt/json` und
   `protokoll.jsonl` ergänzt. Schlägt etwas fehl, wird der Ordner entfernt und die Transaktion zurückgerollt; die
   vorläufigen Uploads bleiben erhalten, erneutes Senden funktioniert.
-- **Nie abgesendet:** Übrige vorläufige Uploads der Anmeldung (laut Server-Zeitstempel vor dem Absenden
-  hochgeladen) werden nach dem Absenden gelöscht, alle beim Abmelden. Bei abgelaufenen Anmeldungen ohne
+- **Nie abgesendet:** Nach dem Absenden fallen die übernommenen Uploads weg, alle mit derselben `sende_id` und alle
+  ohne `sende_id`, die laut Server-Zeitstempel vor dem Absenden hochgeladen wurden (alte Clients). Uploads mit anderer
+  `sende_id` gehören zu einem anderen Formular der Anmeldung, das noch wartet, und bleiben. Alle gehen beim Abmelden. Bei abgelaufenen Anmeldungen ohne
   Abmelden bleiben sie bis zum nächsten Serverstart liegen.
 - **Dateisperren (Windows):** Virenscanner oder geöffnete Programme sperren Dateien. Umbenennen, Ersetzen und
   Anhängen werden deshalb bis zu ca. 1,5 s wiederholt. Bleibt die Sperre, antwortet der Server mit `503`, die

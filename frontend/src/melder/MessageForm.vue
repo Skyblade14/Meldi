@@ -7,21 +7,25 @@ import RecordButton from "@/shared/RecordButton.vue";
 import type { Feld, FeldEingabe, Me, Nachricht, TranscribeResult, Vorschlag } from "@/shared/types";
 import NichtUebermittelt from "./NichtUebermittelt.vue";
 import {
+  aktualisiereEintrag,
   alleEintraege,
   bittePersistenz,
   type Eintrag,
-  leseEintrag,
   leseSitzung,
   loescheEintrag,
+  loescheEntwurf,
   schreibeEintrag,
+  schreibeEntwurf,
 } from "./puffer";
 import {
   erkenneAufnahmenImEntwurf,
+  formatiereFehlende,
   formatiereNachgereicht,
   type Kontext,
   platzhalter,
   verbunden,
   type VersandErgebnis,
+  wirdGesendet,
   zuordnung,
 } from "./useWarteschlange";
 
@@ -43,6 +47,7 @@ const SPEICHER_VERZOEGERUNG_MS = 500;
 
 const MELDUNG_GESPEICHERT = "Gespeichert, wird gesendet, sobald das ELW erreichbar ist";
 const MELDUNG_WIRD_ERKANNT = "Gespeichert, die Aufnahmen werden erkannt und die Nachricht wird gesendet";
+const MELDUNG_ANHAENGE_ERNEUT = "Gespeichert, Aufnahmen und Fotos werden erneut zum ELW übertragen und die Nachricht wird gesendet";
 
 type PufferAufnahme = Eintrag["aufnahmen"][number];
 
@@ -73,6 +78,11 @@ const erkennt = ref(false); // Aufnahmen eines geöffneten Entwurfs werden gerad
 const fehler = ref<string | null>(null);
 const bestaetigung = ref<Nachricht | null>(null);
 const meldung = ref<string | null>(null);
+/** Anhänge, die beim Nachreichen nicht angekommen sind (Plan 2.2) */
+const meldungFehlende = ref<string | null>(null);
+/** Der Entwurf lässt sich auf dem Handy nicht sichern (z. B. Speicher voll) */
+const speicherFehler = ref(false);
+const oeffnet = ref(false); // ein Eintrag wird gerade ins Formular geladen
 const eintragHinweis = ref<string | null>(null);
 const formNr = ref(0); // erzwingt frische Mikrofon-Buttons nach dem Absenden
 const fotos = ref<FotoEintrag[]>([]);
@@ -82,7 +92,10 @@ const inhaltFeld = ref<HTMLTextAreaElement | null>(null);
 const funktionenOffline = ref<string[]>([]);
 let inhaltCursor: number | null = null;
 let fotoKey = 0;
-let sendeId = neueSendeId();
+/** Je Formular eine; Uploads und das Absenden tragen sie, damit der ELW sie dem Formular zuordnen kann. */
+const sendeId = ref(neueSendeId());
+/** Nach dem Abmelden: Das Formular schreibt nichts mehr in den Puffer. */
+let geschlossen = false;
 
 /** Zufällige ID je Formular. getRandomValues statt randomUUID: funktioniert auch ohne HTTPS (Entwicklung). */
 function neueSendeId(): string {
@@ -103,6 +116,13 @@ const sperrGrund = computed(() => {
   if (fotos.value.some((f) => f.fehler)) return "Fehlerhaftes Foto entfernen oder erneut hochladen.";
   return null;
 });
+/** Warum sich kein Eintrag öffnen lässt: Das Formular ist belegt, und was darin läuft, ginge verloren oder durcheinander. */
+const oeffnenGesperrt = computed(() => {
+  if (sperrGrund.value) return sperrGrund.value;
+  if (sendet.value) return "Die Nachricht wird gerade gesendet.";
+  if (oeffnet.value) return "Ein Eintrag wird gerade geöffnet.";
+  return null;
+});
 const sendebereit = computed(() => form.an.trim() && form.inhalt.trim() && !sperrGrund.value && !sendet.value);
 
 async function ladeGesendet(leeren = true) {
@@ -118,7 +138,7 @@ async function ladeGesendet(leeren = true) {
 async function ladeListe() {
   try {
     const ich = kontext();
-    eintraege.value = (await alleEintraege()).filter((e) => zuordnung(e, ich) === "gleich" && e.sende_id !== sendeId);
+    eintraege.value = (await alleEintraege()).filter((e) => zuordnung(e, ich) === "gleich" && e.sende_id !== sendeId.value);
   } catch {
     eintraege.value = []; // kein Puffer (z. B. privater Tab): Erfassen und Senden gehen trotzdem
   }
@@ -164,6 +184,7 @@ watch(
     const text = formatiereNachgereicht(v.gesendet);
     if (text) {
       meldung.value = text;
+      meldungFehlende.value = formatiereFehlende(v.gesendet);
       bestaetigung.value = null;
     }
     void ladeGesendet(false);
@@ -172,6 +193,7 @@ watch(
 );
 onUnmounted(() => {
   // Kein Speichern mehr: Wer sich abmeldet, will nichts zurücklassen.
+  geschlossen = true;
   clearTimeout(speicherTimer);
   window.removeEventListener("pagehide", speichereEntwurf);
   document.removeEventListener("visibilitychange", beiVersteckt);
@@ -199,7 +221,7 @@ const hatInhalt = () =>
 
 function baueEintrag(zustand: Eintrag["zustand"], extra: Partial<Eintrag> = {}): Eintrag {
   return {
-    sende_id: sendeId,
+    sende_id: sendeId.value,
     zustand,
     einsatz_uid: props.me.einsatz_uid,
     absender: { name: props.me.name, funktion: props.me.funktion },
@@ -227,28 +249,41 @@ function baueEintrag(zustand: Eintrag["zustand"], extra: Partial<Eintrag> = {}):
 }
 
 /**
- * Sichert das Formular als Entwurf, ein leeres Formular löscht den eigenen Entwurf. Ohne Puffer (privater Tab) geht
- * das Erfassen weiter, nur ohne Sicherung.
+ * Sichert das Formular als Entwurf, ein leeres Formular löscht den eigenen Entwurf. Ein Eintrag, der kein Entwurf mehr
+ * ist („wartet“), bleibt dabei unberührt. Ohne Puffer (privater Tab) geht das Erfassen weiter, aber der Melder erfährt,
+ * dass nichts gesichert ist.
  */
 function speichereEntwurf(): Promise<void> {
   clearTimeout(speicherTimer);
-  if (erkennt.value) return Promise.resolve(); // die Erkennung schreibt den Eintrag selbst
-  const id = sendeId;
+  if (erkennt.value || geschlossen) return Promise.resolve(); // die Erkennung schreibt den Eintrag selbst
+  const id = sendeId.value;
   const eintrag = hatInhalt() ? baueEintrag("entwurf") : null;
   return seriell(async () => {
+    if (geschlossen) return;
     try {
       if (eintrag) {
-        await schreibeEintrag(eintrag);
+        await schreibeEntwurf(eintrag);
         void bittePersistenz();
-      } else await loescheEintrag(id);
+      } else await loescheEntwurf(id);
+      speicherFehler.value = false;
     } catch {
-      /* siehe oben */
+      speicherFehler.value = true;
     }
   });
 }
 
+/**
+ * Für die App vor `leereAlles()` beim Abmelden: wartet auf laufende Schreibzugriffe und verhindert alle weiteren. Sonst
+ * legte ein Schreibzugriff, der noch unterwegs ist, den Eintrag nach dem Leeren wieder an.
+ */
+async function schliesse(): Promise<void> {
+  geschlossen = true;
+  clearTimeout(speicherTimer);
+  await kette;
+}
+
 /** Für die App: vor dem Abmelden den Stand des Formulars in den Puffer schreiben (und danach zählen). */
-defineExpose({ sichere: speichereEntwurf });
+defineExpose({ sichere: speichereEntwurf, schliesse });
 
 const beiVersteckt = () => {
   if (document.visibilityState === "hidden") void speichereEntwurf();
@@ -370,6 +405,7 @@ async function fotoGewaehlt(e: Event) {
 
 async function ladeFotoHoch(eintrag: FotoEintrag) {
   if (!eintrag.foto) return;
+  const id = sendeId.value; // der Upload gehört zu diesem Formular, auch wenn es inzwischen ein anderes ist
   eintrag.fehler = undefined;
   // Ohne Verbindung bleibt das Foto im Puffer, hochgeladen wird mit dem Versand.
   if (verbunden.value === false) {
@@ -378,7 +414,7 @@ async function ladeFotoHoch(eintrag: FotoEintrag) {
   }
   eintrag.laedt = true;
   try {
-    const { foto_id } = await api.ladeFotoHoch(eintrag.foto);
+    const { foto_id } = await api.ladeFotoHoch(eintrag.foto, id);
     if (!fotoNochDa(eintrag)) return; // entfernt – der Upload verfällt auf dem Server
     eintrag.id = foto_id;
   } catch (e) {
@@ -409,21 +445,29 @@ function waehleEmpfaenger(name: string) {
 
 // --- Absenden ---
 
-/** Speichert das Formular als „wartet“ und gibt es frei. Der Versand folgt, sobald das ELW erreichbar ist. */
-async function stelleInWarteschlange(abgesendetAt: string) {
+/**
+ * Speichert das Formular als „wartet“ und gibt es frei. Der Versand folgt, sobald das ELW erreichbar ist.
+ * Das Formular wird zuerst und ohne Warten zurückgesetzt (neue Sende-ID): Ein `pagehide` während des Schreibens würde
+ * sonst unter der alten Sende-ID einen Entwurf speichern.
+ */
+async function stelleInWarteschlange(abgesendetAt: string, grund: "offline" | "anhaenge" = "offline") {
   clearTimeout(speicherTimer);
+  if (geschlossen) return;
   const eintrag = baueEintrag("wartet", { abgesendet_at: abgesendetAt });
+  zuruecksetzen();
   try {
     await seriell(() => schreibeEintrag(eintrag));
   } catch {
+    // Nichts verlieren: Das Formular bekommt seinen Inhalt zurück, der Melder kann es später erneut versuchen.
+    ladeInsFormular({ ...eintrag, zustand: "entwurf" });
     fehler.value = "Nicht gespeichert: Der Speicher des Browsers steht nicht zur Verfügung. Bitte später erneut senden.";
     return;
   }
   void bittePersistenz();
   const online = verbunden.value;
-  meldung.value = online ? MELDUNG_WIRD_ERKANNT : MELDUNG_GESPEICHERT;
+  meldung.value = grund === "anhaenge" ? MELDUNG_ANHAENGE_ERNEUT : online ? MELDUNG_WIRD_ERKANNT : MELDUNG_GESPEICHERT;
+  meldungFehlende.value = null;
   bestaetigung.value = null;
-  zuruecksetzen();
   void ladeListe();
   window.scrollTo({ top: 0, behavior: "smooth" });
   if (online) void props.versende?.();
@@ -435,7 +479,7 @@ async function absenden() {
   // Bekannt ohne Verbindung, oder Aufnahmen und Fotos brauchen noch den Server: über die Warteschlange.
   if (verbunden.value === false || offeneAnhaenge.value) return stelleInWarteschlange(abgesendetAt);
   sendet.value = true;
-  const id = sendeId;
+  const id = sendeId.value;
   try {
     const n = await api.sende({
       an: form.an,
@@ -452,10 +496,13 @@ async function absenden() {
         ...fotos.value.map((f) => f.id),
       ].filter((x): x is string => !!x),
       sende_id: id,
+      // Fehlt dem ELW ein Upload (Neustart, neue Anmeldung), kommt die Nachricht nicht ohne ihn an: Die Warteschlange lädt neu hoch.
+      anhaenge_streng: true,
     });
     gesendet.value = [n, ...gesendet.value.filter((x) => x.id !== n.id)];
     bestaetigung.value = n;
     meldung.value = null;
+    meldungFehlende.value = null;
     clearTimeout(speicherTimer);
     zuruecksetzen();
     void seriell(() => loescheEintrag(id)).catch(() => {});
@@ -466,6 +513,10 @@ async function absenden() {
       // Die Verbindung ist weggefallen: nichts verlieren, mit derselben Sende-ID nachreichen.
       verbunden.value = false;
       return stelleInWarteschlange(abgesendetAt);
+    }
+    if (e instanceof ApiError && e.status === 409) {
+      // Dem ELW fehlen Aufnahmen oder Fotos: Der Eintrag wartet, die Warteschlange lädt sie vom Handy neu hoch.
+      return stelleInWarteschlange(abgesendetAt, "anhaenge");
     }
     fehler.value = `Nicht übermittelt: ${e instanceof Error ? e.message : e}. Bitte erneut senden.`;
   } finally {
@@ -491,7 +542,7 @@ function zuruecksetzen() {
   eintragHinweis.value = null;
   erfasstAt = null;
   inhaltCursor = null;
-  sendeId = neueSendeId();
+  sendeId.value = neueSendeId();
   spracheBelegt.an = spracheBelegt.inhalt = false;
   formNr.value++;
 }
@@ -500,7 +551,7 @@ function zuruecksetzen() {
 
 function ladeInsFormular(e: Eintrag) {
   fotos.value.forEach(gibVorschauFrei);
-  sendeId = e.sende_id;
+  sendeId.value = e.sende_id;
   erfasstAt = e.erfasst_at;
   form.an = e.an;
   form.inhalt = e.inhalt;
@@ -525,26 +576,48 @@ function ladeInsFormular(e: Eintrag) {
 }
 
 async function oeffneEintrag(e: Eintrag) {
-  fehler.value = null;
-  meldung.value = null;
-  bestaetigung.value = null;
-  // Was im Formular steht, geht nicht verloren: erst als Entwurf sichern, dann den Eintrag laden.
-  await speichereEntwurf();
-  const frisch = (await leseEintrag(e.sende_id).catch(() => undefined)) ?? e;
-  const entwurf: Eintrag = { ...frisch, zustand: "entwurf" };
-  delete entwurf.fehler;
-  delete entwurf.hinweis;
-  eintragHinweis.value = frisch.hinweis ?? (frisch.zustand === "fehler" ? `Nicht angenommen: ${frisch.fehler ?? "vom ELW abgelehnt"}` : null);
-  ladeInsFormular(entwurf);
+  // Die Liste sperrt die Knöpfe schon. Das hier fängt ein Tippen ab, bevor die Oberfläche nachgezogen hat.
+  if (oeffnenGesperrt.value || geschlossen || wirdGesendet.value === e.sende_id) return;
+  oeffnet.value = true;
   try {
-    await seriell(() => schreibeEintrag(entwurf));
-  } catch {
-    /* siehe speichereEntwurf */
+    fehler.value = null;
+    meldung.value = null;
+    meldungFehlende.value = null;
+    bestaetigung.value = null;
+    // Was im Formular steht, geht nicht verloren: erst als Entwurf sichern, dann den Eintrag laden.
+    await speichereEntwurf();
+    if (wirdGesendet.value === e.sende_id) {
+      meldung.value = "Die Nachricht wird gerade gesendet und lässt sich nicht öffnen.";
+      return;
+    }
+    // Immer frisch aus dem Puffer, nie die Kopie aus der Liste: Die Warteschlange kann den Eintrag inzwischen
+    // zugestellt haben, dann darf er nicht als Entwurf zurückgeschrieben werden. Zustand und Entwurf in einer Transaktion.
+    let hinweis: string | null = null;
+    let entwurf: Eintrag | undefined;
+    try {
+      entwurf = await aktualisiereEintrag(e.sende_id, (x) => {
+        const { fehler: ablehnung, hinweis: alterHinweis, ...rest } = x;
+        hinweis = alterHinweis ?? (x.zustand === "fehler" ? `Nicht angenommen: ${ablehnung ?? "vom ELW abgelehnt"}` : null);
+        return { ...rest, zustand: "entwurf" };
+      });
+    } catch {
+      fehler.value = "Der Eintrag konnte nicht geöffnet werden: Der Speicher des Browsers steht nicht zur Verfügung.";
+      return;
+    }
+    if (!entwurf) {
+      meldung.value = "Diese Nachricht ist bereits übermittelt (oder gelöscht).";
+      await ladeListe();
+      return;
+    }
+    eintragHinweis.value = hinweis;
+    ladeInsFormular(entwurf);
+    await ladeListe();
+    if (!verbunden.value) return;
+    for (const f of fotos.value) if (f.foto && !f.id) void ladeFotoHoch(f);
+    if (entwurf.aufnahmen.some((a) => a.text === undefined)) await erkenneImFormular(entwurf);
+  } finally {
+    oeffnet.value = false;
   }
-  await ladeListe();
-  if (!verbunden.value) return;
-  for (const f of fotos.value) if (f.foto && !f.id) void ladeFotoHoch(f);
-  if (entwurf.aufnahmen.some((a) => a.text === undefined)) await erkenneImFormular(entwurf);
 }
 
 /** Erkennt die Aufnahmen des geöffneten Entwurfs und setzt die Texte ein. Währenddessen ist das Formular gesperrt. */
@@ -553,7 +626,7 @@ async function erkenneImFormular(entwurf: Eintrag) {
   erkennt.value = true;
   try {
     const r = await erkenneAufnahmenImEntwurf(entwurf);
-    if (sendeId !== id) return; // der Melder hat inzwischen etwas anderes geöffnet
+    if (sendeId.value !== id) return; // das Formular ist inzwischen ein anderes
     if (r.fehler) {
       eintragHinweis.value = "Aufnahmen konnten nicht erkannt werden, bitte später erneut öffnen";
       return;
@@ -571,6 +644,7 @@ async function erkenneImFormular(entwurf: Eintrag) {
 }
 
 async function loescheAusListe(e: Eintrag) {
+  if (wirdGesendet.value === e.sende_id) return; // die Warteschlange sendet ihn gerade
   try {
     await loescheEintrag(e.sende_id);
   } catch {
@@ -597,10 +671,18 @@ async function sendeJetzt() {
   </div>
   <div v-else-if="meldung" class="ok card" role="status" data-testid="meldung">
     <strong>{{ meldung }}</strong>
+    <span v-if="meldungFehlende" class="fehler" data-testid="meldung-fehlende">{{ meldungFehlende }}</span>
     <button class="secondary" @click="meldung = null">OK</button>
   </div>
 
-  <NichtUebermittelt :eintraege="eintraege" @oeffnen="oeffneEintrag" @loeschen="loescheAusListe" @senden="sendeJetzt" />
+  <NichtUebermittelt
+    :eintraege="eintraege"
+    :sendend="wirdGesendet"
+    :sperre="oeffnenGesperrt"
+    @oeffnen="oeffneEintrag"
+    @loeschen="loescheAusListe"
+    @senden="sendeJetzt"
+  />
 
   <form class="nachricht card" @submit.prevent="absenden">
     <div class="von">
@@ -616,6 +698,7 @@ async function sendeJetzt() {
         <RecordButton
           :key="`an${formNr}`"
           feld="an"
+          :sende-id="sendeId"
           label="Empfänger sprechen"
           :offline="!verbunden"
           @result="anErkannt"
@@ -668,6 +751,7 @@ async function sendeJetzt() {
         <RecordButton
           :key="`inhalt${formNr}`"
           feld="inhalt"
+          :sende-id="sendeId"
           label="Inhalt sprechen"
           :offline="!verbunden"
           @result="inhaltErkannt"
@@ -717,6 +801,9 @@ async function sendeJetzt() {
     </section>
 
     <p v-if="fehler" class="fehler">{{ fehler }}</p>
+    <p v-if="speicherFehler" class="fehler" data-testid="speicher-fehler" role="alert">
+      Entwurf konnte auf dem Handy nicht gespeichert werden. Bitte bald absenden oder den Text anderweitig sichern.
+    </p>
     <p v-if="sperrGrund" class="muted sperr-grund">{{ sperrGrund }}</p>
     <button class="primary" :disabled="!sendebereit">{{ sendet ? "Sende …" : "Absenden" }}</button>
   </form>

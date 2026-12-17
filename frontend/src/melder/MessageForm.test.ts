@@ -7,8 +7,8 @@ import { api, ApiError } from "@/shared/api";
 import { bereiteFotoVor } from "@/shared/foto";
 import type { Me, Nachricht, TranscribeResult, Vorschlag } from "@/shared/types";
 import MessageForm from "./MessageForm.vue";
-import { alleEintraege, type Eintrag, schliesse, schreibeEintrag, schreibeSitzung } from "./puffer";
-import { verbunden, type VersandErgebnis } from "./useWarteschlange";
+import { alleEintraege, type Eintrag, leereAlles, loescheEintrag, schliesse, schreibeEintrag, schreibeSitzung } from "./puffer";
+import { verbunden, type VersandErgebnis, wirdGesendet } from "./useWarteschlange";
 
 vi.mock("@/shared/api", async (original) => ({
   ...(await original<typeof import("@/shared/api")>()),
@@ -35,7 +35,7 @@ afterEach(() => offen.splice(0).forEach((w) => w.unmount()));
 async function formular(props: Record<string, unknown> = {}): Promise<VueWrapper> {
   const w = mount(MessageForm, {
     props: { me: ME, ...props },
-    global: { stubs: { RecordButton: { name: "RecordButton", props: ["offline", "feld"], template: "<i />" } } },
+    global: { stubs: { RecordButton: { name: "RecordButton", props: ["offline", "feld", "sendeId"], template: "<i />" } } },
   });
   offen.push(w);
   await flushPromises();
@@ -65,6 +65,7 @@ beforeEach(() => {
   schliesse();
   globalThis.indexedDB = new IDBFactory();
   verbunden.value = true;
+  wirdGesendet.value = null;
   vi.mocked(api.nachrichten).mockReset().mockResolvedValue([]);
   vi.mocked(api.sende).mockReset();
   vi.mocked(api.ladeFotoHoch).mockReset();
@@ -463,5 +464,237 @@ describe("Liste „Nicht übermittelt“", () => {
     await flushPromises();
     expect(w.get("[data-testid=meldung]").text()).toContain("2 Nachrichten nachgereicht (Nr. 17, 18)");
     expect(api.nachrichten).toHaveBeenCalled();
+  });
+});
+
+// --- Nachbesserungen aus dem Review ---
+
+async function waehleFoto(w: VueWrapper) {
+  const input = w.get("input[type=file]");
+  Object.defineProperty(input.element, "files", { value: [new File(["x"], "a.jpg")], configurable: true });
+  await input.trigger("change");
+  await flushPromises();
+}
+
+const knopf = (w: VueWrapper, text: string) => w.findAll("[data-testid=puffer-eintrag] button").find((b) => b.text() === text)!;
+
+const wartend = (id: string, e: Partial<Eintrag> = {}): Eintrag => ({
+  sende_id: id,
+  zustand: "wartet",
+  einsatz_uid: "u",
+  absender: { name: "Max", funktion: "EA Brand" },
+  an: "Einsatzleitung",
+  inhalt: "Aus dem Funkloch",
+  eingabe: { inhalt: { art: "text" } },
+  aufnahmen: [],
+  fotos: [],
+  erfasst_at: "2026-12-17T11:00:00Z",
+  abgesendet_at: "2026-12-17T11:05:00Z",
+  aktualisiert_at: "",
+  ...e,
+});
+
+describe("Uploads und Absenden gehören zusammen", () => {
+  it("schickt die Sende-ID des Formulars bei Foto und Mikrofon mit und sendet streng mit derselben", async () => {
+    vi.mocked(bereiteFotoVor).mockResolvedValue({ blob: blob("jpeg") });
+    vi.mocked(api.ladeFotoHoch).mockResolvedValue({ foto_id: "f1", breite: 1, hoehe: 1 });
+    vi.mocked(api.sende).mockResolvedValue(OK);
+    const w = await formular();
+    const id = mikrofone(w)[1].props("sendeId") as string;
+    expect(id).toMatch(/^[0-9a-f]{32}$/);
+    expect(mikrofone(w)[0].props("sendeId")).toBe(id);
+    await w.get("#an").setValue("ELW");
+    await w.get("#inhalt").setValue("Mit Foto");
+    await waehleFoto(w);
+    expect(api.ladeFotoHoch).toHaveBeenCalledWith(expect.anything(), id);
+    await w.get("form").trigger("submit");
+    await flushPromises();
+    expect(vi.mocked(api.sende).mock.calls[0][0]).toMatchObject({ sende_id: id, anhaenge: ["f1"], anhaenge_streng: true });
+    expect(mikrofone(w)[1].props("sendeId")).not.toBe(id); // das nächste Formular hat eine neue
+  });
+
+  it("macht bei 409 (Anhänge fehlen auf dem ELW) einen wartenden Eintrag mit derselben Sende-ID und stößt den Versand an", async () => {
+    vi.mocked(api.sende).mockRejectedValue(new ApiError(409, "Anhänge nicht auf dem ELW", ["f1"]));
+    const versende = vi.fn().mockResolvedValue(null);
+    const w = await formular({ versende });
+    const id = mikrofone(w)[1].props("sendeId") as string;
+    await w.get("#an").setValue("ELW");
+    await w.get("#inhalt").setValue("Text");
+    await w.get("form").trigger("submit");
+    await flushPromises();
+    await vi.waitFor(() => expect(versende).toHaveBeenCalled());
+    const [e] = await puffer(1);
+    expect(e).toMatchObject({ sende_id: id, zustand: "wartet", an: "ELW", inhalt: "Text" });
+    expect(wert(w, "#inhalt")).toBe(""); // das Formular ist frei
+    expect(w.find(".fehler").exists()).toBe(false);
+    expect(w.get("[data-testid=meldung]").text()).toContain("erneut");
+  });
+
+  it("zeigt nach dem Nachreichen, dass Anhänge nicht angekommen sind", async () => {
+    const w = await formular();
+    const ergebnis = {
+      gesendet: [{ lfd_nr: 17, fehlende_anhaenge: 1 }, { lfd_nr: 18 }],
+      abgelehnt: 0,
+      entwuerfe: 0,
+      offen: 0,
+      abgebrochen: null,
+    } as unknown as VersandErgebnis;
+    await w.setProps({ versand: ergebnis });
+    await flushPromises();
+    expect(w.get("[data-testid=meldung]").text()).toContain("2 Nachrichten nachgereicht (Nr. 17, 18)");
+    expect(w.get("[data-testid=meldung-fehlende]").text()).toContain("1 Aufnahme oder Foto bei Nr. 17");
+  });
+});
+
+describe("Eintrag öffnen", () => {
+  it("liest den Eintrag frisch und schreibt keine veraltete Kopie zurück, wenn er schon übermittelt ist", async () => {
+    await schreibeEintrag(wartend("a"));
+    const w = await formular();
+    expect(w.findAll("[data-testid=puffer-eintrag]")).toHaveLength(1);
+    await loescheEintrag("a"); // die Warteschlange hat ihn inzwischen zugestellt
+    await knopf(w, "Öffnen").trigger("click");
+    await flushPromises();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(await alleEintraege()).toEqual([]);
+    expect(wert(w, "#an")).toBe("");
+    expect(w.get("[data-testid=meldung]").text()).toContain("bereits übermittelt");
+    expect(w.find("[data-testid=puffer-eintrag]").exists()).toBe(false);
+  });
+
+  it("öffnet den aktuellen Stand aus dem Puffer, nicht die Kopie der Liste", async () => {
+    await schreibeEintrag(wartend("a", { inhalt: "Alt" }));
+    const w = await formular();
+    await schreibeEintrag(wartend("a", { inhalt: "Frisch aus dem Puffer" }));
+    await knopf(w, "Öffnen").trigger("click");
+    await vi.waitFor(() => expect(wert(w, "#inhalt")).toBe("Frisch aus dem Puffer"));
+  });
+
+  it("lässt einen Eintrag nicht öffnen oder löschen, den die Warteschlange gerade sendet", async () => {
+    await schreibeEintrag(wartend("a"));
+    await schreibeEintrag(wartend("b", { abgesendet_at: "2026-12-17T11:06:00Z" }));
+    const w = await formular();
+    wirdGesendet.value = "a";
+    await flushPromises();
+    const [zeileA, zeileB] = w.findAll("[data-testid=puffer-eintrag]");
+    const gesperrt = (zeile: typeof zeileA) => zeile.findAll("button").map((b) => b.attributes("disabled") !== undefined);
+    expect(gesperrt(zeileA)).toEqual([true, true, true]);
+    expect(zeileA.text()).toContain("Wird gerade gesendet");
+    expect(gesperrt(zeileB)).toEqual([false, false, false]);
+    wirdGesendet.value = null;
+    await flushPromises();
+    expect(gesperrt(w.findAll("[data-testid=puffer-eintrag]")[0])).toEqual([false, false, false]);
+  });
+
+  it("öffnet nicht, solange ein Foto vorbereitet wird, und sagt warum", async () => {
+    await schreibeEintrag(wartend("a"));
+    let fertig!: (f: { blob: Blob }) => void;
+    vi.mocked(bereiteFotoVor).mockReturnValue(new Promise((ok) => (fertig = ok)));
+    const w = await formular();
+    await waehleFoto(w);
+    expect(knopf(w, "Öffnen").attributes("disabled")).toBeDefined();
+    expect(w.get("[data-testid=oeffnen-gesperrt]").text()).toContain("Foto wird noch hochgeladen");
+    await knopf(w, "Öffnen").trigger("click");
+    await flushPromises();
+    expect(wert(w, "#inhalt")).toBe("");
+    vi.mocked(api.ladeFotoHoch).mockResolvedValue({ foto_id: "f1", breite: 1, hoehe: 1 });
+    fertig({ blob: blob("jpeg") });
+    await flushPromises();
+    await vi.waitFor(() => expect(knopf(w, "Öffnen").attributes("disabled")).toBeUndefined());
+    expect(w.find("[data-testid=oeffnen-gesperrt]").exists()).toBe(false);
+  });
+
+  it("öffnet nicht, solange ein Mikrofon belegt ist", async () => {
+    await schreibeEintrag(wartend("a"));
+    const w = await formular();
+    mikrofone(w)[1].vm.$emit("belegt", true);
+    await flushPromises();
+    expect(knopf(w, "Öffnen").attributes("disabled")).toBeDefined();
+    expect(w.get("[data-testid=oeffnen-gesperrt]").text()).toContain("Spracheingabe läuft");
+  });
+
+  it("öffnet nicht, solange die Aufnahmen eines geöffneten Entwurfs erkannt werden", async () => {
+    verbunden.value = true;
+    await schreibeEintrag(wartend("a", { zustand: "entwurf", inhalt: "[Aufnahme 1]", aufnahmen: [{ nr: 1, feld: "inhalt", blob: blob("x"), spur: "roh" }] }));
+    await schreibeEintrag(wartend("b", { zustand: "entwurf", abgesendet_at: "2026-12-17T11:06:00Z" }));
+    let fertig!: (r: TranscribeResult) => void;
+    vi.mocked(api.transcribe).mockReturnValue(new Promise((ok) => (fertig = ok)));
+    const w = await formular();
+    const zeilen = () => w.findAll("[data-testid=puffer-eintrag]");
+    await zeilen()[0].findAll("button").find((b) => b.text() === "Öffnen")!.trigger("click");
+    await vi.waitFor(() => expect(api.transcribe).toHaveBeenCalled());
+    expect(zeilen()).toHaveLength(1);
+    expect(knopf(w, "Öffnen").attributes("disabled")).toBeDefined();
+    expect(w.get("[data-testid=oeffnen-gesperrt]").text()).toContain("Aufnahmen werden erkannt");
+    fertig(ergebnis("Rauch"));
+    await vi.waitFor(() => expect(wert(w, "#inhalt")).toBe("Rauch"));
+    await vi.waitFor(() => expect(knopf(w, "Öffnen").attributes("disabled")).toBeUndefined());
+  });
+});
+
+describe("Entwurf und Wartend", () => {
+  it("ein pagehide nach dem Absenden stuft den wartenden Eintrag nicht zum Entwurf zurück", async () => {
+    verbunden.value = false;
+    const w = await formular();
+    await w.get("#an").setValue("ELW");
+    await w.get("#inhalt").setValue("Text");
+    void w.get("form").trigger("submit");
+    window.dispatchEvent(new Event("pagehide")); // zwischen dem Schreiben von „wartet“ und dem Zurücksetzen
+    document.dispatchEvent(new Event("visibilitychange"));
+    await flushPromises();
+    const [e] = await puffer(1);
+    await vi.waitFor(async () => expect((await alleEintraege())[0].zustand).toBe("wartet"));
+    expect(e.inhalt).toBe("Text");
+  });
+
+  it("stellt das Formular wieder her, wenn „wartet“ nicht gespeichert werden kann", async () => {
+    verbunden.value = false;
+    const w = await formular();
+    await w.get("#an").setValue("ELW");
+    await w.get("#inhalt").setValue("Wichtiger Text");
+    await puffer(1);
+    const spy = vi.spyOn(IDBDatabase.prototype, "transaction").mockImplementation(() => {
+      throw new DOMException("voll", "QuotaExceededError");
+    });
+    try {
+      await w.get("form").trigger("submit");
+      await flushPromises();
+      expect(wert(w, "#inhalt")).toBe("Wichtiger Text");
+      expect(w.get(".fehler").text()).toContain("Nicht gespeichert");
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("meldet, wenn der Entwurf nicht gespeichert werden kann, und bleibt benutzbar", async () => {
+    const w = await formular();
+    const spy = vi.spyOn(IDBDatabase.prototype, "transaction").mockImplementation(() => {
+      throw new DOMException("voll", "QuotaExceededError");
+    });
+    try {
+      await w.get("#an").setValue("ELW");
+      await w.get("#inhalt").setValue("Text");
+      window.dispatchEvent(new Event("pagehide"));
+      await vi.waitFor(() => expect(w.get("[data-testid=speicher-fehler]").text()).toContain("Entwurf konnte auf dem Handy nicht gespeichert werden"));
+      expect(absenden(w).attributes("disabled")).toBeUndefined();
+    } finally {
+      spy.mockRestore();
+    }
+    window.dispatchEvent(new Event("pagehide"));
+    await vi.waitFor(() => expect(w.find("[data-testid=speicher-fehler]").exists()).toBe(false));
+    await puffer(1);
+  });
+
+  it("schreibt nach `schliesse` nichts mehr, auch nicht, was noch in der Schreibkette stand", async () => {
+    const w = await formular();
+    await w.get("#an").setValue("ELW");
+    window.dispatchEvent(new Event("pagehide")); // ein Schreibzugriff ist unterwegs
+    await (w.vm as unknown as { schliesse: () => Promise<void> }).schliesse();
+    await leereAlles();
+    await w.get("#inhalt").setValue("danach getippt");
+    window.dispatchEvent(new Event("pagehide"));
+    document.dispatchEvent(new Event("visibilitychange"));
+    await flushPromises();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(await alleEintraege()).toEqual([]);
   });
 });

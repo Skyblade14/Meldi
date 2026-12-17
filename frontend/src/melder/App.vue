@@ -1,16 +1,26 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from "vue";
-import { api } from "@/shared/api";
+import { computed, nextTick, onUnmounted, ref, watch } from "vue";
+import { api, ApiError } from "@/shared/api";
 import LoginForm from "@/shared/LoginForm.vue";
 import type { Me } from "@/shared/types";
 import { useSitzung } from "@/shared/useSitzung";
 import MessageForm from "./MessageForm.vue";
-import { alleEintraege, leereAlles, leseSitzung, loescheEintrag, raeumeAuf, schreibeSitzung } from "./puffer";
+import {
+  alleEintraege,
+  leereAlles,
+  leseAbmeldemarke,
+  leseSitzung,
+  loescheAbmeldemarke,
+  loescheEintrag,
+  raeumeAuf,
+  schreibeAbmeldemarke,
+  schreibeSitzung,
+} from "./puffer";
 import Rueckfrage, { type Aktion } from "./Rueckfrage.vue";
-import { type Kontext, ordneZu, useWarteschlange, verbunden } from "./useWarteschlange";
+import { type Kontext, ordneZu, PRUEFUNG_INTERVALL_MS, useWarteschlange, verbunden } from "./useWarteschlange";
 import WeitererMelder from "./WeitererMelder.vue";
 
-const { me, geladen, abgelaufen, angemeldet, abmelden: meldeAb } = useSitzung();
+const { me, geladen, abgelaufen, angemeldet, abmelden: meldeAb } = useSitzung({ vorLaden: schliesseAbmeldungAb });
 
 const darfErfassen = computed(() => !!me.value && me.value.rolle !== "beobachter");
 /** Bleibt beim Ablauf der Sitzung stehen, damit das Formular samt Text bis zur neuen Anmeldung im Speicher bleibt. */
@@ -129,6 +139,51 @@ watch(me, (m) => {
   if (!m) qrOffen.value = false;
 });
 
+// --- Abmelden ohne Verbindung ---
+
+let abmeldeTimer: ReturnType<typeof setInterval> | undefined;
+
+function stoppeAbmeldeversuche() {
+  clearInterval(abmeldeTimer);
+  abmeldeTimer = undefined;
+  window.removeEventListener("online", schliesseAbmeldungAb);
+}
+
+/** Bis das ELW wieder antwortet: bei `online` und alle 15 s erneut versuchen. */
+function planeAbmeldeversuche() {
+  if (abmeldeTimer) return;
+  abmeldeTimer = setInterval(() => void schliesseAbmeldungAb(), PRUEFUNG_INTERVALL_MS);
+  window.addEventListener("online", schliesseAbmeldungAb);
+}
+
+/**
+ * Abmelden ohne Verbindung leert den Puffer, aber die Serversitzung (Cookie) lebt weiter: Nach dem Neuladen wäre die
+ * Person wieder angemeldet, auch wenn das Handy inzwischen weitergegeben wurde. Die Marke im Puffer merkt sich das,
+ * bis der ELW erreichbar ist: beim Start der Seite (vor der Prüfung der Anmeldung) oder sofort bei der Rückkehr.
+ */
+async function schliesseAbmeldungAb(): Promise<void> {
+  try {
+    if (!(await leseAbmeldemarke())) return stoppeAbmeldeversuche();
+    if (me.value) {
+      // Inzwischen neu angemeldet: Das Cookie gehört zur neuen Sitzung und bleibt.
+      await loescheAbmeldemarke();
+      return stoppeAbmeldeversuche();
+    }
+    try {
+      await api.logout();
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 0) return planeAbmeldeversuche(); // das ELW antwortet noch nicht
+      // Eine Antwort des Servers (z. B. 401: Sitzung schon weg) genügt: Es gibt nichts mehr zu beenden.
+    }
+    await loescheAbmeldemarke();
+    stoppeAbmeldeversuche();
+  } catch {
+    // Kein Puffer: Es gibt keine Marke.
+  }
+}
+
+onUnmounted(stoppeAbmeldeversuche);
+
 async function abmelden() {
   await formular.value?.sichere(); // auch der Stand, der noch nicht gespeichert war, zählt als offen
   const offen = (await alleEintraege().catch(() => [])).length;
@@ -139,17 +194,23 @@ async function abmelden() {
     ]);
     if (wahl !== "abmelden") return;
   }
+  // Ab hier schreibt das Formular nichts mehr, ein noch laufender Schreibzugriff ist abgewartet.
+  await formular.value?.schliesse();
+  let sitzungBleibt = false;
   try {
     await meldeAb();
-  } catch {
-    // Ohne Verbindung: Die Sitzung läuft auf dem Server von selbst ab.
+  } catch (e) {
+    // Ohne Antwort des ELW lebt die Serversitzung weiter. Eine Antwort wie 401 heißt: Sie ist schon beendet.
+    sitzungBleibt = !(e instanceof ApiError && e.status === 401);
   }
-  await nextTick(); // das Formular ist weg und schreibt nichts mehr
+  await nextTick();
   try {
     await leereAlles();
+    if (sitzungBleibt) await schreibeAbmeldemarke(); // nur die Marke, keine Person
   } catch {
     // kein Puffer, nichts zu löschen
   }
+  if (sitzungBleibt) planeAbmeldeversuche();
   hinweise.value = [];
   pufferStand.value++;
 }

@@ -19,6 +19,8 @@ export class ApiError extends Error {
   constructor(
     public status: number,
     message: string,
+    /** Bei 409 auf `anhaenge_streng`: IDs der Uploads, die auf dem ELW fehlen */
+    public fehlende?: string[],
   ) {
     super(message);
   }
@@ -62,13 +64,15 @@ async function request<T>(path: string, init: RequestInit = {}, zeitMs = ZEIT_JS
     if (!res.ok) {
       if (res.status === 401) sitzungBeendet();
       let detail = res.statusText;
+      let fehlende: string[] | undefined;
       try {
         const body = await res.json();
         detail = typeof body.detail === "string" ? body.detail : "Eingabe ungültig. Bitte prüfen: leer oder zu lang?";
+        if (Array.isArray(body.fehlende) && body.fehlende.every((x: unknown) => typeof x === "string")) fehlende = body.fehlende;
       } catch {
         /* kein JSON */
       }
-      throw new ApiError(res.status, detail);
+      throw new ApiError(res.status, detail, fehlende);
     }
     return res.status === 204 ? (undefined as T) : await res.json();
   } catch (e) {
@@ -112,16 +116,18 @@ export const api = {
     request<Nachricht>(`/api/messages/${id}/status`, { ...json({ status }), method: "PUT" }),
   anhangUrl: (nachrichtId: number, anhangId: number) => `/api/messages/${nachrichtId}/anhaenge/${anhangId}`,
 
-  transcribe(audio: Blob, field: Feld, aufnahme = "") {
+  /** `sendeId`: Formular, zu dem die Aufnahme gehört. Der Server räumt nach dem Absenden nur dessen Uploads auf. */
+  transcribe(audio: Blob, field: Feld, aufnahme = "", sendeId?: string) {
     const form = new FormData();
     const ext = audio.type.includes("mp4") ? "m4a" : audio.type.includes("ogg") ? "ogg" : "webm";
     form.append("audio", audio, `aufnahme.${ext}`);
     form.append("field", field);
     form.append("aufnahme", aufnahme);
+    if (sendeId) form.append("sende_id", sendeId);
     return request<TranscribeResult>("/api/speech/transcribe", { method: "POST", body: form }, ZEIT_UPLOAD_MS);
   },
 
-  ladeFotoHoch(foto: VorbereitetesFoto) {
+  ladeFotoHoch(foto: VorbereitetesFoto, sendeId?: string) {
     const form = new FormData();
     form.append("datei", foto.blob, "foto.jpg");
     if (foto.gps) {
@@ -129,6 +135,7 @@ export const api = {
       form.append("gps_lon", String(foto.gps.lon));
     }
     if (foto.aufgenommenAt) form.append("aufgenommen_at", foto.aufgenommenAt);
+    if (sendeId) form.append("sende_id", sendeId);
     return request<FotoUpload>("/api/uploads/foto", { method: "POST", body: form }, ZEIT_UPLOAD_MS);
   },
 };

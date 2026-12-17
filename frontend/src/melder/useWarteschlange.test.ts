@@ -7,8 +7,10 @@ import type { Nachricht, NachrichtCreate, TranscribeResult } from "@/shared/type
 import { alleEintraege, type Eintrag, leseEintrag, loescheEintrag, schliesse, schreibeEintrag } from "./puffer";
 import {
   erkenneAufnahmenImEntwurf,
+  formatiereFehlende,
   formatiereNachgereicht,
   hinweisNichtErkannt,
+  HINWEIS_ERKENNUNG_AUS,
   type Kontext,
   ordneZu,
   platzhalter,
@@ -17,6 +19,7 @@ import {
   useWarteschlange,
   verbunden,
   versendeAlle,
+  wirdGesendet,
   zuordnung,
 } from "./useWarteschlange";
 
@@ -138,6 +141,7 @@ describe("Reihenfolge und Löschen", () => {
       eingabe: { an: { art: "text" }, inhalt: { art: "text" } },
       anhaenge: [],
       sende_id: e.sende_id,
+      anhaenge_streng: true,
     });
   });
 
@@ -334,7 +338,7 @@ describe("Aufnahmen", () => {
       transcribe: vi.fn(async () => ({ ...erkennung("Rauch im Keller", "auf-1"), rohtext: "rauch im keller", modell: "small" })),
     });
     await versendeAlle(ICH, umg);
-    expect(api.transcribe).toHaveBeenCalledWith(expect.anything(), "inhalt", "roh");
+    expect(api.transcribe).toHaveBeenCalledWith(expect.anything(), "inhalt", "roh", expect.any(String));
     expect(gesendet(api)[0]).toMatchObject({
       inhalt: "Lage: Rauch im Keller bitte kommen",
       eingabe: {
@@ -370,7 +374,7 @@ describe("Aufnahmen", () => {
     await schreibeEintrag(eintrag({ an: "[Aufnahme 1]", aufnahmen: [aufnahme(1, { feld: "an" })] }));
     const { umg, api } = fakeUmgebung({ transcribe: vi.fn(async () => erkennung("EA Wasser")) });
     await versendeAlle(ICH, umg);
-    expect(api.transcribe).toHaveBeenCalledWith(expect.anything(), "an", "roh");
+    expect(api.transcribe).toHaveBeenCalledWith(expect.anything(), "an", "roh", expect.any(String));
     expect(gesendet(api)[0]).toMatchObject({ an: "EA Wasser", eingabe: { an: { art: "sprache", geprueft: false }, inhalt: { art: "text" } } });
   });
 
@@ -414,6 +418,280 @@ describe("Aufnahmen", () => {
     const { umg, api } = fakeUmgebung();
     await versendeAlle(ICH, umg);
     expect(gesendet(api)[0]).toMatchObject({ inhalt: "Getippt", eingabe: { inhalt: { art: "text" } } });
+  });
+});
+
+describe("Uploads gehören zum Formular", () => {
+  it("schickt die Sende-ID bei Erkennung und Foto mit", async () => {
+    const e = eintrag({ inhalt: "[Aufnahme 1]", aufnahmen: [aufnahme(1)], fotos: [{ blob: blob("jpg") }] });
+    await schreibeEintrag(e);
+    const { umg, api } = fakeUmgebung();
+    await versendeAlle(ICH, umg);
+    expect(api.transcribe).toHaveBeenCalledWith(expect.anything(), "inhalt", "roh", e.sende_id);
+    expect(api.ladeFotoHoch).toHaveBeenCalledWith(expect.objectContaining({ blob: expect.anything() }), e.sende_id);
+  });
+
+  it("erkennt die Aufnahmen eines geöffneten Entwurfs mit der Sende-ID des Eintrags", async () => {
+    const e = await schreibeEintrag(eintrag({ zustand: "entwurf", inhalt: "[Aufnahme 1]", aufnahmen: [aufnahme(1)] }));
+    const { umg, api } = fakeUmgebung();
+    await erkenneAufnahmenImEntwurf(e, umg);
+    expect(api.transcribe).toHaveBeenCalledWith(expect.anything(), "inhalt", "roh", e.sende_id);
+  });
+});
+
+describe("Anhänge fehlen auf dem ELW (409)", () => {
+  const fehlen = (...ids: string[]) => new ApiError(409, "Anhänge nicht auf dem ELW", ids);
+
+  /** Der ELW kennt nur Uploads, die er nach `kennt` bekommen hat: Alte IDs führen bei `streng` zu 409. */
+  function elwOhneAlteUploads(alt: string[], extra: Partial<Umgebung["api"]> = {}) {
+    return fakeUmgebung({
+      transcribe: vi.fn(async () => erkennung("anderer Text", "neu-a")),
+      ladeFotoHoch: vi.fn(async () => ({ foto_id: "neu-f", breite: 1, hoehe: 1 })),
+      sende: vi.fn(async (n: NachrichtCreate) => {
+        const weg = n.anhaenge.filter((id) => alt.includes(id));
+        if (n.anhaenge_streng && weg.length) throw fehlen(...weg);
+        return antwort(n);
+      }),
+      ...extra,
+    });
+  }
+
+  const mitAlten = () =>
+    eintrag({
+      inhalt: "Lage: Rauch",
+      aufnahmen: [aufnahme(1, { text: "Rauch", aufnahme_id: "alt-a", eingesetzt: true })],
+      fotos: [{ blob: blob("jpg"), foto_id: "alt-f" }],
+    });
+
+  it("lädt Foto und Aufnahme neu hoch, behält den Text und sendet mit den neuen IDs", async () => {
+    const e = mitAlten();
+    await schreibeEintrag(e);
+    const { umg, api } = elwOhneAlteUploads(["alt-a", "alt-f"]);
+
+    const ergebnis = await versendeAlle(ICH, umg);
+
+    expect(ergebnis.gesendet).toHaveLength(1);
+    expect(api.ladeFotoHoch).toHaveBeenCalledOnce();
+    expect(api.transcribe).toHaveBeenCalledWith(expect.anything(), "inhalt", "roh", e.sende_id);
+    const [erster, zweiter] = gesendet(api);
+    expect(erster).toMatchObject({ anhaenge: ["alt-a", "alt-f"], anhaenge_streng: true });
+    // Der Text bleibt, wie der Melder ihn gesehen hat: nicht der neu erkannte, kein zweites Mal eingesetzt
+    expect(zweiter).toMatchObject({ inhalt: "Lage: Rauch", anhaenge: ["neu-a", "neu-f"], anhaenge_streng: true, sende_id: e.sende_id });
+    expect(zweiter.eingabe.inhalt).toEqual({ art: "text" });
+    expect(await ids()).toEqual([]);
+  });
+
+  it("erneuert nur, was fehlt", async () => {
+    const e = eintrag({
+      fotos: [
+        { blob: blob("1"), foto_id: "ok-1" },
+        { blob: blob("2"), foto_id: "alt-2" },
+      ],
+    });
+    await schreibeEintrag(e);
+    const { umg, api } = elwOhneAlteUploads(["alt-2"]);
+    await versendeAlle(ICH, umg);
+    expect(api.ladeFotoHoch).toHaveBeenCalledOnce();
+    expect(gesendet(api)[1].anhaenge).toEqual(["ok-1", "neu-f"]);
+  });
+
+  it("merkt sich die neue Aufnahme-ID, auch wenn danach die Verbindung abbricht", async () => {
+    const e = mitAlten();
+    await schreibeEintrag(e);
+    const { umg, api } = elwOhneAlteUploads(["alt-a", "alt-f"]);
+    api.ladeFotoHoch.mockRejectedValueOnce(new ApiError(0, "weg"));
+    expect((await versendeAlle(ICH, umg)).abgebrochen).toBe("keine_verbindung");
+    expect(await leseEintrag(e.sende_id)).toMatchObject({
+      zustand: "wartet",
+      aufnahmen: [{ aufnahme_id: "neu-a", text: "Rauch" }],
+      fotos: [{ foto_id: undefined }],
+    });
+    // Der nächste Lauf lädt nur noch das Foto hoch
+    api.transcribe.mockClear();
+    await versendeAlle(ICH, umg);
+    expect(api.transcribe).not.toHaveBeenCalled();
+    expect(gesendet(api).at(-1)).toMatchObject({ anhaenge: ["neu-a", "neu-f"] });
+  });
+
+  it("sendet nach zwei Runden ohne `anhaenge_streng`", async () => {
+    await schreibeEintrag(mitAlten());
+    const { umg, api } = fakeUmgebung({
+      sende: vi.fn(async (n: NachrichtCreate) => {
+        if (n.anhaenge_streng) throw fehlen(...n.anhaenge);
+        return antwort(n);
+      }),
+    });
+    const ergebnis = await versendeAlle(ICH, umg);
+    expect(ergebnis.gesendet).toHaveLength(1);
+    expect(gesendet(api).map((n) => n.anhaenge_streng)).toEqual([true, true, undefined]);
+    expect(api.ladeFotoHoch).toHaveBeenCalledTimes(2);
+    expect(await ids()).toEqual([]);
+  });
+
+  it("sendet ohne `anhaenge_streng`, wenn eine fehlende Aufnahme nicht mehr hochgeladen werden kann", async () => {
+    // Online erkannt: Das Audio liegt nicht auf dem Handy, nur Text und ID
+    const e = eintrag({ aufnahmen: [aufnahme(1, { blob: blob(""), text: "Rauch", aufnahme_id: "alt-a", eingesetzt: true })] });
+    await schreibeEintrag(e);
+    const { umg, api } = elwOhneAlteUploads(["alt-a"]);
+    const ergebnis = await versendeAlle(ICH, umg);
+    expect(ergebnis.gesendet).toHaveLength(1);
+    expect(api.transcribe).not.toHaveBeenCalled();
+    expect(gesendet(api).map((n) => n.anhaenge_streng)).toEqual([true, undefined]);
+    expect(gesendet(api)[1].anhaenge).toEqual(["alt-a"]); // der Server meldet `fehlende_anhaenge`
+  });
+
+  it("sendet ohne `anhaenge_streng`, wenn der ELW keine fehlenden IDs nennt", async () => {
+    await schreibeEintrag(mitAlten());
+    const { umg, api } = fakeUmgebung({
+      sende: vi.fn(async (n: NachrichtCreate) => {
+        if (n.anhaenge_streng) throw new ApiError(409, "Anhänge fehlen");
+        return antwort(n);
+      }),
+    });
+    expect((await versendeAlle(ICH, umg)).gesendet).toHaveLength(1);
+    expect(api.sende).toHaveBeenCalledTimes(2);
+  });
+
+  it("lässt den Eintrag unverändert, wenn der Melder ihn währenddessen geöffnet hat", async () => {
+    const e = mitAlten();
+    await schreibeEintrag(e);
+    const { umg } = fakeUmgebung({
+      sende: vi.fn(async () => {
+        await schreibeEintrag({ ...e, zustand: "entwurf", inhalt: "Lage: Rauch, geändert" });
+        throw fehlen("alt-a", "alt-f");
+      }),
+    });
+    const ergebnis = await versendeAlle(ICH, umg);
+    expect(ergebnis).toMatchObject({ offen: 1, gesendet: [] });
+    expect(await leseEintrag(e.sende_id)).toMatchObject({ zustand: "entwurf", fotos: [{ foto_id: "alt-f" }] });
+  });
+});
+
+describe("Eintrag wird gerade gesendet", () => {
+  it("meldet die Sende-ID des laufenden Eintrags und danach null", async () => {
+    const a = eintrag();
+    const b = eintrag();
+    await schreibeEintrag(a);
+    await schreibeEintrag(b);
+    const aktuell = vi.fn();
+    let waehrend: (string | null)[] = [];
+    const { umg } = fakeUmgebung({
+      sende: vi.fn(async (n: NachrichtCreate) => {
+        waehrend.push(wirdGesendet.value);
+        return antwort(n);
+      }),
+    });
+    umg.aktuell = aktuell;
+    const w = useWarteschlange(() => ICH, { umgebung: umg });
+    await w.versende();
+    expect(waehrend).toEqual([a.sende_id, b.sende_id]);
+    expect(aktuell.mock.calls.map((c) => c[0])).toEqual([a.sende_id, null, b.sende_id, null]);
+    expect(wirdGesendet.value).toBeNull();
+    waehrend = [];
+  });
+
+  it("gibt die Sende-ID auch nach einem Abbruch wieder frei", async () => {
+    await schreibeEintrag(eintrag());
+    const { umg } = fakeUmgebung({
+      sende: vi.fn(async () => {
+        throw new ApiError(0, "weg");
+      }),
+    });
+    await useWarteschlange(() => ICH, { umgebung: umg }).versende();
+    expect(wirdGesendet.value).toBeNull();
+  });
+
+  it("löscht nach dem Senden nur, was noch wartet: ein inzwischen geöffneter Eintrag bleibt mit Hinweis", async () => {
+    const e = eintrag();
+    await schreibeEintrag(e);
+    const { umg } = fakeUmgebung({
+      sende: vi.fn(async (n: NachrichtCreate) => {
+        await schreibeEintrag({ ...e, zustand: "entwurf", inhalt: "Der Melder ändert" });
+        return antwort(n);
+      }),
+    });
+    const ergebnis = await versendeAlle(ICH, umg);
+    expect(ergebnis.gesendet).toHaveLength(1); // beim ELW ist die Nachricht angekommen
+    expect(await leseEintrag(e.sende_id)).toMatchObject({
+      zustand: "entwurf",
+      inhalt: "Der Melder ändert",
+      hinweis: expect.stringContaining("Nr. 17"),
+    });
+  });
+
+  it("löscht auch, wenn der Eintrag währenddessen gelöscht wurde, ohne Fehler", async () => {
+    const e = eintrag();
+    await schreibeEintrag(e);
+    const { umg } = fakeUmgebung({
+      sende: vi.fn(async (n: NachrichtCreate) => {
+        await loescheEintrag(e.sende_id);
+        return antwort(n);
+      }),
+    });
+    expect((await versendeAlle(ICH, umg)).gesendet).toHaveLength(1);
+    expect(await ids()).toEqual([]);
+  });
+});
+
+describe("Spracherkennung im ELW nicht verfügbar (5xx)", () => {
+  const ausgefallen = () =>
+    vi.fn(async () => {
+      throw new ApiError(503, "Spracherkennung nicht verfügbar");
+    });
+
+  it("setzt einen sichtbaren Hinweis, der Eintrag bleibt wartend", async () => {
+    const e = eintrag({ inhalt: "[Aufnahme 1]", aufnahmen: [aufnahme(1)] });
+    await schreibeEintrag(e);
+    const { umg, api } = fakeUmgebung({ transcribe: ausgefallen() });
+    const ergebnis = await versendeAlle(ICH, umg);
+    expect(ergebnis).toMatchObject({ offen: 1, entwuerfe: 0, abgelehnt: 0 });
+    expect(api.sende).not.toHaveBeenCalled();
+    expect(await leseEintrag(e.sende_id)).toMatchObject({ zustand: "wartet", hinweis: HINWEIS_ERKENNUNG_AUS });
+    expect(HINWEIS_ERKENNUNG_AUS).toBe("Spracherkennung im ELW nicht verfügbar, wird erneut versucht");
+  });
+
+  it("schreibt den Hinweis nur, wenn er sich ändert (sonst verlängert jeder Lauf die 48 Stunden)", async () => {
+    const e = eintrag({ inhalt: "[Aufnahme 1]", aufnahmen: [aufnahme(1)] });
+    await schreibeEintrag(e);
+    const { umg } = fakeUmgebung({ transcribe: ausgefallen() });
+    await versendeAlle(ICH, umg);
+    const erster = (await leseEintrag(e.sende_id))!.aktualisiert_at;
+    await new Promise((r) => setTimeout(r, 5));
+    await versendeAlle(ICH, umg);
+    expect((await leseEintrag(e.sende_id))!.aktualisiert_at).toBe(erster);
+  });
+
+  it("meldet nur einen neuen Hinweis an die Oberfläche, damit die Liste ihn zeigt", async () => {
+    await schreibeEintrag(eintrag({ inhalt: "[Aufnahme 1]", aufnahmen: [aufnahme(1)] }));
+    const nachVersand = vi.fn();
+    const { umg } = fakeUmgebung({ transcribe: ausgefallen() });
+    const w = useWarteschlange(() => ICH, { umgebung: umg, nachVersand });
+    await w.versende();
+    expect(nachVersand).toHaveBeenCalledOnce();
+    expect(nachVersand.mock.calls[0][0]).toMatchObject({ offen: 1, hinweisNeu: 1, gesendet: [] });
+    await w.versende();
+    expect(nachVersand).toHaveBeenCalledOnce(); // gleicher Hinweis: nichts Neues
+  });
+
+  it("nimmt den Hinweis zurück, sobald die Erkennung wieder antwortet", async () => {
+    const e = eintrag({ inhalt: "[Aufnahme 1]", aufnahmen: [aufnahme(1)] });
+    await schreibeEintrag(e);
+    const { umg, api } = fakeUmgebung({ transcribe: ausgefallen() });
+    await versendeAlle(ICH, umg);
+    api.transcribe.mockResolvedValue(erkennung("Rauch"));
+    api.sende.mockRejectedValueOnce(new ApiError(0, "weg"));
+    await versendeAlle(ICH, umg);
+    expect((await leseEintrag(e.sende_id))!.hinweis).toBeUndefined();
+  });
+
+  it("macht mit den übrigen Einträgen weiter", async () => {
+    await schreibeEintrag(eintrag({ inhalt: "[Aufnahme 1]", aufnahmen: [aufnahme(1)] }));
+    const ohne = eintrag();
+    await schreibeEintrag(ohne);
+    const { umg } = fakeUmgebung({ transcribe: ausgefallen() });
+    const ergebnis = await versendeAlle(ICH, umg);
+    expect(ergebnis.gesendet).toHaveLength(1);
+    expect(await leseEintrag(ohne.sende_id)).toBeUndefined();
   });
 });
 
@@ -504,6 +782,16 @@ describe("Texte", () => {
     expect(formatiereNachgereicht([])).toBeNull();
     expect(formatiereNachgereicht([{ lfd_nr: 17 }])).toBe("1 Nachricht nachgereicht (Nr. 17)");
     expect(formatiereNachgereicht([{ lfd_nr: 17 }, { lfd_nr: 18 }])).toBe("2 Nachrichten nachgereicht (Nr. 17, 18)");
+  });
+
+  it("nennt Nachrichten, bei denen Anhänge nicht angekommen sind", () => {
+    expect(formatiereFehlende([{ lfd_nr: 17 }, { lfd_nr: 18, fehlende_anhaenge: 0 }])).toBeNull();
+    expect(formatiereFehlende([{ lfd_nr: 17, fehlende_anhaenge: 1 }])).toBe(
+      "Nicht angekommen: 1 Aufnahme oder Foto bei Nr. 17. Fotos bitte in einer neuen Nachricht erneut senden.",
+    );
+    expect(formatiereFehlende([{ lfd_nr: 17, fehlende_anhaenge: 2 }, { lfd_nr: 19, fehlende_anhaenge: 1 }])).toBe(
+      "Nicht angekommen: 2 Aufnahmen oder Fotos bei Nr. 17, 1 Aufnahme oder Foto bei Nr. 19. Fotos bitte in einer neuen Nachricht erneut senden.",
+    );
   });
 });
 
