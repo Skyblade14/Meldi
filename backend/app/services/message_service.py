@@ -67,8 +67,13 @@ def _hole_anhaenge(anmeldung: Anmeldung, ids: list[str]) -> tuple[list[ablage.Vo
 def _per_sende_id(db: Session, anmeldung: Anmeldung, sende_id: str | None) -> Nachricht | None:
     if not sende_id:
         return None
+    # Je Person und Einsatz, nicht je Anmeldung: Nach Ablauf der Sitzung kommt dieselbe Nachricht über eine neue.
     return db.scalars(
-        select(Nachricht).where(Nachricht.anmeldung_id == anmeldung.id, Nachricht.sende_id == sende_id)
+        select(Nachricht).where(
+            Nachricht.einsatz_id == anmeldung.einsatz_id,
+            Nachricht.von_user_id == anmeldung.user_id,
+            Nachricht.sende_id == sende_id,
+        )
     ).first()
 
 
@@ -90,6 +95,7 @@ def create_nachricht(db: Session, anmeldung: Anmeldung, data: NachrichtCreate) -
         an_funktion = db.scalars(
             select(Funktion).where(Funktion.einsatz_id == einsatz.id, Funktion.name == data.an.strip())
         ).first()
+        eingang_at = utcnow()
         nachricht = Nachricht(
             einsatz_id=einsatz.id,
             lfd_nr=_naechste_lfd_nr(db, einsatz.id),
@@ -100,6 +106,9 @@ def create_nachricht(db: Session, anmeldung: Anmeldung, data: NachrichtCreate) -
             an_funktion_id=an_funktion.id if an_funktion else None,
             inhalt=data.inhalt.strip(),
             erfasst_at=data.erfasst_at.astimezone(UTC) if data.erfasst_at else None,
+            eingang_at=eingang_at,
+            abgesendet_at=data.abgesendet_at.astimezone(UTC) if data.abgesendet_at else None,
+            uhr_abweichung_s=round((eingang_at - data.uhr_handy).total_seconds()) if data.uhr_handy else None,
             eingabe={k: v.model_dump(exclude_none=True) for k, v in data.eingabe.items()},
             sende_id=data.sende_id,
         )

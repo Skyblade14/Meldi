@@ -1,8 +1,9 @@
 from datetime import datetime
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, computed_field, model_validator
 
 from app.models import Anhangart, Eingabeart, Status
+from app.models.message import ist_nachgereicht
 
 
 class FeldEingabe(BaseModel):
@@ -11,17 +12,27 @@ class FeldEingabe(BaseModel):
     art: Eingabeart = Eingabeart.TEXT
     rohtext: str | None = Field(default=None, max_length=5000)  # unveränderte STT-Ausgabe
     modell: str | None = Field(default=None, max_length=100)
+    # Nur False wird gesetzt: Text, den der Melder vor dem Absenden nicht gesehen hat (nachgereichte Aufnahme).
+    geprueft: bool | None = None
 
 
 class NachrichtCreate(BaseModel):
     an: str = Field(min_length=1, max_length=120)
     inhalt: str = Field(min_length=1, max_length=5000)
     erfasst_at: AwareDatetime | None = None  # Handy-Uhr, nur informativ
+    abgesendet_at: AwareDatetime | None = None  # Handy-Uhr beim Tipp auf Absenden
+    uhr_handy: AwareDatetime | None = None  # Handy-Uhr beim Versand, daraus folgt die Abweichung zur Serverzeit
     eingabe: dict[str, FeldEingabe] = Field(default_factory=dict, max_length=5)
     # IDs vorläufiger Uploads (Sprachaufnahmen aus /api/speech/transcribe, Fotos aus /api/uploads/foto)
     anhaenge: list[str] = Field(default_factory=list, max_length=40)
     # Je Formular vom Handy erzeugt; dieselbe ID zweimal ergibt keine zweite Nachricht.
     sende_id: str | None = Field(default=None, pattern=r"^[0-9A-Za-z-]{8,64}$")
+
+    @model_validator(mode="after")
+    def _abgesendet_vor_versand(self) -> "NachrichtCreate":
+        if self.abgesendet_at and self.uhr_handy and self.abgesendet_at > self.uhr_handy:
+            raise ValueError("abgesendet_at liegt nach uhr_handy")
+        return self
 
 
 class AnhangOut(BaseModel):
@@ -49,10 +60,17 @@ class NachrichtOut(BaseModel):
     status: Status
     erfasst_at: datetime | None
     eingang_at: datetime
+    abgesendet_at: datetime | None = None
+    uhr_abweichung_s: int | None = None
     eingabe: dict
     anhaenge: list[AnhangOut] = []
     # Nur in der Antwort auf das Absenden: Anhänge, die nicht (mehr) auf dem Server lagen.
     fehlende_anhaenge: int = 0
+
+    @computed_field
+    @property
+    def nachgereicht(self) -> bool:
+        return ist_nachgereicht(self.eingang_at, self.abgesendet_at, self.uhr_abweichung_s)
 
 
 class StatusUpdate(BaseModel):

@@ -56,7 +56,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   FakeWebSocket.alle = [];
   vi.stubGlobal("WebSocket", FakeWebSocket);
-  vi.mocked(api.me).mockReset().mockResolvedValue({ name: "A", rolle: "elw", funktion: "ELW", einsatz: "E" });
+  vi.mocked(api.me).mockReset().mockResolvedValue({ name: "A", rolle: "elw", funktion: "ELW", einsatz: "E", einsatz_uid: "u" });
   vi.mocked(sitzungBeendet).mockReset();
 });
 
@@ -162,7 +162,7 @@ describe("Ende der Sitzung", () => {
   });
 
   it("beendet die Ansicht, wenn die Anmeldung inzwischen eine andere Rolle hat", async () => {
-    vi.mocked(api.me).mockResolvedValue({ name: "A", rolle: "melder", funktion: "EA", einsatz: "E" });
+    vi.mocked(api.me).mockResolvedValue({ name: "A", rolle: "melder", funktion: "EA", einsatz: "E", einsatz_uid: "u" });
     feed(["elw", "beobachter"]);
     letzte().onclose?.();
     await warte(60_000);

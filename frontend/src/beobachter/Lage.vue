@@ -66,6 +66,7 @@ onBeforeUnmount(() => window.removeEventListener("popstate", onPopState));
       <span class="kopf">
         <strong>Nr. {{ n.lfd_nr }}</strong>
         <span class="muted">{{ fmtZeit(n.eingang_at) }}</span>
+        <span v-if="n.nachgereicht" data-testid="nachgereicht" class="status-badge nachgereicht">nachgereicht</span>
         <span data-testid="status" :class="['status-badge', n.status]">{{ n.status }}</span>
       </span>
       <span class="route">{{ n.von_funktion }} → {{ n.an }}</span>
@@ -146,7 +147,7 @@ onBeforeUnmount(() => window.removeEventListener("popstate", onPopState));
   align-items: center;
   gap: 10px;
 }
-.kopf .status-badge {
+.kopf .status-badge:last-child {
   margin-left: auto;
 }
 .route {

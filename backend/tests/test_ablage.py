@@ -1,6 +1,7 @@
 import hashlib
 import json
 import os
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -49,6 +50,34 @@ def test_nachricht_landet_menschenlesbar_in_der_ablage(melder):
     assert daten["an"] == "Einsatzleitung" and daten["anhaenge"] == []
     (zeile,) = (n_ordner / "protokoll.jsonl").read_text(encoding="utf-8").splitlines()
     assert json.loads(zeile)["aktion"] == "erstellt"
+
+
+def test_nachgereicht_und_nicht_geprueft_stehen_in_der_ablage(melder):
+    jetzt = datetime.now(UTC)
+    handy = jetzt - timedelta(seconds=30)
+    eingabe = {"inhalt": {"art": "sprache", "rohtext": "feuer", "modell": "m", "geprueft": False}}
+    melder.post("/api/messages", json=nachricht(
+        eingabe=eingabe, abgesendet_at=(handy - timedelta(minutes=20)).isoformat(), uhr_handy=handy.isoformat()
+    ))
+    n_ordner = einsatz_ordner() / "0001_EA-Brand"
+    txt = (n_ordner / "nachricht.txt").read_text(encoding="utf-8")
+    assert "Abgesendet Handy: " in txt
+    assert "Handy-Uhr geht 30 s nach" in txt
+    assert "nachgereicht" in txt
+    assert "Text vom Melder nicht geprüft (Inhalt)" in txt
+    daten = json.loads((n_ordner / "nachricht.json").read_text(encoding="utf-8"))
+    assert daten["nachgereicht"] is True and daten["uhr_abweichung_s"] in range(29, 33)
+    assert daten["abgesendet_at"].startswith(f"{(handy - timedelta(minutes=20)):%Y-%m-%dT%H:%M}")
+    assert daten["nicht_geprueft"] == ["inhalt"]
+
+
+def test_ablage_ohne_handy_zeiten_bleibt_unveraendert(melder):
+    melder.post("/api/messages", json=nachricht())
+    n_ordner = einsatz_ordner() / "0001_EA-Brand"
+    txt = (n_ordner / "nachricht.txt").read_text(encoding="utf-8")
+    assert "Abgesendet" not in txt and "Hinweis" not in txt and "Uhr-Abweichung" not in txt
+    daten = json.loads((n_ordner / "nachricht.json").read_text(encoding="utf-8"))
+    assert not {"abgesendet_at", "uhr_abweichung_s", "nachgereicht", "nicht_geprueft"} & daten.keys()
 
 
 def test_aufnahmen_werden_mit_pruefsumme_uebernommen(melder, elw, stt):

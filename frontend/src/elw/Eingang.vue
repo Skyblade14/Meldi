@@ -106,6 +106,7 @@ const anzahlFotos = (n: Nachricht) => n.anhaenge.filter((a) => a.art === "foto")
             <td>{{ n.von_funktion }}</td>
             <td>{{ n.an }}</td>
             <td class="inhalt">
+              <span v-if="n.nachgereicht" data-testid="nachgereicht" class="status-badge nachgereicht">nachgereicht</span>
               <span v-if="anzahlFotos(n)" class="foto-hinweis" :title="`${anzahlFotos(n)} Foto(s)`">📷 {{ anzahlFotos(n) }}</span>
               {{ n.inhalt }}
             </td>
@@ -248,7 +249,8 @@ tr.erledigt td:not(:nth-child(3)) {
 .detail .fehler {
   margin-bottom: 10px;
 }
-.foto-hinweis {
+.foto-hinweis,
+.nachgereicht {
   margin-right: 6px;
   white-space: nowrap;
 }

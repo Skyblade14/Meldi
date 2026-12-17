@@ -7,6 +7,8 @@ export interface Me {
   rolle: Rolle;
   funktion: string;
   einsatz: string;
+  /** Zufällige Kennung des Einsatzes, nicht geheim. Unterscheidet Einsätze, `einsatz.id` tut das nicht. */
+  einsatz_uid: string;
 }
 
 export interface AktiveAnmeldung {
@@ -32,12 +34,18 @@ export interface FeldEingabe {
   art: "text" | "sprache";
   rohtext?: string;
   modell?: string;
+  /** Nur `false` wird gesetzt: Text, den der Melder vor dem Absenden nicht gesehen hat. */
+  geprueft?: boolean;
 }
 
 export interface NachrichtCreate {
   an: string;
   inhalt: string;
   erfasst_at?: string;
+  /** Handy-Uhr beim Tipp auf Absenden */
+  abgesendet_at?: string;
+  /** Handy-Uhr beim Versand, daraus berechnet der Server die Abweichung zur Serverzeit */
+  uhr_handy?: string;
   eingabe: Partial<Record<Feld, FeldEingabe>>;
   /** IDs vorläufig abgelegter Aufnahmen und Fotos */
   anhaenge: string[];
@@ -66,6 +74,11 @@ export interface Nachricht {
   status: Status;
   erfasst_at: string | null;
   eingang_at: string;
+  /** Handy-Uhr beim Absenden, unverändert. Mit `uhr_abweichung_s` auf Serverzeit umrechnen. */
+  abgesendet_at: string | null;
+  uhr_abweichung_s: number | null;
+  /** Absenden am Handy lag über eine Minute vor dem Eingang (ohne Verbindung gesammelt) */
+  nachgereicht: boolean;
   eingabe: Partial<Record<Feld, FeldEingabe>>;
   anhaenge: Anhang[];
   /** Nur in der Antwort auf das Absenden */

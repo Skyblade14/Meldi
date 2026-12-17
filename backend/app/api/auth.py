@@ -16,6 +16,7 @@ def _me(anmeldung) -> MeOut:
         rolle=anmeldung.rolle,
         funktion=anmeldung.funktion,
         einsatz=anmeldung.einsatz.bezeichnung,
+        einsatz_uid=anmeldung.einsatz.uid,
     )
 
 

@@ -1,3 +1,5 @@
+from datetime import UTC, datetime, timedelta
+
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
@@ -60,8 +62,12 @@ def test_stt_fehler_ergibt_503(melder, stt):
 
 
 def test_me_und_logout(melder):
+    with new_session() as db:
+        einsatz_uid = db.scalars(select(Einsatz)).one().uid
+    assert len(einsatz_uid) == 32
     assert melder.get("/api/auth/me").json() == {
         "name": "Melder 1", "rolle": "melder", "funktion": "EA Brand", "einsatz": "Test-Einsatz",
+        "einsatz_uid": einsatz_uid,
     }
     assert melder.post("/api/auth/logout").status_code == 204
     assert melder.get("/api/auth/me").status_code == 401
@@ -87,6 +93,81 @@ def test_nachricht_wer_an_wen_was_wann(melder):
     assert n["status"] == "neu"
     assert n["erfasst_at"].startswith("2026-11-07T09:00:00")  # in UTC
     assert n["eingang_at"].endswith("Z") or "+00:00" in n["eingang_at"]
+
+
+def test_handy_zeiten_ergeben_abweichung_und_nachgereicht(melder):
+    jetzt = datetime.now(UTC)
+    # Handy-Uhr geht 90 s nach, abgesendet vor 10 min (Handy-Uhr), jetzt erst übertragen
+    handy = jetzt - timedelta(seconds=90)
+    body = nachricht(abgesendet_at=(handy - timedelta(minutes=10)).isoformat(), uhr_handy=handy.isoformat())
+    n = melder.post("/api/messages", json=body).json()
+    assert 89 <= n["uhr_abweichung_s"] <= 92
+    assert n["abgesendet_at"] is not None
+    assert n["nachgereicht"] is True
+    # Dieselben Werte stehen in der Liste und in der Datenbank
+    assert melder.get("/api/messages").json()[0]["nachgereicht"] is True
+    with new_session() as db:
+        assert db.scalars(select(Nachricht)).one().uhr_abweichung_s == n["uhr_abweichung_s"]
+
+
+def test_zeitversetzte_handy_uhr_gilt_nicht_als_nachgereicht(melder):
+    jetzt = datetime.now(UTC)
+    # Uhr geht 1 h vor: Absenden "vor 5 s" laut Handy, in Serverzeit ebenfalls vor 5 s
+    handy = jetzt + timedelta(hours=1)
+    n = melder.post("/api/messages", json=nachricht(
+        abgesendet_at=(handy - timedelta(seconds=5)).isoformat(), uhr_handy=handy.isoformat()
+    )).json()
+    assert -3602 <= n["uhr_abweichung_s"] <= -3598
+    assert n["nachgereicht"] is False
+
+
+def test_ohne_handy_zeiten_nicht_nachgereicht(melder):
+    n = melder.post("/api/messages", json=nachricht()).json()
+    assert n["abgesendet_at"] is None and n["uhr_abweichung_s"] is None and n["nachgereicht"] is False
+    # Ohne uhr_handy wird mit Abweichung 0 gerechnet
+    alt = datetime.now(UTC) - timedelta(minutes=5)
+    n = melder.post("/api/messages", json=nachricht(abgesendet_at=alt.isoformat())).json()
+    assert n["uhr_abweichung_s"] is None and n["nachgereicht"] is True
+
+
+def test_abgesendet_nach_uhr_handy_ergibt_422(melder):
+    jetzt = datetime.now(UTC)
+    r = melder.post("/api/messages", json=nachricht(
+        abgesendet_at=jetzt.isoformat(), uhr_handy=(jetzt - timedelta(seconds=1)).isoformat()
+    ))
+    assert r.status_code == 422
+    assert melder.get("/api/messages").json() == []
+
+
+def test_gleiche_sende_id_ueber_neue_anmeldung_derselben_person(app, melder):
+    body = nachricht(sende_id="sende-id-0001")
+    erste = melder.post("/api/messages", json=body)
+    with TestClient(app) as neu:  # Sitzung abgelaufen, Neuanmeldung mit demselben Namen
+        assert neu.post("/api/auth/login", json=login_daten("Melder 1", "melder", "EA Brand")).status_code == 200
+        zweite = neu.post("/api/messages", json=body)
+    assert erste.status_code == 201 and zweite.status_code == 200
+    assert zweite.json()["id"] == erste.json()["id"]
+    with new_session() as db:
+        assert len(db.scalars(select(Nachricht)).all()) == 1
+
+
+def test_gleiche_sende_id_von_anderer_person_ist_eigene_nachricht(melder, melder2):
+    body = nachricht(sende_id="sende-id-0001")
+    erste = melder.post("/api/messages", json=body)
+    zweite = melder2.post("/api/messages", json=body)
+    assert erste.status_code == zweite.status_code == 201
+    assert erste.json()["id"] != zweite.json()["id"]
+    assert zweite.json()["von_name"] == "Melder 2"
+
+
+def test_geprueft_false_landet_in_eingabe(melder):
+    eingabe = {
+        "inhalt": {"art": "sprache", "rohtext": "feuer", "modell": "m", "geprueft": False},
+        "an": {"art": "text"},
+    }
+    n = melder.post("/api/messages", json=nachricht(eingabe=eingabe)).json()
+    assert n["eingabe"]["inhalt"]["geprueft"] is False
+    assert "geprueft" not in n["eingabe"]["an"]  # nicht gesetzt: kein Eintrag
 
 
 def test_laufende_nummer_pro_einsatz(melder, melder2):
