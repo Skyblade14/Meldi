@@ -79,9 +79,11 @@ def frontend_aktuell() -> None:
     build = frontend / "dist" / "index.html"
     if not build.is_file():
         pytest.exit("frontend/dist fehlt. Bitte zuerst bauen: cd frontend && npm run build", returncode=2)
-    quellen = [p for p in (frontend / "src").rglob("*") if p.is_file() and not p.name.endswith(".test.ts")]
+    ordner = [p for o in ("src", "public") for p in (frontend / o).rglob("*")]
+    seiten = [frontend / "index.html", *frontend.glob("*/index.html")]
+    quellen = [p for p in ordner + seiten if p.is_file() and not p.name.endswith(".test.ts")]
     if max(p.stat().st_mtime for p in quellen) > build.stat().st_mtime:
-        pytest.exit("frontend/dist ist älter als frontend/src. Bitte neu bauen: cd frontend && npm run build", returncode=2)
+        pytest.exit("frontend/dist ist älter als die Quellen. Bitte neu bauen: cd frontend && npm run build", returncode=2)
 
 
 @pytest.fixture

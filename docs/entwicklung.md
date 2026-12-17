@@ -68,6 +68,7 @@ frontend/  Vue 3
   src/elw/        Rechner im ELW: Eingang, Protokoll, Zugang
   src/beobachter/ Handy: nur lesen
   src/shared/     API, Aufnahme, gemeinsame Komponenten
+  public/         Favicon, unverändert nach dist/ kopiert
 tools/     Regressionstests, Leak-Schutz, Release-Paket, stt_bench
 deploy/    Caddyfile (HTTPS), Installer, Startskripte
 docs/      Architektur, Betrieb, Teststrategie, Logo
