@@ -127,6 +127,8 @@ Dazu:
     Startfensters (`caddy_pruefumgebung` in `paket.py` erweitern)
   - `go mod verify`
   - Dependabot-PRs für `deploy/caddy` laufen damit immer durch einen echten Build.
+  - **Ohne `paths`-Filter**, der Job läuft bei jedem PR und Push auf `main`. Als Pflichtprüfung würde er sonst PRs
+    blockieren, die ihn nicht auslösen. Mit Go-Cache (`setup-go` cachet `go.sum`-abhängig) bleibt er kurz.
 - **`release.yml`**: baut `caddy.exe` mit `tools/caddy_bauen.py` vor `paket.py bauen`. Der Rauchtest validiert wie heute,
   jetzt auch `Caddyfile.desec`.
 - **`paket.py`**: Caddy verschwindet aus `WERKZEUGE` und lego ganz. Das Paket nimmt `deploy/bin/caddy.exe` aus dem Build.
