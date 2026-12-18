@@ -52,6 +52,10 @@ class Settings(BaseSettings):
     ablage_neu_aufbauen: bool = False
     # Basis der Links in den QR-Codes, z.B. https://192.168.8.10. Leer: aus dem Host der Anfrage (Entwicklung).
     adresse: str = ""
+    # Vom Startfenster, wenn es keine öffentliche Adresse gibt (eigener Proxy ohne `adresse` in einstellungen.json):
+    # Dann liefert der Server keine Links und QR-Codes aus, sie zeigten auf diesen Rechner und gingen auf Handys nicht.
+    # Ein ausdrückliches Kennzeichen statt einer Vermutung am Host: Entwicklung und Tests auf localhost bleiben, wie sie sind.
+    adresse_fehlt: bool = False
     # Vom Startfenster je Start erzeugt, nur der Server bekommt es. Damit holt das Startfenster die Links ab.
     starter_token: str = ""
     # Vom Startfenster im lokalen Modus: Pfad zu root.crt der Caddy-CA, damit Handys es unter /zertifikat holen.

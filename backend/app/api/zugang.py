@@ -15,6 +15,22 @@ from app.services import auth_service, ca, zugang_service
 
 router = APIRouter(prefix="/api/zugang", tags=["zugang"])
 
+KEINE_ADRESSE = (
+    "Keine öffentliche Adresse eingestellt. QR-Codes gibt es, sobald im Datenordner in einstellungen.json "
+    "»adresse« gesetzt ist."
+)
+
+
+def _ohne_adresse() -> bool:
+    einstellungen = get_settings()
+    return einstellungen.adresse_fehlt and not einstellungen.adresse
+
+
+def _adresse_noetig() -> None:
+    """409 statt Links, die auf Handys nicht funktionieren. Die ELW-Ansicht zeigt dann die Meldung."""
+    if _ohne_adresse():
+        raise HTTPException(status.HTTP_409_CONFLICT, KEINE_ADRESSE)
+
 
 def _darf_zeigen(anmeldung: Anmeldung) -> tuple[Rolle, ...]:
     rollen = zugang_service.WEITERGABE[anmeldung.rolle]
@@ -25,6 +41,7 @@ def _darf_zeigen(anmeldung: Anmeldung) -> tuple[Rolle, ...]:
 
 def _liste(request: Request, db: DB, anmeldung: Anmeldung) -> list[ZugangOut]:
     rollen = _darf_zeigen(anmeldung)
+    _adresse_noetig()
     basis = adresse(request)
     zugaenge = zugang_service.aktive(db, anmeldung.einsatz_id)
     return [
@@ -95,18 +112,24 @@ def zertifikat_qr(anmeldung: ElwAnmeldung, request: Request) -> Response:
 def qr(rolle: Rolle, anmeldung: CurrentAnmeldung, request: Request, db: DB) -> Response:
     if rolle not in _darf_zeigen(anmeldung):
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Diesen Code gibt nur das ELW aus")
+    _adresse_noetig()
     zugang = zugang_service.aktive(db, anmeldung.einsatz_id).get(rolle)
     if zugang is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Kein Code für diese Rolle")
     return _svg(zugang_service.link(zugang, adresse(request)))
 
 
-@router.post("/{rolle}/ersetzen", response_model=list[ZugangOut])
+@router.post("/{rolle}/ersetzen", response_model=list[ZugangOut] | None)
 def ersetzen(
     rolle: Rolle, anmeldung: ElwAnmeldung, request: Request, background: BackgroundTasks, db: DB
-) -> list[ZugangOut]:
-    """Neuer Code. Wer mit dem alten angemeldet ist, fliegt sofort hinaus, auch aus dem Live-Kanal."""
+) -> list[ZugangOut] | Response:
+    """Neuer Code. Wer mit dem alten angemeldet ist, fliegt sofort hinaus, auch aus dem Live-Kanal.
+
+    Auch ohne öffentliche Adresse möglich, ein Widerruf hängt nicht an ihr. Dann `204` ohne Links.
+    """
     _, beendet = zugang_service.ersetzen(db, anmeldung.einsatz_id, rolle, anmeldung)
     for anmeldung_id in beendet:
         background.add_task(request.app.state.notifier.trenne_anmeldung, anmeldung_id)
+    if _ohne_adresse():
+        return Response(status_code=status.HTTP_204_NO_CONTENT)
     return _liste(request, db, anmeldung)

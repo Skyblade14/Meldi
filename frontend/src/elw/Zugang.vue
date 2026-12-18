@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { nextTick, onMounted, ref } from "vue";
-import { api } from "@/shared/api";
+import { computed, nextTick, onMounted, ref } from "vue";
+import { ApiError, api } from "@/shared/api";
 import { fmtZeit } from "@/shared/format";
 import type { Rolle, ZertifikatZugang, Zugang } from "@/shared/types";
 
@@ -17,6 +17,8 @@ const ZERTIFIKAT = {
   text: "Zuerst scannen, Zertifikat laden und installieren. Danach den Melder-Code scannen.",
 };
 
+const ROLLEN: Rolle[] = ["melder", "beobachter", "elw"];
+
 /** Was gerade auf dem Druckblatt steht. Bleibt nach dem Drucken stehen, sichtbar ist es nur beim Drucken. */
 interface Blatt {
   titel: string;
@@ -28,10 +30,16 @@ interface Blatt {
 const liste = ref<Zugang[]>([]);
 const zertifikat = ref<ZertifikatZugang | null>(null);
 const fehler = ref<string | null>(null);
+/** Hinweis des Servers, wenn es keine öffentliche Adresse gibt (409): Dann gibt es weder Codes noch Drucken. */
+const ohneAdresse = ref<string | null>(null);
 const bestaetigen = ref<Rolle | null>(null);
 const laeuft = ref(false);
 const blatt = ref<Blatt | null>(null);
 const blattBild = ref<HTMLImageElement | null>(null);
+/** Ohne Adresse gibt es keine Codes, aber ersetzen lässt sich jeder (Widerruf), daher alle drei Rollen ohne Datum. */
+const zeilen = computed<{ rolle: Rolle; erstellt_at: string | null }[]>(() =>
+  ohneAdresse.value ? ROLLEN.map((rolle) => ({ rolle, erstellt_at: null })) : liste.value,
+);
 
 function meldeFehler(e: unknown) {
   fehler.value = e instanceof Error ? e.message : String(e);
@@ -42,14 +50,16 @@ async function laden() {
     [liste.value, zertifikat.value] = await Promise.all([api.zugaenge(), api.zertifikat()]);
     fehler.value = null;
   } catch (e) {
-    meldeFehler(e);
+    if (e instanceof ApiError && e.status === 409) ohneAdresse.value = e.message;
+    else meldeFehler(e);
   }
 }
 
 async function ersetzen(rolle: Rolle) {
   laeuft.value = true;
   try {
-    liste.value = await api.ersetzeZugang(rolle);
+    const neu = await api.ersetzeZugang(rolle);
+    if (neu) liste.value = neu;
     fehler.value = null;
     bestaetigen.value = null;
   } catch (e) {
@@ -67,7 +77,7 @@ async function drucken(neu: Blatt) {
   window.print();
 }
 
-function druckeCode(z: Zugang) {
+function druckeCode(z: { rolle: Rolle; erstellt_at: string }) {
   void drucken({
     titel: TEXTE[z.rolle].titel,
     text: TEXTE[z.rolle].text,
@@ -94,13 +104,14 @@ onMounted(laden);
       <h2 id="zugang-titel">Zugang</h2>
       <button class="secondary" @click="$emit('schliessen')">Schließen</button>
     </header>
-    <p class="muted">
+    <p v-if="!ohneAdresse" class="muted">
       Zum Anmelden die Kamera des Handys auf den Code richten. Codes nicht abfotografieren oder per Messenger
       verschicken. Ausdrucke nach dem Einsatz vernichten.
     </p>
     <p v-if="fehler" class="fehler">{{ fehler }}</p>
+    <p v-if="ohneAdresse" class="hinweis" role="status" data-testid="zugang-ohne-adresse">{{ ohneAdresse }}</p>
     <div class="codes">
-      <section v-if="zertifikat" class="code" data-testid="zugang-zertifikat">
+      <section v-if="zertifikat && !ohneAdresse" class="code" data-testid="zugang-zertifikat">
         <h3>{{ ZERTIFIKAT.titel }}</h3>
         <template v-if="zertifikat.fingerabdruck">
           <img class="qr" :src="api.zertifikatQrUrl" alt="QR-Code Zertifikat" />
@@ -112,18 +123,25 @@ onMounted(laden);
         </template>
         <p v-else class="muted">Zertifikat wird erzeugt. Zugang gleich noch einmal öffnen.</p>
       </section>
-      <section v-for="z in liste" :key="z.rolle" class="code" :data-testid="`zugang-${z.rolle}`">
+      <section v-for="z in zeilen" :key="z.rolle" class="code" :data-testid="`zugang-${z.rolle}`">
         <h3>{{ TEXTE[z.rolle].titel }}</h3>
-        <img class="qr" :src="api.qrUrl(z.rolle, z.erstellt_at)" :alt="`QR-Code ${TEXTE[z.rolle].titel}`" />
+        <img
+          v-if="z.erstellt_at"
+          class="qr"
+          :src="api.qrUrl(z.rolle, z.erstellt_at)"
+          :alt="`QR-Code ${TEXTE[z.rolle].titel}`"
+        />
         <p>{{ TEXTE[z.rolle].text }}</p>
-        <p class="muted">Code seit {{ fmtZeit(z.erstellt_at) }}</p>
+        <p v-if="z.erstellt_at" class="muted">Code seit {{ fmtZeit(z.erstellt_at) }}</p>
         <div v-if="bestaetigen === z.rolle" class="bestaetigen" role="alert">
           <p>Alle mit diesem Code angemeldeten Geräte werden abgemeldet und brauchen den neuen Code.</p>
           <button class="primary gefahr" :disabled="laeuft" @click="ersetzen(z.rolle)">Jetzt ersetzen</button>
           <button class="secondary" :disabled="laeuft" @click="bestaetigen = null">Abbrechen</button>
         </div>
         <div v-else class="knoepfe">
-          <button class="secondary" @click="druckeCode(z)">Drucken</button>
+          <button v-if="z.erstellt_at" class="secondary" @click="druckeCode({ ...z, erstellt_at: z.erstellt_at })">
+            Drucken
+          </button>
           <button class="secondary" @click="bestaetigen = z.rolle">Code ersetzen</button>
         </div>
       </section>
@@ -179,6 +197,10 @@ h3 {
 }
 .code p {
   margin: 0;
+}
+.hinweis {
+  margin: 12px 0 0;
+  color: var(--warn);
 }
 .qr {
   width: 100%;

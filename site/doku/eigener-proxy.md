@@ -38,7 +38,7 @@ erwartet wird. Mit dem Vorbau werden alle Schlüssel hier ignoriert.
 
 | Schlüssel | Bedeutung | Vorgabe |
 |---|---|---|
-| `adresse` | Öffentliche Adresse, unter der die Handys Meldi erreichen, z. B. `https://meldi.example.org`. Ohne Pfad und ohne Benutzerangaben, ein Port ist erlaubt. Fehlt sie, zeigt das Startfenster einen gelben Hinweis und verweist nicht auf die QR-Codes. Deren Links zeigen dann auf `localhost` und taugen für Handys nicht. Mit `http://` gibt es einen gelben Hinweis: Handys bekommen darüber keine Sitzung. | keine |
+| `adresse` | Öffentliche Adresse, unter der die Handys Meldi erreichen, z. B. `https://meldi.example.org`. Ohne Pfad und ohne Benutzerangaben, ein Port ist erlaubt. Fehlt sie, zeigt das Startfenster einen gelben Hinweis, und Meldi gibt keine QR-Codes aus: Auch die Seite „Zugang“ im ELW zeigt dann statt der Codes einen Hinweis und nichts zum Drucken, „Code ersetzen“ geht weiter. Die Links zeigten sonst auf `localhost` und taugten für Handys nicht. Mit `http://` gibt es einen gelben Hinweis: Handys bekommen darüber keine Sitzung. | keine |
 | `lauschadresse` | IP-Adresse (oder `localhost`), auf der Meldi lauscht | `127.0.0.1` |
 | `port` | Port, auf dem Meldi lauscht (1 bis 65535) | `8000` |
 | `proxy_adressen` | Liste von IP-Adressen oder Netzen (CIDR, z. B. `192.168.1.0/24`), denen Meldi die `X-Forwarded-*`-Header glaubt. `*` ist nicht erlaubt, ebenso zu weite Netze: IPv4 mindestens `/8`, IPv6 mindestens `/32`. Besser nur die Adresse des Proxys eintragen. | `["127.0.0.1"]` |

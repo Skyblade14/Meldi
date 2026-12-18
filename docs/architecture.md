@@ -470,6 +470,7 @@ Umgebungsvariablen mit Präfix `MELDI_` oder `backend/.env` (Vorlage: `backend/.
 | `MELDI_EINSATZ_BEZEICHNUNG` | leer | vom Startfenster: Name für einen neuen Einsatz |
 | `MELDI_ABLAGE_NEU_AUFBAUEN` | `false` | vom Startfenster: Einträge aus der Datenbank neu schreiben (8.6) |
 | `MELDI_ADRESSE` | leer | Basis der Links in den QR-Codes, vom Startfenster gesetzt (z.B. `https://192.168.8.10`). Leer: aus dem Host der Anfrage |
+| `MELDI_ADRESSE_FEHLT` | `false` | Vom Startfenster bei eigenem Proxy ohne `adresse` in `einstellungen.json`. Bei `true` (und leerer `MELDI_ADRESSE`) antworten `GET /api/zugang` und die QR-Bilder mit `409` und einem Hinweis, das Ersetzen eines Codes mit `204` ohne Links (Widerruf bleibt möglich), und nur `/api/zugang/starter` liefert weiter die Links für „Im Browser öffnen“ |
 | `MELDI_STARTER_TOKEN` | leer | vom Startfenster je Start erzeugt, nur in der Umgebung des Servers. Leer: `GET /api/zugang/starter` antwortet `404` |
 | `MELDI_MAX_FOTOS` / `_MAX_FOTO_BYTES` | `5` / 8 MB | je Nachricht / je Foto (das Frontend nimmt ebenfalls 5 an) |
 | `MELDI_DATABASE_URL` | SQLite in `DATA_DIR` | alternative Datenbank |
