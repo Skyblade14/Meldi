@@ -2,6 +2,7 @@ import ast
 import json
 import os
 import re
+import shutil
 import signal
 import sqlite3
 import subprocess
@@ -893,6 +894,20 @@ def test_caddy_umgebung_im_zertifikat_betrieb(tmp_path):
     assert p.caddy_umgebung("192.168.8.10", tmp_path, None, {"MELDI_TLS_CERT": "alt"}) == {
         "MELDI_HOST": "192.168.8.10", "MELDI_CADDY_DIR": (tmp_path / "caddy").as_posix()
     }
+
+
+@pytest.mark.skipif(shutil.which("caddy") is None, reason="caddy nicht installiert")
+def test_caddyfile_zertifikat_ist_mit_der_startfenster_umgebung_gueltig(tmp_path):
+    """Caddy lädt die Zertifikatsdateien schon beim Validieren: Ein Tippfehler im Caddyfile oder in den Variablen
+    fiele sonst erst beim ersten echten deSEC-Start auf. Umgebung wie im Startfenster, Zertifikat wertlos."""
+    _zertifikat(tmp_path)
+    umgebung = p.caddy_umgebung(NAME, tmp_path, _stand(tmp_path), dict(os.environ))
+    kommando = [shutil.which("caddy"), "validate", "--adapter", "caddyfile", "--config"]
+    ok = subprocess.run([*kommando, str(p.CADDYFILE_ZERTIFIKAT)], env=umgebung, capture_output=True, text=True)
+    assert ok.returncode == 0, ok.stderr
+    # Ohne die Zertifikatsdateien scheitert es, die Prüfung ist also nicht leer
+    z.zertifikat_pfade(tmp_path)[0].unlink()
+    assert subprocess.run([*kommando, str(p.CADDYFILE_ZERTIFIKAT)], env=umgebung, capture_output=True).returncode != 0
 
 
 def test_lies_zertifikat(tmp_path):
