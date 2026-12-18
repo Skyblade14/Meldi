@@ -286,6 +286,15 @@ def _installiere(quelle: Path, ziel: Path, *argumente: str) -> None:
     _soll(ergebnis.returncode == 0, f"Installer endete mit Code {ergebnis.returncode}")
 
 
+def caddy_pruefumgebung(caddy_dir: Path, basis: dict[str, str] | None = None) -> dict[str, str]:
+    """Die Variablen, die das Startfenster Caddy mitgibt (`prozesse.caddy_umgebung`). Ohne `MELDI_CADDY_DIR` bricht Caddy
+    schon beim Lesen des Caddyfiles ab (`storage file_system` ohne Pfad). Hier ohne Import der App, nur Standardbibliothek."""
+    umgebung = dict(os.environ if basis is None else basis)
+    umgebung["MELDI_HOST"] = "192.168.8.10"
+    umgebung["MELDI_CADDY_DIR"] = caddy_dir.as_posix()
+    return umgebung
+
+
 def _pruefe_laufende_app(ziel: Path) -> None:
     backend = ziel / "aktiv" / "backend"
     python = backend / ".venv" / "Scripts" / "python.exe"
@@ -296,7 +305,9 @@ def _pruefe_laufende_app(ziel: Path) -> None:
 
     deploy = ziel / "aktiv" / "deploy"
     caddy = [str(deploy / "bin" / "caddy.exe"), "validate", "--adapter", "caddyfile"]
-    subprocess.run([*caddy, "--config", str(deploy / "Caddyfile")], check=True)
+    subprocess.run(
+        [*caddy, "--config", str(deploy / "Caddyfile")], env=caddy_pruefumgebung(ziel / "data" / "caddy"), check=True
+    )
     _pruefe_zertifikat_betrieb(ziel)
 
     port = 8765

@@ -13,7 +13,6 @@ import webbrowser
 from collections.abc import Callable
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
-from urllib.parse import urljoin, urlsplit
 
 import customtkinter as ctk
 import segno
@@ -22,7 +21,9 @@ from PIL import Image
 from app.config import Settings, installierte_version
 from app.starter import farben, prozesse, zertifikat
 from app.starter import ordner as ordner_modul
+from app.starter import verbindung as verb
 from app.starter.ordner import Analyse, EinsatzInfo, Startauftrag
+from app.starter.verbindung import Verbindung
 
 log = logging.getLogger("meldi.starter")
 
@@ -31,11 +32,46 @@ _KENNUNG_TAKT_MS = 5000
 _KEIN_ORDNER = "Bitte einen Ordner wählen."
 _FELD_HOEHE = 40
 _TEXTBREITE = 680
-_GROESSE_START = "780x580"
-_GROESSE_BETRIEB = "780x720"
-_GROESSE_BETRIEB_ZERTIFIKAT = "780x790"
+_GROESSE_START = "780x650"
+_GROESSE_BETRIEB = "780x850"
+_GROESSE_BETRIEB_ZERTIFIKAT = "780x910"
 _FORTSCHRITT_MS = 200
 _QR_PIXEL = 220
+_QR_ABSTAND = 24
+_QR_SPALTE = (_TEXTBREITE - _QR_ABSTAND) // 2  # zwei Spalten nebeneinander
+
+
+class _QrSpalte:
+    """Titel, QR-Code und Erklärung. Das Bild wird nur neu gebaut, wenn sich der Link ändert (das kostet)."""
+
+    def __init__(self, eltern: ctk.CTkFrame, titel: str, leer: ctk.CTkImage, schrift: ctk.CTkFont) -> None:
+        self.rahmen = ctk.CTkFrame(eltern, fg_color="transparent", border_width=0, width=_QR_SPALTE)
+        ctk.CTkLabel(self.rahmen, text=titel, font=schrift, anchor="w").pack(anchor="w", pady=(0, 6))
+        self._leer = self._bild = leer
+        self.link: str | None = None
+        self.bild = ctk.CTkLabel(
+            self.rahmen, text="", image=leer, width=_QR_PIXEL, height=_QR_PIXEL, fg_color="white",
+            text_color="black", corner_radius=0,
+        )
+        self.bild.pack(anchor="w")
+        self.text = ctk.CTkLabel(self.rahmen, text="", justify="left", anchor="w", wraplength=_QR_SPALTE - 8)
+        self.text.pack(anchor="w", pady=(8, 0))
+
+    def zeige(self, ansicht: verb.QrAnsicht) -> None:
+        if self.text.cget("text") != ansicht.text:
+            self.text.configure(text=ansicht.text)
+        if ansicht.link is None:
+            if self.link is not None or self.bild.cget("text") != ansicht.platzhalter:
+                self.link = None
+                self._bild = self._leer
+                self.bild.configure(image=self._leer, text=ansicht.platzhalter)
+            return
+        if ansicht.link == self.link:
+            return
+        self.link = ansicht.link
+        # Am Objekt halten, sonst räumt Python das Bild weg und das Feld bleibt leer.
+        self._bild = ctk.CTkImage(qr_bild(ansicht.link), size=(_QR_PIXEL, _QR_PIXEL))
+        self.bild.configure(image=self._bild, text="")
 
 
 class Fenster:
@@ -54,7 +90,6 @@ class Fenster:
         self._health_laeuft = False
         self._zugang: dict[str, str] | None = None
         self._zugang_laeuft = False
-        self._qr_link: str | None = None
         self._kennung_laeuft = False
         self._fortschritt: str | None = None  # aus dem Start-Thread, angezeigt im Hauptthread
         self._hinweis_vor_fortschritt: str | None = None
@@ -78,7 +113,7 @@ class Fenster:
 
     def _unerwartet(self, typ, wert, spur) -> None:
         log.error("Fehler im Startfenster", exc_info=(typ, wert, spur))
-        messagebox.showerror("Meldi", f"Unerwarteter Fehler: {wert}", parent=self.root)
+        messagebox.showerror("Meldi", f"Unerwarteter Fehler: {farben.darstellbar(str(wert))}", parent=self.root)
 
     def _im_hintergrund(
         self, arbeit: Callable[[], object], fertig: Callable[[object], None], fehler: Callable[[Exception], None]
@@ -145,35 +180,62 @@ class Fenster:
         eingabe.grid(row=4, column=1, sticky="ew")
         eingabe.bind("<FocusOut>", lambda _: self._pruefe_ordner())
         eingabe.bind("<Return>", lambda _: self._pruefe_ordner())
-        self._knopf(rahmen, "Wählen…", self._ordner_waehlen).grid(row=4, column=2, padx=(8, 0))
+        self._knopf(rahmen, "Wählen...", self._ordner_waehlen).grid(row=4, column=2, padx=(8, 0))
 
         self.name_var = tk.StringVar()
         self._feld_titel(rahmen, "Einsatzname").grid(row=5, column=0, sticky="w", padx=(0, 12), pady=(8, 0))
         self.name_eingabe = ctk.CTkEntry(rahmen, textvariable=self.name_var, height=_FELD_HOEHE)
         self.name_eingabe.grid(row=5, column=1, columnspan=2, sticky="ew", pady=(8, 0))
 
+        wahl = verb.auswahl(self.data_dir)
+        self._desec_gesperrt = wahl.desec_gesperrt
+        self._feld_titel(rahmen, "Verbindung").grid(row=6, column=0, sticky="w", padx=(0, 12), pady=(8, 0))
+        self.verbindung_wahl = ctk.CTkSegmentedButton(
+            rahmen, values=[art.titel for art in Verbindung], command=lambda _: self._verbindung_gewaehlt(),
+            height=_FELD_HOEHE,
+        )
+        self.verbindung_wahl.grid(row=6, column=1, columnspan=2, sticky="w", pady=(8, 0))
+        self.verbindung_wahl.set(wahl.gewaehlt.titel)
+        if self._desec_gesperrt:
+            self.verbindung_wahl._buttons_dict[Verbindung.DESEC.titel].configure(state="disabled")
+        self.verbindung_var = tk.StringVar()
+        ctk.CTkLabel(
+            rahmen, textvariable=self.verbindung_var, wraplength=_TEXTBREITE, justify="left", text_color=farben.MUTED
+        ).grid(row=7, column=0, columnspan=3, sticky="w", pady=(4, 0))
+        self._verbindung_gewaehlt()
+
         self.hinweis_var = tk.StringVar(value=_KEIN_ORDNER)
         ctk.CTkLabel(
             rahmen, textvariable=self.hinweis_var, wraplength=_TEXTBREITE, justify="left", text_color=farben.MUTED
-        ).grid(row=6, column=0, columnspan=3, sticky="w", pady=(12, 12))
+        ).grid(row=8, column=0, columnspan=3, sticky="w", pady=(12, 12))
         self.start_knopf = farben.HauptKnopf(
             rahmen, text="Einsatz starten", command=self._starten_klick, state="disabled"
         )
-        self.start_knopf.grid(row=7, column=1, columnspan=2, sticky="e")
+        self.start_knopf.grid(row=9, column=1, columnspan=2, sticky="e")
         # Nur sichtbar, solange vor dem Start lego läuft.
         self.ohne_zertifikat_knopf = self._knopf(rahmen, "Ohne Zertifikat starten", self._ohne_zertifikat)
-        self.ohne_zertifikat_knopf.grid(row=7, column=0, columnspan=2, sticky="w")
+        self.ohne_zertifikat_knopf.grid(row=9, column=0, columnspan=2, sticky="w")
         self.ohne_zertifikat_knopf.grid_remove()
         self._im_hintergrund(
             lambda: ordner_modul.bekannte_einsaetze(self.data_dir), self._zeige_bekannte, lambda _: None
         )
 
+    def _gewaehlte_verbindung(self) -> Verbindung:
+        return Verbindung.DESEC if self.verbindung_wahl.get() == Verbindung.DESEC.titel else Verbindung.LOKAL
+
+    def _verbindung_gewaehlt(self) -> None:
+        art = self._gewaehlte_verbindung()
+        if art is Verbindung.DESEC and self._desec_gesperrt:  # gesperrt, aber doch angeklickt
+            self.verbindung_wahl.set(Verbindung.LOKAL.titel)
+            art = Verbindung.LOKAL
+        self.verbindung_var.set(verb.erklaerung(art, self._desec_gesperrt))
+
     def _zeige_bekannte(self, einsaetze: object) -> None:
         self.bekannte = {e.kennung: e for e in einsaetze}  # type: ignore[attr-defined]
         for e in self.bekannte.values():
-            beginn = f"{e.beginn.astimezone():%d.%m.%Y %H:%M}" if e.beginn else "–"
+            beginn = f"{e.beginn.astimezone():%d.%m.%Y %H:%M}" if e.beginn else "-"
             ordner = "Ordner fehlt" if e.ordner_fehlt else str(e.ordner)
-            self.liste.insert("", "end", iid=e.kennung, values=(e.bezeichnung, beginn, e.nachrichten, ordner))
+            self.liste.insert("", "end", iid=e.kennung, values=(farben.darstellbar(e.bezeichnung), beginn, e.nachrichten, ordner))
 
     def _auswahl_aufheben(self) -> None:
         self.liste.selection_set(())
@@ -206,7 +268,8 @@ class Fenster:
     def _setze_name(self, gesperrt: bool, bezeichnung: str | None = None) -> None:
         self.name_eingabe.configure(state="normal")
         if bezeichnung is not None:
-            self.name_var.set(bezeichnung)
+            # Nur gesperrt ist es ein fremder Name: Was jemand selbst eintippt, bleibt, wie es ist.
+            self.name_var.set(farben.darstellbar(bezeichnung) if gesperrt else bezeichnung)
         elif gesperrt is False and self.analyse is not None and self.analyse.einsatz is not None:
             self.name_var.set("")  # Name des zuvor angezeigten Einsatzes nicht übernehmen
         self.name_eingabe.configure(
@@ -230,14 +293,14 @@ class Fenster:
                 self._zeige_analyse(analyse)  # type: ignore[arg-type]
 
         self._im_hintergrund(
-            lambda: ordner_modul.analysiere(self.data_dir, pfad), fertig, lambda exc: self.hinweis_var.set(str(exc))
+            lambda: ordner_modul.analysiere(self.data_dir, pfad), fertig, lambda exc: self.hinweis_var.set(farben.darstellbar(str(exc)))
         )
 
     def _zeige_analyse(self, analyse: Analyse) -> ordner_modul.Vorschlag:
         vorschlag = ordner_modul.vorschlag(analyse, self.umzug)
         self._setze_name(vorschlag.name_gesperrt, vorschlag.bezeichnung)
         self.analyse = analyse
-        self.hinweis_var.set(vorschlag.hinweis)
+        self.hinweis_var.set(farben.darstellbar(vorschlag.hinweis))
         self.start_knopf.configure(text=vorschlag.knopf, state="normal" if vorschlag.erlaubt else "disabled")
         return vorschlag
 
@@ -252,7 +315,7 @@ class Fenster:
         if self._schliessen_nach_start:
             self.root.destroy()
             return
-        messagebox.showerror("Meldi", str(exc), parent=self.root)
+        messagebox.showerror("Meldi", farben.darstellbar(str(exc)), parent=self.root)
 
     def _fortschritt_zuruecksetzen(self) -> None:
         self._fortschritt = None
@@ -289,17 +352,23 @@ class Fenster:
         if not vorschlag.erlaubt:
             self._startet = False
             return
-        if vorschlag.rueckfrage and not messagebox.askyesno("Meldi", vorschlag.rueckfrage, parent=self.root):
+        if vorschlag.rueckfrage and not messagebox.askyesno(
+            "Meldi", farben.darstellbar(vorschlag.rueckfrage), parent=self.root):
             self._start_abbrechen()
             return
         umzug, bezeichnung, abbruch = self.umzug, self.name_var.get(), self._start_abbruch
+        art = self._gewaehlte_verbindung()
 
         def melde(text: str) -> None:
             self._fortschritt = text  # Tk nur im Hauptthread anfassen, siehe _zeige_fortschritt
 
         def arbeit() -> tuple[Startauftrag, prozesse.Dienste]:
             auftrag = ordner_modul.vorbereiten(self.data_dir, analyse, umzug, bezeichnung)
-            dienste = prozesse.dienste_fuer(self.data_dir, auftrag, melde=melde, abbruch=abbruch)
+            try:
+                verb.speichere_wahl(self.data_dir, art)  # gemerkt für den nächsten Start
+            except OSError:
+                log.exception("Verbindungsart nicht gespeichert")
+            dienste = prozesse.dienste_fuer(self.data_dir, auftrag, melde=melde, abbruch=abbruch, verbindung=art)
             if not self._schliessen_nach_start:  # Fenster wurde während lego geschlossen
                 dienste.starten()
             return auftrag, dienste
@@ -340,45 +409,49 @@ class Fenster:
         self.root.geometry(_GROESSE_BETRIEB_ZERTIFIKAT if mit_zertifikat else _GROESSE_BETRIEB)
         rahmen = self.rahmen
         rahmen.columnconfigure(1, weight=1)
-        ctk.CTkLabel(rahmen, text=self.auftrag.bezeichnung, font=self._titel_schrift).grid(
-            row=0, column=0, columnspan=3, sticky="w", pady=(0, 12)
+        ctk.CTkLabel(rahmen, text=farben.darstellbar(self.auftrag.bezeichnung), font=self._titel_schrift).grid(
+            row=0, column=0, columnspan=2, sticky="w", pady=(0, 12)
+        )
+        # Die Handys kommen über die QR-Codes, nur der ELW-Rechner braucht diesen Knopf.
+        farben.HauptKnopf(rahmen, text="Im Browser öffnen", command=self._browser_oeffnen, width=170).grid(
+            row=0, column=2, sticky="e", padx=(8, 0), pady=(0, 12)
         )
         self.server_var, self.stt_var, self.caddy_var = tk.StringVar(), tk.StringVar(), tk.StringVar()
         # Am Objekt halten: Tk hält keine Referenz, eine eingesammelte StringVar leert ihr Feld.
-        self.adresse_var = tk.StringVar(value=self.dienste.adresse)
         self.datenpfad_var = tk.StringVar(value=str(self.auftrag.ordner))
         self.zertifikat_var = tk.StringVar()
         zeilen: list[tuple[str, tk.StringVar]] = [
-            ("Adresse", self.adresse_var), ("Datenpfad", self.datenpfad_var), ("Server", self.server_var),
+            ("Datenpfad", self.datenpfad_var), ("Server", self.server_var),
             ("Spracherkennung", self.stt_var), ("HTTPS (Caddy)", self.caddy_var),
         ]
         if mit_zertifikat:  # ohne zertifikat.json bleibt das Fenster wie bisher
             zeilen.append(("Zertifikat", self.zertifikat_var))
         for i, (titel, variable) in enumerate(zeilen, start=1):
             self._feld_titel(rahmen, titel).grid(row=i, column=0, sticky="w", padx=(0, 12), pady=4)
-            # Schreibgeschützte Felder, damit Adresse und Pfad markiert und kopiert werden können.
+            # Schreibgeschützte Felder, damit der Pfad markiert und kopiert werden kann.
             feld = ctk.CTkEntry(rahmen, textvariable=variable, state="readonly", height=_FELD_HOEHE)
-            feld.grid(row=i, column=1, columnspan=1 if variable is self.adresse_var else 2, sticky="ew", pady=4)
-        farben.HauptKnopf(rahmen, text="Im Browser öffnen", command=self._browser_oeffnen, width=170).grid(
-            row=1, column=2, padx=(8, 0), pady=4
-        )
+            if variable is self.caddy_var:
+                self._caddy_feld = feld
+            feld.grid(row=i, column=1, columnspan=2, sticky="ew", pady=4)
 
         zeile = len(zeilen) + 1
         qr_rahmen = ctk.CTkFrame(rahmen, fg_color="transparent", border_width=0)
         qr_rahmen.grid(row=zeile, column=0, columnspan=3, sticky="w", pady=(12, 0))
         # Weiß wie auf Papier: Kameras lesen den Code auch im dunklen Modus des Fensters.
-        self.qr = ctk.CTkLabel(
-            qr_rahmen, text="QR-Code folgt,\nsobald der Server läuft", width=_QR_PIXEL, height=_QR_PIXEL,
-            fg_color="white", text_color="black", corner_radius=0,
+        # Auch der Platzhalter ist ein Bild: Ein einmal gesetztes Bild lässt sich in CTkLabel nicht wieder entfernen.
+        leer = ctk.CTkImage(Image.new("RGB", (8, 8), "white"), size=(_QR_PIXEL, _QR_PIXEL))
+        # Nur mit der lokalen CA: Mit dem deSEC-Zertifikat brauchen die Handys nichts zu installieren.
+        self.zertifikat_qr = (
+            _QrSpalte(qr_rahmen, verb.QR_ZERTIFIKAT_TITEL, leer, self._feld_schrift)
+            if self.dienste.ca_root is not None else None
         )
-        self.qr.pack(side="left")
-        ctk.CTkLabel(
-            qr_rahmen, justify="left", wraplength=_TEXTBREITE - _QR_PIXEL - 40,
-            text="Melder scannen diesen Code mit der Kamera des Handys und melden sich an. Wer angemeldet ist, kann "
-            "ihn mit „Weiteren Melder hinzufügen“ vom eigenen Handy aus weitergeben.\n\nBeobachter- und ELW-Code "
-            "sowie „Code ersetzen“ gibt es in der ELW-Ansicht unter „Zugang“. Den Code nicht per Messenger "
-            "verschicken.",
-        ).pack(side="left", padx=(20, 0), anchor="n")
+        if self.zertifikat_qr is not None:
+            self.zertifikat_qr.rahmen.pack(side="left", anchor="n", padx=(0, _QR_ABSTAND))
+        self.melder_qr = _QrSpalte(
+            qr_rahmen, verb.QR_MELDER_TITEL_NUMMER if self.zertifikat_qr else verb.QR_MELDER_TITEL, leer,
+            self._feld_schrift,
+        )
+        self.melder_qr.rahmen.pack(side="left", anchor="n")
 
         # Gelbe Hinweise nur bei Bedarf eingeblendet, damit das Fenster ohne sie aussieht wie bisher.
         self.hinweis = ctk.CTkLabel(
@@ -401,12 +474,8 @@ class Fenster:
 
     def _browser_oeffnen(self) -> None:
         """Öffnet die ELW-Ansicht gleich mit dem ELW-Code, ohne den nur die Startseite käme."""
-        assert self.dienste is not None
-        ziel = self.dienste.adresse
-        if self._zugang is not None:
-            # Pfad und Code aus dem Link, die Adresse wie angezeigt: Läuft Caddy nicht, geht es direkt zum Server.
-            link = urlsplit(self._zugang["elw"])
-            ziel = f"{urljoin(ziel, link.path)}#{link.fragment}"
+        # Immer über localhost, auch wenn Caddy läuft: Dort braucht der ELW-Rechner kein Zertifikat.
+        ziel = prozesse.oeffnen_ziel(self._zugang["elw"] if self._zugang is not None else None)
         if not webbrowser.open(ziel):
             messagebox.showerror("Meldi", "Der Browser konnte nicht geöffnet werden.", parent=self.root)
 
@@ -452,39 +521,36 @@ class Fenster:
         self._im_hintergrund(lambda: prozesse.zugang(token), fertig, fehler)
 
     def _zeige_qr(self) -> None:
-        link = self._zugang["melder"] if self._zugang else None
-        if link is None or link == self._qr_link:
-            return
-        self._qr_link = link
-        # Am Objekt halten, sonst räumt Python das Bild weg und das Feld bleibt leer.
-        self._qr_bild = ctk.CTkImage(qr_bild(link), size=(_QR_PIXEL, _QR_PIXEL))
-        self.qr.configure(image=self._qr_bild, text="")
+        assert self.dienste is not None
+        self.melder_qr.zeige(verb.melder_qr_ansicht(self._zugang["melder"] if self._zugang else None))
+        if self.zertifikat_qr is not None and self.dienste.ca_root is not None:
+            self.zertifikat_qr.zeige(verb.zertifikat_qr_ansicht(self.dienste.host, self.dienste.ca_root))
 
     def _aktualisiere(self) -> None:
         dienste = self.dienste
         assert dienste is not None
-        if self.adresse_var.get() != dienste.adresse:  # nur bei Änderung, sonst stört es beim Markieren
-            self.adresse_var.set(dienste.adresse)
         server = dienste.server
         if server.laeuft:
-            self.server_var.set("läuft" if self._health else "startet…")
+            self.server_var.set("läuft" if self._health else "startet...")
         else:
             self._health = None
             self.server_var.set(f"abgestürzt (Code {server.exitcode}), Log: {server.logdatei}")
         if self._health is None:
-            self.stt_var.set("–" if not server.laeuft else "wartet auf Server…")
+            self.stt_var.set("-" if not server.laeuft else "wartet auf Server...")
         elif self._health.get("stt_bereit"):  # bereit hat Vorrang vor einem früheren Ladefehler
             self.stt_var.set("bereit")
         elif self._health.get("stt_fehler"):
             self.stt_var.set(f"Modell konnte nicht geladen werden, Log: {dienste.server.logdatei}")
         else:
-            self.stt_var.set("Modell lädt…")
-        if dienste.caddy_fehler:
-            self.caddy_var.set(f"{dienste.caddy_fehler}: Handys erreichen den Server nicht")
-        elif dienste.caddy is not None and not dienste.caddy_laeuft:
-            self.caddy_var.set(f"abgestürzt (Code {dienste.caddy.exitcode}), Log: {dienste.caddy.logdatei}")
-        else:
-            self.caddy_var.set("läuft")
+            self.stt_var.set("Modell lädt...")
+        abgestuerzt = None
+        if dienste.caddy is not None and not dienste.caddy_laeuft:
+            abgestuerzt = f"abgestürzt (Code {dienste.caddy.exitcode}), Log: {dienste.caddy.logdatei}"
+        caddy = verb.caddy_zeile(
+            dienste.verbindung, dienste.ca_root is None, dienste.caddy_fehler, abgestuerzt
+        )
+        self.caddy_var.set(caddy.text)
+        self._caddy_feld.configure(text_color=farben.WARN if caddy.gelb else farben.TEXT)
 
         self._zeige_qr()
         warnungen, hinweise = [], []
@@ -492,6 +558,9 @@ class Fenster:
             warnungen.append("Einsatzordner fehlt oder ist nicht erreichbar! Neue Nachrichten sind gefährdet.")
         if dienste.abgestuerzt:
             warnungen.append("Ein Dienst ist abgestürzt.")
+        host_problem = verb.host_warnung(dienste.host)
+        if host_problem:
+            warnungen.append(host_problem)
         if dienste.zertifikat is not None:
             anzeige = dienste.zertifikat.anzeige()
             if self.zertifikat_var.get() != anzeige.zeile:
@@ -553,7 +622,7 @@ class Fenster:
 
         def fehler(exc: Exception) -> None:
             self.neu_knopf.configure(state="normal")
-            messagebox.showerror("Meldi", f"Neustart fehlgeschlagen: {exc}", parent=self.root)
+            messagebox.showerror("Meldi", farben.darstellbar(f"Neustart fehlgeschlagen: {exc}"), parent=self.root)
 
         self._im_hintergrund(self.dienste.neu_starten, fertig, fehler)
 
@@ -564,7 +633,7 @@ class Fenster:
             # Bricht ein laufendes lego ab. Der Start-Thread endet dann rasch, danach schließt das Fenster.
             self._schliessen_nach_start = True
             self._start_abbruch.set()
-            self.hinweis_var.set("Wird beendet…")
+            self.hinweis_var.set("Wird beendet...")
             self.ohne_zertifikat_knopf.grid_remove()
             return
         if self.dienste is None:
@@ -580,7 +649,7 @@ class Fenster:
         ):
             return
         self._wird_beendet = True
-        self.beenden_knopf.configure(state="disabled", text="Wird beendet…")
+        self.beenden_knopf.configure(state="disabled", text="Wird beendet...")
         self.neu_knopf.pack_forget()
         self._im_hintergrund(self.dienste.stoppen, lambda _: self._beendet(), lambda _: self._beendet())
 

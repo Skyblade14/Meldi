@@ -2,7 +2,10 @@
 
 import importlib.util
 import json
+import os
 import re
+import shutil
+import subprocess
 import sys
 import zipfile
 from pathlib import Path
@@ -177,3 +180,22 @@ def test_installierte_version(tmp_path):
     assert installierte_version(tmp_path) is None
     (tmp_path / "VERSION").write_text("0.2.0\n", encoding="utf-8")
     assert installierte_version(tmp_path) == "0.2.0"
+
+
+def test_caddy_pruefumgebung_setzt_die_variablen_des_caddyfiles(tmp_path):
+    umgebung = paket.caddy_pruefumgebung(tmp_path / "data" / "caddy", {"X": "y"})
+    assert umgebung == {
+        "X": "y", "MELDI_HOST": "192.168.8.10", "MELDI_CADDY_DIR": (tmp_path / "data" / "caddy").as_posix(),
+    }
+
+
+@pytest.mark.skipif(shutil.which("caddy") is None, reason="caddy nicht installiert")
+def test_caddyfile_ist_mit_der_pruefumgebung_gueltig_und_ohne_nicht(tmp_path):
+    """Der Rauchtest ruft `caddy validate` mit dieser Umgebung auf. Ohne `MELDI_CADDY_DIR` scheitert das Caddyfile."""
+    caddyfile = PROJECT_DIR / "deploy" / "Caddyfile"
+    kommando = [shutil.which("caddy"), "validate", "--adapter", "caddyfile", "--config", str(caddyfile)]
+    ohne = {k: v for k, v in os.environ.items() if k not in {"MELDI_CADDY_DIR", "MELDI_HOST"}}
+    assert subprocess.run(kommando, env=ohne, capture_output=True).returncode != 0
+    mit = paket.caddy_pruefumgebung(tmp_path / "caddy", ohne)
+    ergebnis = subprocess.run(kommando, env=mit, capture_output=True, text=True)
+    assert ergebnis.returncode == 0, ergebnis.stderr

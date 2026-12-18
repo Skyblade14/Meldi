@@ -89,12 +89,12 @@ Handys einen Namen bei deSEC allerdings nur über einen lokalen DNS-Eintrag im R
 
 | Modul | Verantwortung | Wichtige Dateien |
 |---|---|---|
-| `api/` | Ein-/Ausgabe: Request-Validierung, Rechteprüfung, Umwandlung in Schemas. **Keine Fachlogik.** | `deps.py` (Session aus Cookie, Rollen: `ElwAnmeldung`, `LeseAnmeldung`, `MeldeAnmeldung`, Prüfung des Zugangscodes), `auth.py`, `messages.py`, `speech.py`, `technik.py`, `uploads.py`, `ws.py`, `zugang.py` (Links und QR-Codes) |
-| `services/` | Fachlogik und Transaktionen | `auth_service.py` (Login, Sessions), `zugang_service.py` (Zugangscodes, Ersetzen, Fehlversuche), `message_service.py` (lfd. Nr., Audit, Anhänge), `ablage.py` (Einsatzablage im Dateisystem), `foto.py` (Fotos prüfen, neu kodieren, GPS in EXIF), `notifier.py` (WebSocket-Verteilung), `technik.py` (Zustand der Technik und Ampelstufen, Prüfung der Einsatzablage im Thread), `seed.py` (Standard-Funktionen) |
+| `api/` | Ein-/Ausgabe: Request-Validierung, Rechteprüfung, Umwandlung in Schemas. **Keine Fachlogik.** | `deps.py` (Session aus Cookie, Rollen: `ElwAnmeldung`, `LeseAnmeldung`, `MeldeAnmeldung`, Prüfung des Zugangscodes), `auth.py`, `messages.py`, `speech.py`, `technik.py`, `uploads.py`, `ws.py`, `zugang.py` (Links und QR-Codes), `zertifikat.py` (Root-Zertifikat der lokalen CA für die Handys, außerhalb von `/api`) |
+| `services/` | Fachlogik und Transaktionen | `auth_service.py` (Login, Sessions), `zugang_service.py` (Zugangscodes, Ersetzen, Fehlversuche), `message_service.py` (lfd. Nr., Audit, Anhänge), `ablage.py` (Einsatzablage im Dateisystem), `foto.py` (Fotos prüfen, neu kodieren, GPS in EXIF), `notifier.py` (WebSocket-Verteilung), `technik.py` (Zustand der Technik und Ampelstufen, Prüfung der Einsatzablage im Thread), `ca.py` (Root-Zertifikat und Fingerabdruck der lokalen CA), `seed.py` (Standard-Funktionen) |
 | `stt/` | Spracherkennung hinter einer Schnittstelle, unabhängig von Web und Datenbank | `base.py` (`SpeechToText`-Protokoll, `Transcript`), `whisper.py` (Engine, Audio-Dekodierung), `vocabulary.py` (Prompts), `postprocess.py` (Filter, Empfänger-Zuordnung) |
 | `models/` | Datenbankmodelle | `einsatz.py`, `user.py`, `zugang.py`, `message.py`, `anhang.py`, `audit.py` |
 | `schemas/` | Pydantic-Modelle der API (Ein-/Ausgabe) | `auth.py`, `zugang.py`, `message.py`, `speech.py`, `technik.py` |
-| `starter/` | Startfenster (CustomTkinter): Einsatzordner wählen, Server und Caddy als Kindprozesse, Zertifikat über lego, Melder-QR-Code, Bestätigung beim Schließen. Kennt weder FastAPI noch die Datenbankmodelle | `ordner.py`, `prozesse.py`, `zertifikat.py` (ohne Oberfläche), `fenster.py`, `farben.py` |
+| `starter/` | Startfenster (CustomTkinter): Einsatzordner wählen, Server und Caddy als Kindprozesse, Verbindungsart (lokal oder deSEC), Zertifikat über lego, Melder- und Zertifikat-QR-Code, Bestätigung beim Schließen. Kennt weder FastAPI noch die Datenbankmodelle | `ordner.py`, `prozesse.py`, `verbindung.py`, `zertifikat.py` (ohne Oberfläche), `fenster.py`, `farben.py` |
 | Querschnitt | Konfiguration, DB-Setup, App-Fabrik, CLI | `config.py`, `db.py`, `main.py` (`create_app`), `migrations.py`, `cli.py` |
 
 **Abhängigkeitsregel:** `api → services → models`; `api → stt`. `stt/` kennt weder FastAPI noch die Datenbank,
@@ -123,7 +123,7 @@ Kein Router, kein State-Management-Framework – bewusst klein gehalten.
 | Pfad | Zweck |
 |---|---|
 | `tools/stt_bench/` | Benchmark der Spracherkennung: synthetische Testaufnahmen (`synth.py`, lokale Piper-TTS) und Auswertung (`run.py`: Fehlerrate, Fachbegriffe, Empfänger-Zuordnung, Tempo) |
-| `deploy/` | `Caddyfile` (lokale CA), `Caddyfile.zertifikat` (Zertifikat als Datei), Startskripte für die Entwicklung (`start-dev.ps1`, `start-dev.sh`) |
+| `deploy/` | `Caddyfile` (lokale CA in `data/caddy/`, per HTTP nur `/zertifikat`), `Caddyfile.zertifikat` (Zertifikat als Datei), Startskripte für die Entwicklung (`start-dev.ps1`, `start-dev.sh`) |
 
 ---
 
@@ -291,7 +291,8 @@ nur in IndexedDB (`melder/puffer.ts`, Datenbank `meldi-melder`, Klartext):
 
 ## 5. Schnittstellen (HTTP-API)
 
-Alle Endpunkte unter `/api`. OpenAPI-Dokumentation: `/api/docs`. Authentifizierung über das Session-Cookie.
+Alle Endpunkte unter `/api`. OpenAPI-Dokumentation: `/api/docs`. Authentifizierung über das Session-Cookie. Einzige Ausnahme
+sind `GET /zertifikat` und `GET /zertifikat/meldi-root.crt` ohne Anmeldung (Root-Zertifikat der lokalen CA, siehe Abschnitt 9).
 
 | Methode & Pfad | Rolle | Zweck |
 |---|---|---|
@@ -548,32 +549,46 @@ zusätzlich zur Datenbank als Ordner abgelegt (`services/ablage.py`):
 │                    │   ├─ Kind: uvicorn 127.0.0.1:8000│
 │                    │   └─ Kind: lego (nur bei Bedarf) │
 │                    ├─ data/ (einsaetze/, models/,     │
-│                    │         zertifikat/)             │
+│                    │         caddy/, zertifikat/)     │
 │                    └─ Kabel ── NAS (Einsatzablage)    │
 └─────────────────────────────────────────────────────┘
          ┆ optional: WireGuard-VPN für Melder außer WLAN-Reichweite
 ```
 
-**HTTPS ist Pflicht**, weil Browser das Mikrofon nur in sicheren Kontexten freigeben (Ausnahme `localhost`).
+**HTTPS ist Pflicht**, weil Browser das Mikrofon nur in sicheren Kontexten freigeben (Ausnahme `localhost`). Der
+ELW-Rechner nutzt genau diese Ausnahme: „Im Browser öffnen“ geht immer auf `http://localhost:8000`, ohne Caddy und
+ohne Zertifikat. `Secure`-Cookies gelten dort auch ohne HTTPS. Die Links in den QR-Codes kommen weiter aus
+`MELDI_ADRESSE`, zeigen also auf die Adresse für die Handys.
 
 | Frage | Empfehlung | Details |
 |---|---|---|
 | Wie erreichen die Handys den ELW? | PoC: ELW-WLAN. Größere Einsatzstellen: WireGuard-VPN. **Kein offener Port** (Mobilfunk meist ohne feste/öffentliche IP; sonst Daten offen im Internet). | [betrieb.md](betrieb.md#netzwerk) |
-| Woher kommt das Zertifikat? | Betrieb mit Privathandys: `meldi.<name>.dedyn.io` + Let's Encrypt per DNS-Challenge über deSEC, geholt von `lego` (keine Installation auf den Handys, E15). Rückfall und Testgeräte: lokale CA (`tls internal`). | [betrieb.md](betrieb.md#https-zertifikat) |
+| Woher kommt das Zertifikat? | Wahl im Startfenster (`starter/verbindung.py`, gemerkt in `data/einstellungen.json`). „deSEC“: `meldi.<name>.dedyn.io` + Let's Encrypt per DNS-Challenge, geholt von `lego` (keine Installation auf den Handys, E15). „Lokal“ und Rückfall: lokale CA (`tls internal`) in `data/caddy/`, Root einmal je Handy über den Zertifikat-QR (E16). | [betrieb.md](betrieb.md#https-zertifikat) |
 
-**Zertifikat über deSEC** (`starter/zertifikat.py`, nur mit `zertifikat.json`):
+**Lokale CA** (`deploy/Caddyfile`, Verbindung „Lokal“ und Rückfall):
+
+- `storage file_system {$MELDI_CADDY_DIR}` (`data/caddy/`) in beiden Caddyfiles und `skip_install_trust`. Die CA
+  hängt so nicht am Benutzerprofil und bleibt über Updates und Benutzer gleich. Eine CA am alten Ort (`%AppData%\Caddy`,
+  `$XDG_DATA_HOME/caddy`, `~/.local/share/caddy`) übernimmt das Startfenster einmalig (`verbindung.uebernimm_alte_ca`, Marke in `data/einstellungen.json`, damit ein
+  gelöschtes `data/caddy/` eine neue CA bekommt).
+- Per HTTP leitet Caddy nur `/zertifikat*` an den Server, alles andere per `308` auf HTTPS. `GET /zertifikat` ist eine
+  Anleitung mit Fingerabdruck, `GET /zertifikat/meldi-root.crt` die Datei aus `MELDI_CA_ROOT`. Beide ohne Anmeldung, der
+  Server liest nur diese eine Datei. Ohne `MELDI_CA_ROOT` (deSEC aktiv) `404`.
+
+**Zertifikat über deSEC** (`starter/zertifikat.py`, Verbindung „deSEC“, nur mit `zertifikat.json`):
 
 | Datei | Inhalt |
 |---|---|
 | `deploy/bin/lego.exe` | lego v5.7.0 (MIT), offizielles Release mit Prüfsumme in `WERKZEUGE` (`tools/paket.py`), Lizenz unter `lizenzen/lego-LICENSE.txt` |
-| `deploy/Caddyfile.zertifikat` | Seite `https://{$MELDI_HOST}` mit `tls {$MELDI_TLS_CERT} {$MELDI_TLS_KEY}`, `https://localhost` weiter mit `tls internal`. Teil ab `encode` gleich wie in `deploy/Caddyfile` |
+| `deploy/Caddyfile.zertifikat` | Seite `https://{$MELDI_HOST}` mit `tls {$MELDI_TLS_CERT} {$MELDI_TLS_KEY}`. Teil ab `encode` gleich wie in `deploy/Caddyfile` |
 | `<MELDI_DATA_DIR>/zertifikat.json` | `namen` (der erste ist der WLAN-Name), `desec_token`, optional `email` und `server`. Von Hand angelegt, überlebt Updates |
 | `<MELDI_DATA_DIR>/zertifikat/` | von lego: `accounts/` (ACME-Konto), `certificates/meldi.crt` (mit Zwischenzertifikat) und `meldi.key` |
 | `<MELDI_DATA_DIR>/logs/lego.log` | Ausgabe von lego |
 
 Ablauf beim Start eines Einsatzes:
 
-- Ohne `zertifikat.json` wie bisher `deploy/Caddyfile`. Ist sie fehlerhaft, ebenso, mit roter Meldung.
+- Bei „Lokal“ läuft `zertifikat.beim_start` gar nicht. Ohne oder mit fehlerhafter `zertifikat.json` ist „deSEC“ nicht
+  wählbar.
 - `lego --log.format text run --accept-tos --path <data>/zertifikat --dns desec --cert.name meldi --domains <name> …
   [--email …] [--server …] --force-cert-domains --no-random-sleep --renew-days 30`, Token als `DESEC_TOKEN`.
   `--force-cert-domains` stellt bei geänderter Namensliste neu aus, ARI bleibt an.
@@ -613,6 +628,7 @@ Ablauf beim Start eines Einsatzes:
 | E13 | **Ablage ohne Puffer** | Die NAS steht per Kabel neben dem Rechner; bei Ausfall wird ein lokaler Einsatz geöffnet | Erst lokal sichern, dann auf die NAS übertragen |
 | E14 | **Zugang per QR-Code je Einsatz und Rolle** | Nichts zu merken oder zu verwalten, Codes verfallen mit dem Einsatz, das ELW gibt sie aus und kann sie ersetzen. Funktioniert ohne Benutzerliste auch mit Kräften anderer Wehren | PIN je Benutzer (bis Phase 4, Benutzerverwaltung nötig), freie Rollenwahl ohne Prüfung (Phase 5) |
 | E15 | **lego mit Datei-Zertifikat** statt Caddy-Build mit DNS-Modul | Das offizielle Caddy-Release enthält kein deSEC-Modul. Ein eigenes Build mit `xcaddy` bräuchte Go und ließe sich nicht als offizielles Release mit fester Prüfsumme in `WERKZEUGE` halten. lego (Provider `desec`) kommt wie Caddy und uv als offizielles Release mit Prüfsumme ins Paket. Nur lego sieht den deSEC-Token. Preis: Caddy liest Datei-Zertifikate nur beim Start, nach einer Erneuerung startet das Startfenster Caddy neu | Caddy mit DNS-Modul (`xcaddy` oder Download mit Plugin von caddyserver.com), Challenge per `http-01`/`tls-alpn-01` (offener Port, im ELW-WLAN von außen nicht erreichbar) |
+| E16 | **Verbindungsart im Startfenster, ELW-Rechner über `localhost`** | Ohne Internet bleibt nur die lokale CA. Damit sie nicht lästig ist: CA im Datenordner statt im Benutzerprofil (sonst je Benutzer, Rechner oder Startart eine neue CA mit gleichem Namen, Firefox meldet dann `SEC_ERROR_BAD_SIGNATURE`), Root per QR-Code auf die Handys, der ELW-Rechner braucht über `localhost` gar keins | Reines HTTP für die Handys (kein Mikrofon, kein Service Worker, Klartext im WLAN), `https://localhost` am ELW-Rechner mit `hosts`-Eintrag |
 
 ---
 

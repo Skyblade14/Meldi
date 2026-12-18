@@ -129,7 +129,7 @@ def _text(daten: dict, schluessel: str) -> str | None:
     if wert is None:
         return None
     if not isinstance(wert, str):
-        raise EinstellungsFehler(f"„{schluessel}“ muss ein Text sein")
+        raise EinstellungsFehler(f"»{schluessel}« muss ein Text sein")
     return wert.strip() or None
 
 
@@ -151,30 +151,30 @@ def lade_einstellungen(data_dir: Path) -> Einstellungen | None:
         # Nur die Stelle, nie den Inhalt: Dort könnte der Token stehen.
         raise EinstellungsFehler(f"{EINSTELLUNGEN_DATEI} ist kein gültiges JSON (Zeile {exc.lineno})") from None
     if not isinstance(daten, dict):
-        raise EinstellungsFehler(f"{EINSTELLUNGEN_DATEI} muss ein Objekt mit „namen“ und „desec_token“ sein")
+        raise EinstellungsFehler(f"{EINSTELLUNGEN_DATEI} muss ein Objekt mit »namen« und »desec_token« sein")
 
     namen = daten.get("namen")
     if not isinstance(namen, list) or not namen:
-        raise EinstellungsFehler("„namen“ muss eine Liste mit mindestens einem Namen sein")
+        raise EinstellungsFehler("»namen« muss eine Liste mit mindestens einem Namen sein")
     bereinigt = []
     for nr, name in enumerate(namen, start=1):
         if not isinstance(name, str):
-            raise EinstellungsFehler(f"Eintrag {nr} in „namen“ ist kein Text")
+            raise EinstellungsFehler(f"Eintrag {nr} in »namen« ist kein Text")
         name = name.strip().lower()
         # Den Wert selbst nicht nennen, falls dort aus Versehen der Token steht.
         if len(name) > 253 or not _DNS_NAME.fullmatch(name) or name.rsplit(".", 1)[1].isdigit():
-            raise EinstellungsFehler(f"Eintrag {nr} in „namen“ ist kein gültiger DNS-Name")
+            raise EinstellungsFehler(f"Eintrag {nr} in »namen« ist kein gültiger DNS-Name")
         bereinigt.append(name)
 
     token = _text(daten, "desec_token")
     if token is None:
-        raise EinstellungsFehler("„desec_token“ fehlt")
+        raise EinstellungsFehler("»desec_token« fehlt")
     email = _text(daten, "email")
     if email is not None and not _EMAIL.fullmatch(email):
-        raise EinstellungsFehler("„email“ ist keine gültige Adresse")
+        raise EinstellungsFehler("»email« ist keine gültige Adresse")
     server = _text(daten, "server")
     if server is not None and not _SERVER.fullmatch(server):
-        raise EinstellungsFehler("„server“ muss ein Kurzname wie letsencrypt-staging oder eine https-Adresse sein")
+        raise EinstellungsFehler("»server« muss ein Kurzname wie letsencrypt-staging oder eine https-Adresse sein")
     return Einstellungen(tuple(dict.fromkeys(bereinigt)), token, email, server)
 
 
@@ -498,7 +498,7 @@ class Stand:
                         text = "Erneuerung fehlgeschlagen, Internet prüfen."
                     meldungen.append(Meldung(Stufe.WARNUNG, text))
             if self.erneuert_gerade:
-                zeile += ", wird erneuert…"
+                zeile += ", wird erneuert..."
             elif fehlgeschlagen:
                 zeile += f", Erneuerung fehlgeschlagen: {self.erneuerung.meldung}"
             if self.zertifikat.staging:
@@ -555,7 +555,7 @@ def beim_start(
     stand.zertifikat = vorhandenes_zertifikat(data_dir)
     if not lage(stand.einstellungen, stand.zertifikat, jetzt).brauchbar:
         if melde is not None:
-            melde("Zertifikat wird geholt…")
+            melde("Zertifikat wird geholt...")
         stand.letzter_versuch = jetzt
         ergebnis = besorgen(
             stand.einstellungen, data_dir, log_dir, zeitgrenze, programm=programm, abbruch=abbruch,

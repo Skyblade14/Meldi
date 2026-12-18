@@ -43,6 +43,8 @@ MATRIX: dict[tuple[str, str], set[str]] = {
     ("POST", "/api/speech/transcribe"): MELDEN,
     ("GET", "/api/technik"): ELW,
     ("POST", "/api/uploads/foto"): MELDEN,
+    ("GET", "/zertifikat"): ALLE,  # öffentlich: das Handy hat vor der Installation weder Zertifikat noch Anmeldung
+    ("GET", "/zertifikat/meldi-root.crt"): ALLE,
     ("GET", "/api/zugang"): MELDEN,
     ("GET", "/api/zugang/{rolle}/qr.svg"): MELDEN,  # mit rolle=melder, die übrigen Codes zeigt nur das ELW
     ("POST", "/api/zugang/{rolle}/ersetzen"): ELW,

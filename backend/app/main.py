@@ -7,7 +7,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
 from fastapi.staticfiles import StaticFiles
 
-from app.api import auth, health, messages, speech, technik, uploads, ws, zugang
+from app.api import auth, health, messages, speech, technik, uploads, ws, zertifikat, zugang
 from app.api.deps import GUELTIGER_HOST
 from app.config import Settings, get_settings
 from app.db import init_engine, new_session
@@ -130,6 +130,7 @@ def create_app(settings: Settings | None = None, stt: SpeechToText | None = None
     app.include_router(technik.router)
     app.include_router(uploads.router)
     app.include_router(ws.router)
+    app.include_router(zertifikat.router)
     app.include_router(zugang.router)
 
     if settings.frontend_dist.is_dir():
