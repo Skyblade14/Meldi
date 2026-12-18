@@ -462,7 +462,10 @@ def test_server_kommando(monkeypatch):
     monkeypatch.setattr(sys, "executable", "/venv/Scripts/pythonw.exe")
     kommando = p.server_kommando()
     assert Path(kommando[0]).name == "python.exe"
-    assert kommando[1:] == ["-m", "uvicorn", "--factory", "app.main:create_app", "--host", "127.0.0.1", "--port", "8000"]
+    assert kommando[1:] == [
+        "-m", "uvicorn", "--factory", "app.main:create_app", "--host", "127.0.0.1", "--port", "8000",
+        "--forwarded-allow-ips", "127.0.0.1",
+    ]
 
 
 def test_meldi_host_aus_umgebung():
@@ -588,6 +591,7 @@ def test_betriebsansicht_zeigt_adresse_datenpfad_und_schrift(tmp_path, monkeypat
             erneuerung_noetig=lambda: False,
             verbindung=Verbindung.LOKAL,
             ca_root=None,
+            proxy=None,
         )
         ansicht.zeige_betrieb()
         ansicht._wird_beendet = True  # keine weiteren Takte
@@ -1354,7 +1358,7 @@ def test_betriebsansicht_zeigt_zertifikat_und_gelbe_hinweise(tmp_path):
             caddy=SimpleNamespace(laeuft=False, exitcode=None, logdatei="caddy.log"),
             caddy_laeuft=True,  # Neustart nach Erneuerung: kein Absturz
             caddy_fehler=None, abgestuerzt=False, adresse=f"https://{NAME}/", host=NAME, token="t", zertifikat=stand,
-            erneuerung_noetig=lambda: False, verbindung=Verbindung.DESEC, ca_root=None,
+            erneuerung_noetig=lambda: False, verbindung=Verbindung.DESEC, ca_root=None, proxy=None,
         )
         ansicht.zeige_betrieb()
         ansicht._wird_beendet = True
@@ -1377,6 +1381,7 @@ def test_betriebsansicht_zeigt_ladefehler_des_modells(tmp_path):
             server=SimpleNamespace(laeuft=True, exitcode=None, logdatei="server.log"), caddy=None, caddy_fehler=None,
             caddy_laeuft=False, abgestuerzt=False, adresse="https://192.168.8.10/", host="192.168.8.10", token="t",
             zertifikat=None, erneuerung_noetig=lambda: False, verbindung=Verbindung.LOKAL, ca_root=None,
+            proxy=None,
         )
         ansicht.zeige_betrieb()
         ansicht._wird_beendet = True
@@ -1503,6 +1508,7 @@ def _betrieb(tmp_path, **felder):
         server=SimpleNamespace(laeuft=True, exitcode=None, logdatei="server.log"), caddy=None, caddy_fehler=None,
         caddy_laeuft=True, abgestuerzt=False, adresse="https://192.168.8.10/", host="192.168.8.10", token="t",
         zertifikat=None, erneuerung_noetig=lambda: False, verbindung=Verbindung.LOKAL, ca_root=v.ca_root(tmp_path),
+        proxy=None,
     ) | felder
     ansicht.dienste = SimpleNamespace(**angaben)
     ansicht.zeige_betrieb()
@@ -1521,6 +1527,89 @@ def _qr_bilder(eltern) -> list:
             bilder.append(kind)
         bilder += _qr_bilder(kind)
     return bilder
+
+
+def _labels(ansicht) -> list[str]:
+    import customtkinter as ctk
+
+    return [k.cget("text") for k in ansicht.rahmen.winfo_children() if isinstance(k, ctk.CTkLabel)]
+
+
+def test_betriebsansicht_mit_eigenem_proxy_zeigt_adresse_und_dauerhaften_hinweis(tmp_path):
+    from app.starter.proxy import EigenerProxy
+
+    proxy = EigenerProxy("https://meldi.beispiel.org", "192.168.8.10", 9000, ("192.168.8.2",))
+    root, ansicht = _betrieb(
+        tmp_path, proxy=proxy, caddy_laeuft=False, ca_root=None, adresse=f"{proxy.adresse}/", host="meldi.beispiel.org"
+    )
+    try:
+        ansicht._aktualisiere()
+        assert ansicht.caddy_var.get() == "Eigener Proxy, Meldi lauscht auf 192.168.8.10:9000"
+        assert ansicht.hinweis.cget("text") == "\n".join(proxy.hinweise) and ansicht.hinweis.winfo_manager() == "grid"
+        assert "unverschlüsselt" in ansicht.hinweis.cget("text") and ansicht.warnung.cget("text") == ""
+        assert v.QR_HINWEIS in _labels(ansicht)  # die Adresse ist da, die QR-Codes gibt es unter »Zugang«
+        root.update_idletasks()
+        from app.starter import fenster
+
+        # Die beiden Hinweise passen in das Fenster, sonst rutschen die Knöpfe heraus.
+        assert ansicht.rahmen.winfo_reqheight() <= int(fenster._GROESSE_BETRIEB_ZERTIFIKAT.split("x")[1])
+    finally:
+        root.destroy()
+
+
+def test_betriebsansicht_mit_eigenem_proxy_ohne_adresse_hat_hinweis_und_keinen_qr_verweis(tmp_path):
+    from app.starter.proxy import ADRESSE_FEHLT, QR_FEHLT, EigenerProxy
+
+    root, ansicht = _betrieb(
+        tmp_path, proxy=EigenerProxy(), caddy_laeuft=False, ca_root=None, adresse="http://localhost:8000/",
+        host="192.168.1.5",  # ein Loopback-Name würde mit Caddy warnen, hier zählt die Adresse aus den Einstellungen
+    )
+    try:
+        ansicht._aktualisiere()
+        assert ansicht.hinweis.cget("text") == ADRESSE_FEHLT and ansicht.warnung.cget("text") == ""
+        assert QR_FEHLT in _labels(ansicht) and v.QR_HINWEIS not in _labels(ansicht)
+        assert ansicht.caddy_var.get().startswith("Eigener Proxy")
+    finally:
+        root.destroy()
+
+
+def test_betriebsansicht_mit_allen_hinweisen_passt_ins_fenster(tmp_path):
+    from app.starter import fenster
+    from app.starter.proxy import EigenerProxy
+
+    proxy = EigenerProxy("", "192.168.8.10", 9000, ("192.168.8.2",))  # kein Loopback, keine Adresse: drei Hinweise
+    root, ansicht = _betrieb(
+        tmp_path, proxy=proxy, caddy_laeuft=False, ca_root=None, adresse=proxy.lokale_adresse, host="192.168.8.10"
+    )
+    try:
+        ansicht._aktualisiere()
+        assert len(proxy.hinweise) == 3 and ansicht.hinweis.cget("text") == "\n".join(proxy.hinweise)
+        root.update_idletasks()
+        assert ansicht.rahmen.winfo_reqheight() <= int(fenster._GROESSE_BETRIEB_ZERTIFIKAT.split("x")[1])
+    finally:
+        root.destroy()
+
+
+def test_unbrauchbare_proxy_einstellung_bricht_ab_bevor_ein_einsatz_angelegt_wird(tmp_path, monkeypatch):
+    from app.starter.proxy import ProxyFehler
+
+    _einstellungen(tmp_path)
+    root, ansicht, _ = _fenster(tmp_path)
+    try:
+        def fehler(_):
+            raise ProxyFehler("einstellungen.json im Datenordner: port: Erwartet wird eine Zahl von 1 bis 65535.")
+
+        gemeldet = []
+        monkeypatch.setattr(p, "eigener_proxy", fehler)
+        monkeypatch.setattr(o, "vorbereiten", lambda *a: pytest.fail("Einsatz angelegt trotz Fehler"))
+        ansicht._zeige_analyse = lambda analyse: SimpleNamespace(erlaubt=True, rueckfrage=None)
+        ansicht._start_fehler = gemeldet.append
+        ansicht._nach_analyse(None)
+        _warte_bis(lambda: root.update() or gemeldet)  # die Ergebnisse holt der Tk-Takt
+        assert str(gemeldet[0]).startswith("einstellungen.json im Datenordner: port: ")
+    finally:
+        ansicht._wird_beendet = True
+        root.destroy()
 
 
 def test_bei_desec_gibt_es_keinen_zertifikat_qr(tmp_path):

@@ -50,7 +50,7 @@ class Verbindung(StrEnum):
 # --- Wahl ------------------------------------------------------------------------------------------------------
 
 
-def _lese_einstellungen(data_dir: Path) -> dict:
+def lese_einstellungen(data_dir: Path) -> dict:
     """Der Inhalt von `einstellungen.json`. Fehlt die Datei oder ist sie kaputt, ein leeres Dict."""
     try:
         daten = json.loads((data_dir / EINSTELLUNGEN_DATEI).read_text(encoding="utf-8-sig"))
@@ -66,7 +66,7 @@ def _schreibe_einstellung(data_dir: Path, **werte: object) -> None:
     datei.parent.mkdir(parents=True, exist_ok=True)
     tmp = datei.with_name(f".{datei.name}.{secrets.token_hex(4)}.tmp")
     try:
-        tmp.write_text(json.dumps({**_lese_einstellungen(data_dir), **werte}), encoding="utf-8")
+        tmp.write_text(json.dumps({**lese_einstellungen(data_dir), **werte}), encoding="utf-8")
         os.replace(tmp, datei)
     finally:
         tmp.unlink(missing_ok=True)
@@ -75,7 +75,7 @@ def _schreibe_einstellung(data_dir: Path, **werte: object) -> None:
 def lade_wahl(data_dir: Path) -> Verbindung | None:
     """Die gespeicherte Wahl. None, wenn es keine gibt oder die Datei kaputt ist (dann gilt die Vorgabe)."""
     try:
-        return Verbindung(_lese_einstellungen(data_dir)["verbindung"])
+        return Verbindung(lese_einstellungen(data_dir)["verbindung"])
     except (ValueError, KeyError, TypeError):
         return None
 
@@ -174,7 +174,7 @@ def uebernimm_alte_ca(data_dir: Path, alte_orte: list[Path] | None = None) -> Pa
     Gibt den Ort zurück, von dem übernommen wurde, sonst None. Fehler werden geloggt und stoppen den Start nicht, dann
     erzeugt Caddy eine neue CA. Geloggt wird nur der Pfad, nie ein Inhalt.
     """
-    if _lese_einstellungen(data_dir).get(MARKE_CA_UEBERNAHME) is True:
+    if lese_einstellungen(data_dir).get(MARKE_CA_UEBERNAHME) is True:
         return None
     try:
         return _uebernimm(data_dir, standard_orte() if alte_orte is None else alte_orte)

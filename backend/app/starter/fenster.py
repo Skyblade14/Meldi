@@ -18,6 +18,7 @@ import customtkinter as ctk
 from app.config import Settings, installierte_version
 from app.starter import farben, prozesse, zertifikat
 from app.starter import ordner as ordner_modul
+from app.starter import proxy as proxy_modul
 from app.starter import verbindung as verb
 from app.starter.ordner import Analyse, EinsatzInfo, Startauftrag
 from app.starter.verbindung import Verbindung
@@ -325,6 +326,7 @@ class Fenster:
             self._fortschritt = text  # Tk nur im Hauptthread anfassen, siehe _zeige_fortschritt
 
         def arbeit() -> tuple[Startauftrag, prozesse.Dienste]:
+            prozesse.eigener_proxy(self.data_dir)  # ein unbrauchbarer Wert bricht ab, bevor ein Einsatz angelegt wird
             auftrag = ordner_modul.vorbereiten(self.data_dir, analyse, umzug, bezeichnung)
             try:
                 verb.speichere_wahl(self.data_dir, art)  # gemerkt für den nächsten Start
@@ -368,7 +370,9 @@ class Fenster:
         assert self.auftrag is not None and self.dienste is not None
         self._leeren()
         mit_zertifikat = self.dienste.zertifikat is not None
-        self.root.geometry(_GROESSE_BETRIEB_ZERTIFIKAT if mit_zertifikat else _GROESSE_BETRIEB)
+        # Mit eigenem Proxy können zwei gelbe Hinweise dazukommen, die brauchen dieselbe Höhe wie das Zertifikat.
+        hoeher = mit_zertifikat or self.dienste.proxy is not None
+        self.root.geometry(_GROESSE_BETRIEB_ZERTIFIKAT if hoeher else _GROESSE_BETRIEB)
         rahmen = self.rahmen
         rahmen.columnconfigure(1, weight=1)
         ctk.CTkLabel(rahmen, text=farben.darstellbar(self.auftrag.bezeichnung), font=self._titel_schrift).grid(
@@ -384,7 +388,8 @@ class Fenster:
         self.zertifikat_var = tk.StringVar()
         zeilen: list[tuple[str, tk.StringVar]] = [
             ("Datenpfad", self.datenpfad_var), ("Server", self.server_var),
-            ("Spracherkennung", self.stt_var), ("HTTPS (Caddy)", self.caddy_var),
+            ("Spracherkennung", self.stt_var),
+            ("Eigener Proxy" if self.dienste.proxy is not None else "HTTPS (Caddy)", self.caddy_var),
         ]
         if mit_zertifikat:  # ohne zertifikat.json bleibt das Fenster wie bisher
             zeilen.append(("Zertifikat", self.zertifikat_var))
@@ -397,9 +402,11 @@ class Fenster:
             feld.grid(row=i, column=1, columnspan=2, sticky="ew", pady=4)
 
         zeile = len(zeilen) + 1
+        # Ohne öffentliche Adresse (nur mit eigenem Proxy möglich) gäbe es nur Links, die die Handys nicht erreichen.
+        ohne_adresse = self.dienste.proxy is not None and not self.dienste.proxy.adresse
         ctk.CTkLabel(
-            rahmen, text=verb.QR_HINWEIS, font=self._feld_schrift, text_color=farben.MUTED, wraplength=_TEXTBREITE,
-            justify="left",
+            rahmen, text=proxy_modul.QR_FEHLT if ohne_adresse else verb.QR_HINWEIS, font=self._feld_schrift,
+            text_color=farben.MUTED, wraplength=_TEXTBREITE, justify="left",
         ).grid(row=zeile, column=0, columnspan=3, sticky="w", pady=(12, 0))
 
         # Gelbe Hinweise nur bei Bedarf eingeblendet, damit das Fenster ohne sie aussieht wie bisher.
@@ -423,8 +430,12 @@ class Fenster:
 
     def _browser_oeffnen(self) -> None:
         """Öffnet die ELW-Ansicht gleich mit dem ELW-Code, ohne den nur die Startseite käme."""
-        # Immer über localhost, auch wenn Caddy läuft: Dort braucht der ELW-Rechner kein Zertifikat.
-        ziel = prozesse.oeffnen_ziel(self._zugang["elw"] if self._zugang is not None else None)
+        assert self.dienste is not None
+        # Über localhost, auch wenn Caddy läuft: Dort braucht der ELW-Rechner kein Zertifikat. Nur beim eigenen Proxy
+        # mit LAN-Lauschadresse und gesetzter `adresse` geht es über diese (Cookie `Secure`).
+        ziel = prozesse.oeffnen_ziel(
+            self._zugang["elw"] if self._zugang is not None else None, prozesse.lokale_adresse(self.dienste.proxy)
+        )
         if not webbrowser.open(ziel):
             messagebox.showerror("Meldi", "Der Browser konnte nicht geöffnet werden.", parent=self.root)
 
@@ -450,7 +461,8 @@ class Fenster:
             self._health_laeuft = False
             self._health = None
 
-        self._im_hintergrund(prozesse.health, fertig, fehler)
+        url = prozesse.server_url(self.dienste.proxy) + "/api/health"
+        self._im_hintergrund(lambda: prozesse.health(url), fertig, fehler)
 
     def _hole_zugang(self) -> None:
         """Im Takt nachholen: Ersetzt das ELW den Melder-Code, zeigt das Fenster kurz darauf den neuen."""
@@ -458,6 +470,7 @@ class Fenster:
             return
         self._zugang_laeuft = True
         token = self.dienste.token
+        url = prozesse.server_url(self.dienste.proxy) + "/api/zugang/starter"
 
         def fertig(wert: object) -> None:
             self._zugang_laeuft = False
@@ -467,7 +480,7 @@ class Fenster:
         def fehler(_: Exception) -> None:
             self._zugang_laeuft = False
 
-        self._im_hintergrund(lambda: prozesse.zugang(token), fertig, fehler)
+        self._im_hintergrund(lambda: prozesse.zugang(token, url), fertig, fehler)
 
     def _aktualisiere(self) -> None:
         dienste = self.dienste
@@ -489,18 +502,23 @@ class Fenster:
         abgestuerzt = None
         if dienste.caddy is not None and not dienste.caddy_laeuft:
             abgestuerzt = f"abgestürzt (Code {dienste.caddy.exitcode}), Log: {dienste.caddy.logdatei}"
-        caddy = verb.caddy_zeile(
-            dienste.verbindung, dienste.ca_root is None, dienste.caddy_fehler, abgestuerzt
-        )
-        self.caddy_var.set(caddy.text)
-        self._caddy_feld.configure(text_color=farben.WARN if caddy.gelb else farben.TEXT)
+        if dienste.proxy is not None:
+            text, gelb = dienste.proxy.zeile
+        else:
+            caddy = verb.caddy_zeile(dienste.verbindung, dienste.ca_root is None, dienste.caddy_fehler, abgestuerzt)
+            text, gelb = caddy.text, caddy.gelb
+        self.caddy_var.set(text)
+        self._caddy_feld.configure(text_color=farben.WARN if gelb else farben.TEXT)
 
         warnungen, hinweise = [], []
+        if dienste.proxy is not None:
+            hinweise += dienste.proxy.hinweise
         if self._ordner_fehlt:
             warnungen.append("Einsatzordner fehlt oder ist nicht erreichbar! Neue Nachrichten sind gefährdet.")
         if dienste.abgestuerzt:
             warnungen.append("Ein Dienst ist abgestürzt.")
-        host_problem = verb.host_warnung(dienste.host)
+        # Mit eigenem Proxy steht die Adresse in den Einstellungen, der Rechnername spielt keine Rolle.
+        host_problem = verb.host_warnung(dienste.host) if dienste.proxy is None else None
         if host_problem:
             warnungen.append(host_problem)
         if dienste.zertifikat is not None:
