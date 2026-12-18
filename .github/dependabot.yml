@@ -13,6 +13,17 @@ updates:
       actions:
         patterns: ["*"]
 
+  # Nur der Bau der Projektseite (site/bauen.py)
+  - package-ecosystem: pip
+    directory: /site
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 7
+    groups:
+      projektseite:
+        patterns: ["*"]
+
   - package-ecosystem: npm
     directory: /frontend
     schedule:
