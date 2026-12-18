@@ -1,12 +1,27 @@
 name: Website
 
-# Baut die Projektseite aus site/ und den Logos in docs/logo/ und veröffentlicht sie auf GitHub Pages.
-# Lokal ansehen: Logos neben site/index.html kopieren und die Datei im Browser öffnen.
+# Baut die Projektseite (Landingpage und Nutzerdoku, site/bauen.py) und veröffentlicht sie auf GitHub Pages.
+# In Pull Requests wird nur gebaut, nicht veröffentlicht.
+# Lokal: uv run --no-project --with-requirements site/requirements.txt python site/bauen.py, dann _site/ ansehen.
 
 on:
   push:
     branches: [main]
-    paths: ["site/**", "docs/logo/**", ".github/workflows/pages.yml"]
+    paths:
+      - "site/**"
+      - "docs/logo/**"
+      - "docs/betrieb.md"
+      - "CHANGELOG.md"
+      - "frontend/public/icon.svg"
+      - ".github/workflows/pages.yml"
+  pull_request:
+    paths:
+      - "site/**"
+      - "docs/logo/**"
+      - "docs/betrieb.md"
+      - "CHANGELOG.md"
+      - "frontend/public/icon.svg"
+      - ".github/workflows/pages.yml"
   workflow_dispatch:
 
 permissions:
@@ -14,7 +29,7 @@ permissions:
 
 # Nie zwei Veröffentlichungen gleichzeitig, eine laufende aber nicht abbrechen.
 concurrency:
-  group: pages
+  group: pages-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -26,18 +41,22 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Seite zusammenstellen
-        run: |
-          mkdir _site
-          cp site/index.html site/style.css site/sitemap.xml docs/logo/meldi.svg docs/logo/meldi-dunkel.svg _site/
-      - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
-      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          python-version: "3.12"
+      - name: Seite bauen
+        run: uv run --no-project --with-requirements site/requirements.txt python site/bauen.py
+      - if: github.event_name != 'pull_request'
+        uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
+      - if: github.event_name != 'pull_request'
+        uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
           path: _site
 
   veroeffentlichen:
     name: Website veröffentlichen
     needs: bauen
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

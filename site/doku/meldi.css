@@ -1,0 +1,14 @@
+/* Rot wie in frontend/src/shared/style.css */
+[data-md-color-scheme="default"] {
+  --md-primary-fg-color: #b91c1c;
+  --md-primary-fg-color--dark: #991b1b;
+  --md-accent-fg-color: #b91c1c;
+  --md-typeset-a-color: #b91c1c;
+}
+
+[data-md-color-scheme="slate"] {
+  --md-primary-fg-color: #7f1d1d;
+  --md-primary-fg-color--dark: #450a0a;
+  --md-accent-fg-color: #ef4444;
+  --md-typeset-a-color: #ef4444;
+}

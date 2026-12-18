@@ -1,0 +1,66 @@
+# Nutzerdoku unter …/Meldi/doku/. Die Quellen legt site/bauen.py nach quelle/ (Links auf
+# Dateien, die nicht auf der Seite sind, zeigen dort auf GitHub). Nicht direkt aufrufen.
+site_name: Meldi – Dokumentation
+site_url: https://skyblade14.github.io/Meldi/doku/
+site_description: Installation und Betrieb von Meldi, dem digitalen Meldeblock für den Einsatzleitwagen.
+docs_dir: quelle
+site_dir: ../../_site/doku
+strict: true
+
+nav:
+  - Übersicht: index.md
+  - Betrieb und Installation: betrieb.md
+  - Änderungen: aenderungen.md
+  - Zur Projektseite: https://skyblade14.github.io/Meldi/
+
+# Kein repo_url: Material fragt damit die GitHub-API nach Sternen ab, also ein fremder Server.
+theme:
+  name: material
+  language: de
+  font: false # sonst lädt Material die Schrift von Google Fonts
+  favicon: icon.svg
+  icon:
+    logo: material/radio-tower
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: custom
+      accent: custom
+      toggle:
+        icon: material/weather-night
+        name: Dunkel
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: custom
+      accent: custom
+      toggle:
+        icon: material/weather-sunny
+        name: Hell
+  features:
+    - navigation.top
+    - search.highlight
+    - toc.follow
+
+plugins:
+  - search:
+      lang: de
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - tables
+  - pymdownx.superfences
+  - toc:
+      permalink: true
+      # Anker wie auf GitHub (mit Umlauten), damit Links aus README und Projektseite passen
+      slugify: !!python/object/apply:pymdownx.slugs.slugify
+        kwds:
+          case: lower
+
+extra_css:
+  - meldi.css
+
+extra:
+  generator: false
+
+copyright: Meldi ist freie Software unter der GNU Affero General Public License v3.0.

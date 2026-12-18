@@ -59,3 +59,7 @@ deploy/bin/
 # Persönliches
 meineNotes*.md
 .leak-begriffe.local
+
+# Projektseite (site/bauen.py)
+/_site/
+site/doku/quelle/
