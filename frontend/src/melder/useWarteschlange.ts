@@ -1,29 +1,17 @@
 /**
- * Warteschlange der Melder-Seite: Verbindungszustand und Versand der nicht übermittelten Nachrichten.
+ * Verbindungszustand der Melder-Seite und alles, was das Formular zum Senden braucht. Gesendet wird nie von selbst:
+ * Jede Nachricht geht nur raus, wenn der Melder im Formular „Absenden“ tippt, und erst, wenn alle Texte erkannt sind
+ * und er sie gesehen hat. Was ohne Verbindung liegen bleibt, öffnet er später aus der Liste „Nicht übermittelt“.
  *
  * Aufbau: Die Logik steckt in reinen Funktionen mit austauschbarer `api`, Uhr und Verbindungsmeldung
- * (`versendeAlle`, `erkenneAufnahmenImEntwurf`, `setzeTexteEin`, `zuordnung`). `useWarteschlange` verbindet sie mit dem
- * Browser (Ereignisse, Zeitgeber, Sperre über alle Tabs) und liefert den reaktiven Zustand für die Oberfläche.
- *
- * Fehler und Hinweise an einem Eintrag:
- * - `fehler` (Zustand „fehler“): Der Server hat den Eintrag abgelehnt. Die Meldung des Servers steht dort, es wird
- *   nicht wiederholt.
- * - `hinweis` (Zustand „entwurf“): Der Eintrag ging nicht von selbst raus, weil der Melder etwas prüfen muss, z. B.
- *   eine Aufnahme ohne erkannten Text. Beides getrennt, damit die Liste „Nicht angenommen: …“ nur für echte
- *   Ablehnungen zeigt.
+ * (`sendeNachricht`, `erkenneAufnahmenImEntwurf`, `setzeTexteEin`, `zuordnung`). `useWarteschlange` verbindet nur die
+ * Prüfung der Verbindung mit dem Browser (Ereignisse, Zeitgeber).
  */
 import { getCurrentScope, onScopeDispose, ref } from "vue";
 import { api, ApiError } from "@/shared/api";
 import type { Feld, FeldEingabe, Nachricht, NachrichtCreate, TranscribeResult } from "@/shared/types";
-import {
-  aktualisiereEintrag,
-  alleEintraege,
-  type Eintrag,
-  leseEintrag,
-  loescheWennWartet,
-} from "./puffer";
+import { aktualisiereEintrag, type Eintrag } from "./puffer";
 
-export const SPERRE = "meldi-versand";
 export const PRUEFUNG_INTERVALL_MS = 15_000;
 
 /** Wer gerade angemeldet ist: Einträge anderer Personen oder Einsätze werden nicht angefasst. */
@@ -54,8 +42,6 @@ export function ordneZu(eintraege: Eintrag[], ich: Kontext) {
 
 export const platzhalter = (nr: number) => `[Aufnahme ${nr}]`;
 
-export const HINWEIS_ERKENNUNG_AUS = "Spracherkennung im ELW nicht verfügbar, wird erneut versucht";
-
 /** Fehlt ein Anhang, wird nach so vielen Runden (neu hochladen, erneut senden) ohne `anhaenge_streng` gesendet. */
 const MAX_RUNDEN = 2;
 
@@ -65,27 +51,8 @@ const aufzaehlung = (nrs: number[]) =>
 export const hinweisNichtErkannt = (nrs: number[]) =>
   `${nrs.length > 1 ? "Aufnahmen" : "Aufnahme"} ${aufzaehlung(nrs)} nicht erkannt, bitte prüfen`;
 
-/** „2 Nachrichten nachgereicht (Nr. 17, 18)“, `null` wenn nichts gesendet wurde. */
-export function formatiereNachgereicht(nachrichten: Pick<Nachricht, "lfd_nr">[]): string | null {
-  if (!nachrichten.length) return null;
-  const nummern = nachrichten.map((n) => n.lfd_nr).join(", ");
-  return `${nachrichten.length} ${nachrichten.length === 1 ? "Nachricht" : "Nachrichten"} nachgereicht (Nr. ${nummern})`;
-}
-
-const anzahlAnhaenge = (n: number) => `${n} ${n === 1 ? "Aufnahme oder Foto" : "Aufnahmen oder Fotos"}`;
-
-/** Nachrichten, bei denen der ELW Anhänge nicht bekommen hat, sonst `null`. Ergänzt `formatiereNachgereicht`. */
-export function formatiereFehlende(nachrichten: Pick<Nachricht, "lfd_nr" | "fehlende_anhaenge">[]): string | null {
-  const betroffen = nachrichten.filter((n) => (n.fehlende_anhaenge ?? 0) > 0);
-  if (!betroffen.length) return null;
-  const teile = betroffen.map((n) => `${anzahlAnhaenge(n.fehlende_anhaenge!)} bei Nr. ${n.lfd_nr}`);
-  return `Nicht angekommen: ${teile.join(", ")}. Fotos bitte in einer neuen Nachricht erneut senden.`;
-}
-
 interface TexteEinOptionen {
-  /** Der Melder hat den Text nicht gesehen: `eingabe.<feld>.geprueft = false`. */
-  ungeprueft: boolean;
-  /** Aufnahmen ohne erkannten Text: Platzhalter entfernen (beim Senden) oder stehen lassen (im Entwurf). */
+  /** Aufnahmen ohne erkannten Text: Platzhalter entfernen (beim Absenden) oder stehen lassen (im Entwurf). */
   leereEntfernen: boolean;
 }
 
@@ -132,7 +99,6 @@ export function setzeTexteEin(e: Pick<Eintrag, "an" | "inhalt" | "eingabe" | "au
       art: "sprache",
       rohtext: rohtexte.join(" "),
       modell: vorher?.modell ?? n.modell,
-      ...(opt.ungeprueft ? { geprueft: false } : {}),
     };
   }
   return { an: felder.an, inhalt: felder.inhalt, eingabe, eingesetzt };
@@ -143,12 +109,7 @@ export interface Umgebung {
   jetzt: () => Date;
   /** Meldet, ob der ELW zuletzt geantwortet hat (`true`) oder nicht (`false`). */
   verbindung: (erreichbar: boolean) => void;
-  /** Meldet den Eintrag, den der Versand gerade bearbeitet, und danach `null`. */
-  aktuell?: (sendeId: string | null) => void;
 }
-
-/** Sende-ID des Eintrags, den die Warteschlange gerade sendet. Solange sie läuft, lässt er sich nicht öffnen oder löschen. */
-export const wirdGesendet = ref<string | null>(null);
 
 /** Ist das ELW erreichbar? Von allen Tabs und Komponenten gemeinsam genutzt. */
 export const verbunden = ref(true);
@@ -160,28 +121,6 @@ const standardUmgebung: Umgebung = {
     verbunden.value = erreichbar;
   },
 };
-
-export interface VersandErgebnis {
-  /** Vom Server bestätigt, in der Reihenfolge des Versands */
-  gesendet: Nachricht[];
-  /** Vom Server abgelehnt, jetzt im Zustand „fehler“ */
-  abgelehnt: number;
-  /** Zum Entwurf geworden, weil der Melder etwas prüfen muss */
-  entwuerfe: number;
-  /** Nicht entschieden (Serverfehler 5xx, Eintrag währenddessen geändert), der nächste Lauf versucht es erneut */
-  offen: number;
-  /** Davon Einträge, an denen sich der Hinweis geändert hat (z. B. Erkennung ausgefallen): Die Liste neu laden */
-  hinweisNeu: number;
-  /** Warum der Lauf vorzeitig endete */
-  abgebrochen: "keine_verbindung" | "abgemeldet" | null;
-}
-
-type Ausgang =
-  | { art: "gesendet"; nachricht: Nachricht }
-  | { art: "abgelehnt" }
-  | { art: "entwurf" }
-  | { art: "offen"; hinweisNeu?: boolean }
-  | { art: "abbruch"; grund: "keine_verbindung" | "abgemeldet" };
 
 type Antwort<T> = { ok: T } | { fehler: unknown };
 
@@ -197,205 +136,119 @@ async function rufe<T>(umg: Umgebung, aufruf: () => Promise<T>): Promise<Antwort
   }
 }
 
-const aendereWartend = (sendeId: string, aendere: (e: Eintrag) => Eintrag | undefined) =>
-  aktualisiereEintrag(sendeId, (e) => (e.zustand === "wartet" ? aendere(e) : undefined));
-
 /** Setzt das Ergebnis einer Erkennung beim Eintrag ein. Zugeordnet über die Nummer der Aufnahme. */
-const merkeErkennung = (nr: number, r: TranscribeResult) => (e: Eintrag): Eintrag => {
-  const { hinweis, ...rest } = e;
-  return {
-    ...rest,
-    // Die Erkennung antwortet wieder: Der Hinweis, dass sie ausgefallen war, ist überholt.
-    ...(hinweis && hinweis !== HINWEIS_ERKENNUNG_AUS ? { hinweis } : {}),
-    aufnahmen: e.aufnahmen.map((a) =>
-      a.nr === nr ? { ...a, text: r.text, rohtext: r.rohtext, modell: r.modell, aufnahme_id: r.aufnahme_id ?? undefined } : a,
-    ),
-  };
-};
-
-/** Nur die neue ID einer Aufnahme, deren Upload auf dem ELW fehlte. Der Text bleibt, wie der Melder ihn gesehen hat. */
-const merkeNeueId = (nr: number, r: TranscribeResult) => (e: Eintrag): Eintrag => ({
+const merkeErkennung = (nr: number, r: TranscribeResult) => (e: Eintrag): Eintrag => ({
   ...e,
-  aufnahmen: e.aufnahmen.map((a) => (a.nr === nr ? { ...a, aufnahme_id: r.aufnahme_id ?? undefined } : a)),
+  aufnahmen: e.aufnahmen.map((a) =>
+    a.nr === nr ? { ...a, text: r.text, rohtext: r.rohtext, modell: r.modell, aufnahme_id: r.aufnahme_id ?? undefined } : a,
+  ),
 });
 
-/** Was folgt aus einem Fehler der API? Lehnt der Server ab, steht die Meldung beim Eintrag. */
-async function behandleFehler(e: Eintrag, fehler: unknown): Promise<Ausgang> {
-  if (fehler instanceof ApiError) {
-    if (fehler.status === 0) return { art: "abbruch", grund: "keine_verbindung" };
-    if (fehler.status === 401) return { art: "abbruch", grund: "abgemeldet" };
-    if (fehler.status < 500) {
-      const gespeichert = await aendereWartend(e.sende_id, (x) => ({ ...x, zustand: "fehler", fehler: fehler.message }));
-      return gespeichert ? { art: "abgelehnt" } : { art: "offen" };
-    }
-  }
-  // Serverfehler 5xx oder Unerwartetes: nicht verwerfen, später erneut versuchen.
-  return { art: "offen" };
+type PufferAufnahme = Eintrag["aufnahmen"][number];
+type PufferFoto = Eintrag["fotos"][number];
+
+/** Der Stand des Formulars beim Absenden, im Speicher: Der Aufrufer hält ihn, `sendeNachricht` kennt keinen Puffer. */
+export interface SendeEntwurf {
+  sende_id: string;
+  an: string;
+  inhalt: string;
+  eingabe: Eintrag["eingabe"];
+  /** Alle Aufnahmen sind erkannt (`text` gesetzt). Nur solche mit Text und Audio werden bei Bedarf neu hochgeladen. */
+  aufnahmen: PufferAufnahme[];
+  fotos: PufferFoto[];
+  erfasst_at: string;
+  /** Erster Tipp auf „Absenden“, nie später als jetzt */
+  abgesendet_at: string;
 }
 
-/** Fehler der Erkennung: Fällt sie im ELW aus (5xx), steht das am Eintrag, der Zustand bleibt „wartet“. */
-async function behandleErkennungsfehler(e: Eintrag, fehler: unknown): Promise<Ausgang> {
-  if (fehler instanceof ApiError && fehler.status >= 500) {
-    // Nur bei Änderung schreiben: Jeder Lauf würde sonst die 48 Stunden bis zum Verfall neu beginnen.
-    const geschrieben = await aendereWartend(e.sende_id, (x) =>
-      x.hinweis === HINWEIS_ERKENNUNG_AUS ? undefined : { ...x, hinweis: HINWEIS_ERKENNUNG_AUS },
-    );
-    return { art: "offen", hinweisNeu: !!geschrieben };
-  }
-  return behandleFehler(e, fehler);
-}
-
-async function machtZumEntwurf(e: Eintrag, hinweis: string): Promise<Ausgang> {
-  const gespeichert = await aendereWartend(e.sende_id, (x) => ({ ...x, zustand: "entwurf", hinweis }));
-  return gespeichert ? { art: "entwurf" } : { art: "offen" };
-}
+/** Uploads können unterwegs neue IDs bekommen haben: Der Aufrufer übernimmt sie, auch nach einem Abbruch. */
+export type SendeErgebnis = { aufnahmen: PufferAufnahme[]; fotos: PufferFoto[] } & (
+  | { art: "gesendet"; nachricht: Nachricht }
+  | { art: "abbruch"; fehler: unknown }
+);
 
 /**
- * Der ELW kennt Uploads nicht mehr (Neustart, neue Anmeldung): Vergisst deren IDs im Eintrag, damit sie neu hochgeladen
- * werden. Gibt den Eintrag zurück (`undefined`, wenn er sich inzwischen geändert hat) und ob alles behebbar ist.
+ * Der ELW kennt Uploads nicht mehr (Neustart, neue Anmeldung): Vergisst deren IDs, damit sie neu hochgeladen werden.
+ * `behebbar` heißt: Alles, was fehlt, liegt auf dem Handy.
  */
-async function vergissFehlende(e: Eintrag, fehlende: string[]): Promise<{ eintrag: Eintrag; behebbar: boolean } | undefined> {
+function vergissFehlende(aufnahmen: PufferAufnahme[], fotos: PufferFoto[], fehlende: string[]) {
   // Eine online erkannte Aufnahme liegt nicht als Audio auf dem Handy und lässt sich nicht erneut hochladen.
   const behebbar =
     fehlende.length > 0 &&
-    fehlende.every(
-      (id) => e.fotos.some((f) => f.foto_id === id) || e.aufnahmen.some((a) => a.aufnahme_id === id && a.blob.size > 0),
-    );
-  const eintrag = await aendereWartend(e.sende_id, (x) => ({
-    ...x,
-    aufnahmen: x.aufnahmen.map((a) => (a.aufnahme_id && fehlende.includes(a.aufnahme_id) && a.blob.size > 0 ? { ...a, aufnahme_id: undefined } : a)),
-    fotos: x.fotos.map((f) => (f.foto_id && fehlende.includes(f.foto_id) ? { ...f, foto_id: undefined } : f)),
-  }));
-  return eintrag && { eintrag, behebbar };
+    fehlende.every((id) => fotos.some((f) => f.foto_id === id) || aufnahmen.some((a) => a.aufnahme_id === id && a.blob.size > 0));
+  return {
+    behebbar,
+    aufnahmen: aufnahmen.map((a) => (a.aufnahme_id && fehlende.includes(a.aufnahme_id) && a.blob.size > 0 ? { ...a, aufnahme_id: undefined } : a)),
+    fotos: fotos.map((f) => (f.foto_id && fehlende.includes(f.foto_id) ? { ...f, foto_id: undefined } : f)),
+  };
 }
 
-/** Schritte 1 bis 5 aus Abschnitt 2.3 des Plans für einen wartenden Eintrag. */
-async function sendeEintrag(start: Eintrag, umg: Umgebung): Promise<Ausgang> {
-  let e = start;
+/**
+ * Lädt fehlende Fotos und Aufnahmen hoch und sendet die Nachricht, mit `anhaenge_streng`. Fehlen dem ELW danach Uploads
+ * (409), werden sie vom Handy neu hochgeladen und die Nachricht erneut gesendet, nach zwei Runden oder wenn sich etwas
+ * nicht erneuern lässt ohne `anhaenge_streng`: Dann kommt sie ohne die fehlenden Anhänge an, und der ELW meldet das.
+ * Bei jedem anderen Fehler, auch ohne Verbindung (Status 0), endet es mit `abbruch`. Der Aufrufer entscheidet.
+ */
+export async function sendeNachricht(daten: SendeEntwurf, umg: Umgebung = standardUmgebung): Promise<SendeErgebnis> {
+  let { aufnahmen, fotos } = daten;
   let streng = true;
   let runden = 0;
 
   for (;;) {
-    // 1. Aufnahmen erkennen. Text und ID sofort speichern, ein Abbruch beginnt nicht von vorn. Eine Aufnahme mit Text, aber
-    // ohne ID (der ELW kannte ihre ID nicht mehr) wird nur neu hochgeladen: Der Text bleibt, wie der Melder ihn gesehen hat.
-    const neuLeer: number[] = [];
-    for (const a of e.aufnahmen) {
-      const erkennen = a.text === undefined;
-      if (!erkennen && (a.aufnahme_id || !a.text?.trim() || a.blob.size === 0)) continue;
-      const r = await rufe(umg, () => umg.api.transcribe(a.blob, a.feld, a.spur, e.sende_id));
-      if ("fehler" in r) return behandleErkennungsfehler(e, r.fehler);
-      const gespeichert = await aendereWartend(e.sende_id, erkennen ? merkeErkennung(a.nr, r.ok) : merkeNeueId(a.nr, r.ok));
-      if (!gespeichert) return { art: "offen" };
-      e = gespeichert;
-      if (erkennen && !r.ok.text.trim()) neuLeer.push(a.nr);
+    // Eine Aufnahme mit Text, aber ohne ID (der ELW kannte ihre ID nicht mehr), wird nur neu hochgeladen. Der Text bleibt,
+    // wie der Melder ihn gesehen hat.
+    for (const [i, a] of aufnahmen.entries()) {
+      if (a.aufnahme_id || !a.text?.trim() || a.blob.size === 0) continue;
+      const r = await rufe(umg, () => umg.api.transcribe(a.blob, a.feld, a.spur, daten.sende_id));
+      if ("fehler" in r) return { art: "abbruch", fehler: r.fehler, aufnahmen, fotos };
+      aufnahmen = aufnahmen.map((x, j) => (j === i ? { ...x, aufnahme_id: r.ok.aufnahme_id ?? undefined } : x));
     }
-    // Der Melder hat den Text nicht gesehen: Ohne Text geht nichts raus, er prüft zuerst.
-    if (neuLeer.length) return machtZumEntwurf(e, hinweisNichtErkannt(neuLeer));
-
-    // 2. Fotos hochladen.
-    for (const [i, f] of e.fotos.entries()) {
+    for (const [i, f] of fotos.entries()) {
       if (f.foto_id) continue;
-      const r = await rufe(umg, () => umg.api.ladeFotoHoch({ blob: f.blob, gps: f.gps, aufgenommenAt: f.aufgenommenAt }, e.sende_id));
-      if ("fehler" in r) return behandleFehler(e, r.fehler);
-      const gespeichert = await aendereWartend(e.sende_id, (x) => ({
-        ...x,
-        fotos: x.fotos.map((g, j) => (j === i ? { ...g, foto_id: r.ok.foto_id } : g)),
-      }));
-      if (!gespeichert) return { art: "offen" };
-      e = gespeichert;
+      const r = await rufe(umg, () => umg.api.ladeFotoHoch({ blob: f.blob, gps: f.gps, aufgenommenAt: f.aufgenommenAt }, daten.sende_id));
+      if ("fehler" in r) return { art: "abbruch", fehler: r.fehler, aufnahmen, fotos };
+      fotos = fotos.map((x, j) => (j === i ? { ...x, foto_id: r.ok.foto_id } : x));
     }
 
-    // 3. Erkannte Texte an die Stelle der Platzhalter setzen.
-    const texte = setzeTexteEin(e, { ungeprueft: true, leereEntfernen: true });
-    if (!texte.an.trim() || !texte.inhalt.trim()) {
-      const leer = e.aufnahmen.filter((a) => a.text !== undefined && !a.text.trim()).map((a) => a.nr);
-      return machtZumEntwurf(e, leer.length ? hinweisNichtErkannt(leer) : "Text fehlt, bitte prüfen");
-    }
-
-    // 4. Senden. `abgesendet_at` darf nie nach `uhr_handy` liegen, sonst lehnt der Server mit 422 ab.
+    // `abgesendet_at` darf nie nach `uhr_handy` liegen, sonst lehnt der Server mit 422 ab.
     const jetzt = umg.jetzt().toISOString();
-    const abgesendet = e.abgesendet_at && Date.parse(e.abgesendet_at) < Date.parse(jetzt) ? e.abgesendet_at : jetzt;
     const nachricht: NachrichtCreate = {
-      an: texte.an,
-      inhalt: texte.inhalt,
-      erfasst_at: e.erfasst_at,
-      abgesendet_at: abgesendet,
+      an: daten.an,
+      inhalt: daten.inhalt,
+      erfasst_at: daten.erfasst_at,
+      abgesendet_at: Date.parse(daten.abgesendet_at) < Date.parse(jetzt) ? daten.abgesendet_at : jetzt,
       uhr_handy: jetzt,
-      eingabe: { an: texte.eingabe.an ?? { art: "text" }, inhalt: texte.eingabe.inhalt ?? { art: "text" } },
-      anhaenge: [...e.aufnahmen.map((a) => a.aufnahme_id), ...e.fotos.map((f) => f.foto_id)].filter((id): id is string => !!id),
-      sende_id: e.sende_id,
+      eingabe: { an: daten.eingabe.an ?? { art: "text" }, inhalt: daten.eingabe.inhalt ?? { art: "text" } },
+      anhaenge: [
+        ...[...aufnahmen].sort((a, b) => (a.feld === b.feld ? a.nr - b.nr : a.feld === "an" ? -1 : 1)).map((a) => a.aufnahme_id),
+        ...fotos.map((f) => f.foto_id),
+      ].filter((id): id is string => !!id),
+      sende_id: daten.sende_id,
       // Mit `streng` legt der ELW nichts an, wenn ihm Uploads fehlen, und die Nachricht kommt nicht ohne Anhang an.
       ...(streng ? { anhaenge_streng: true } : {}),
     };
     const r = await rufe(umg, () => umg.api.sende(nachricht));
-    if ("fehler" in r) {
-      if (!streng || !(r.fehler instanceof ApiError) || r.fehler.status !== 409) return behandleFehler(e, r.fehler);
-      // Uploads fehlen auf dem ELW: neu hochladen und erneut senden. Nach zwei Runden, oder wenn sich etwas nicht
-      // erneuern lässt, kommt die Nachricht ohne die fehlenden Anhänge an und der ELW meldet das.
-      const neu = await vergissFehlende(e, r.fehler.fehlende ?? []);
-      if (!neu) return { art: "offen" };
-      e = neu.eintrag;
-      runden++;
-      if (!neu.behebbar || runden >= MAX_RUNDEN) streng = false;
-      continue;
+    if ("ok" in r) return { art: "gesendet", nachricht: r.ok, aufnahmen, fotos };
+    if (!streng || !(r.fehler instanceof ApiError) || r.fehler.status !== 409) {
+      return { art: "abbruch", fehler: r.fehler, aufnahmen, fotos };
     }
-
-    // 5. Bestätigt: aus dem Puffer löschen, aber nur, wenn der Melder ihn nicht inzwischen geöffnet hat. Sonst bliebe seine
-    // Änderung unbemerkt liegen, denn der ELW kennt die Sende-ID schon.
-    await loescheWennWartet(e.sende_id, (x) => ({
-      ...x,
-      hinweis: `Bereits als Nr. ${r.ok.lfd_nr} übermittelt. Änderungen bitte als neue Nachricht senden.`,
-    }));
-    return { art: "gesendet", nachricht: r.ok };
+    const neu = vergissFehlende(aufnahmen, fotos, r.fehler.fehlende ?? []);
+    ({ aufnahmen, fotos } = neu);
+    runden++;
+    if (!neu.behebbar || runden >= MAX_RUNDEN) streng = false;
   }
-}
-
-/**
- * Ein Lauf: sendet alle wartenden Einträge dieser Person in diesem Einsatz, die ältesten zuerst. Einträge anderer
- * Personen und Einsätze bleiben unberührt (Abschnitt 1.6). Ohne Verbindung oder Anmeldung endet der Lauf sofort,
- * ein abgelehnter Eintrag hält die übrigen nicht auf.
- */
-export async function versendeAlle(kontext: Kontext, umg: Umgebung = standardUmgebung): Promise<VersandErgebnis> {
-  const ergebnis: VersandErgebnis = { gesendet: [], abgelehnt: 0, entwuerfe: 0, offen: 0, hinweisNeu: 0, abgebrochen: null };
-  const kandidaten = (await alleEintraege()).filter((e) => e.zustand === "wartet" && zuordnung(e, kontext) === "gleich");
-
-  for (const kandidat of kandidaten) {
-    // Vor dem Lesen melden: Ab jetzt lässt sich der Eintrag in der Liste nicht mehr öffnen oder löschen.
-    umg.aktuell?.(kandidat.sende_id);
-    let ausgang: Ausgang;
-    try {
-      // Der Melder kann den Eintrag inzwischen geöffnet oder gelöscht haben.
-      const e = await leseEintrag(kandidat.sende_id);
-      if (!e || e.zustand !== "wartet") continue;
-      ausgang = await sendeEintrag(e, umg);
-    } finally {
-      umg.aktuell?.(null);
-    }
-    if (ausgang.art === "gesendet") ergebnis.gesendet.push(ausgang.nachricht);
-    else if (ausgang.art === "abgelehnt") ergebnis.abgelehnt++;
-    else if (ausgang.art === "entwurf") ergebnis.entwuerfe++;
-    else if (ausgang.art === "offen") {
-      ergebnis.offen++;
-      if (ausgang.hinweisNeu) ergebnis.hinweisNeu++;
-    }
-    else {
-      ergebnis.abgebrochen = ausgang.grund;
-      break;
-    }
-  }
-  return ergebnis;
 }
 
 export interface EntwurfErgebnis {
   eintrag: Eintrag;
-  /** Die Erkennung ist gescheitert (z. B. keine Verbindung): Der Entwurf bleibt, wie er ist. */
+  /** Die Erkennung ist gescheitert (z. B. keine Verbindung): Der Entwurf bleibt, wie er ist, bis auf Aufnahmen, die schon erkannt sind. */
   fehler?: unknown;
 }
 
 /**
- * Beim Öffnen eines Entwurfs: Aufnahmen erkennen und die Texte an die Stelle der Platzhalter setzen. Erst jetzt, damit
- * der Melder den Text vor dem Absenden sieht (deshalb ohne `geprueft: false`) und die Erkennung im ELW nicht von
- * einem Schwung alter Aufnahmen blockiert wird. Ohne Text bleibt der Platzhalter stehen, dazu kommt ein Hinweis.
+ * Erkennt die Aufnahmen eines Entwurfs im Puffer und setzt die Texte an die Stelle der Platzhalter. Damit der Melder
+ * den Text vor dem Absenden sieht, steht er ohne `geprueft: false` im Formular. Ohne Text bleibt der Platzhalter
+ * stehen, dazu kommt ein Hinweis. Der Entwurf muss im Puffer liegen und dem Formular entsprechen.
  */
 export async function erkenneAufnahmenImEntwurf(eintrag: Eintrag, umg: Umgebung = standardUmgebung): Promise<EntwurfErgebnis> {
   let e = eintrag;
@@ -411,7 +264,7 @@ export async function erkenneAufnahmenImEntwurf(eintrag: Eintrag, umg: Umgebung 
   }
 
   const gespeichert = await aktualisiereEintrag(e.sende_id, (x) => {
-    const texte = setzeTexteEin(x, { ungeprueft: false, leereEntfernen: false });
+    const texte = setzeTexteEin(x, { leereEntfernen: false });
     return {
       ...x,
       an: texte.an,
@@ -424,77 +277,23 @@ export async function erkenneAufnahmenImEntwurf(eintrag: Eintrag, umg: Umgebung 
   return { eintrag: gespeichert ?? e };
 }
 
-export interface WarteschlangeOptionen {
-  umgebung?: Umgebung;
-  /** Nach jedem Lauf, bei dem etwas passiert ist (gesendet, abgelehnt, zum Entwurf geworden, neuer Hinweis) */
-  nachVersand?: (ergebnis: VersandErgebnis) => void;
-}
+/** Braucht das Formular die Erkennung: Aufnahmen ohne Text, oder mit Text, der noch nicht im Feld steht? */
+export const brauchtErkennung = (aufnahmen: Pick<PufferAufnahme, "text" | "eingesetzt">[]) =>
+  aufnahmen.some((a) => a.text === undefined || (!a.eingesetzt && a.text.trim() !== ""));
 
 /**
- * Verbindungszustand und Versand für die Melder-Seite. `kontext` liefert die aktuelle Anmeldung (oder `null`, solange
- * niemand angemeldet ist). `starte()` hängt die Auslöser für neue Versuche ein, `stoppe()` entfernt sie wieder.
+ * Verbindungszustand für die Melder-Seite. `starte()` hängt die Auslöser für die Prüfung ein, `stoppe()` entfernt sie
+ * wieder. Die Prüfung meldet nur, ob der ELW antwortet, und sendet nichts.
  */
-export function useWarteschlange(kontext: () => Kontext | null, optionen: WarteschlangeOptionen = {}) {
-  const basis = optionen.umgebung ?? standardUmgebung;
-  const umg: Umgebung = {
-    ...basis,
-    aktuell: (sendeId) => {
-      wirdGesendet.value = sendeId;
-      basis.aktuell?.(sendeId);
-    },
-  };
-  const laeuft = ref(false);
-  const letztesErgebnis = ref<VersandErgebnis | null>(null);
-
-  let lauf: Promise<VersandErgebnis | null> | null = null;
-  let nochmal = false;
-
-  async function einLauf(): Promise<VersandErgebnis | null> {
-    const ich = kontext();
-    if (!ich) return null;
-    // Nur ein Versand gleichzeitig über alle Tabs. Ohne Web Locks genügt die Sperre im Tab (`lauf`).
-    const arbeit = () => versendeAlle(ich, umg);
-    return navigator.locks ? navigator.locks.request(SPERRE, arbeit) : arbeit();
-  }
-
-  /** Sendet, was wartet. Ein zweiter Aufruf während eines Laufs löst danach genau einen weiteren Lauf aus. */
-  function versende(): Promise<VersandErgebnis | null> {
-    if (lauf) {
-      nochmal = true;
-      return lauf;
-    }
-    laeuft.value = true;
-    lauf = (async () => {
-      let ergebnis: VersandErgebnis | null = null;
-      do {
-        nochmal = false;
-        ergebnis = await einLauf();
-        if (ergebnis && (ergebnis.gesendet.length || ergebnis.abgelehnt || ergebnis.entwuerfe || ergebnis.hinweisNeu)) {
-          letztesErgebnis.value = ergebnis;
-          optionen.nachVersand?.(ergebnis);
-        }
-        if (ergebnis?.abgebrochen) nochmal = false;
-      } while (nochmal);
-      return ergebnis;
-    })().finally(() => {
-      lauf = null;
-      laeuft.value = false;
-    });
-    return lauf;
-  }
-
+export function useWarteschlange(umgebung: Umgebung = standardUmgebung) {
   let pruefung: Promise<boolean> | null = null;
   let nochmalPruefen = false;
 
-  /** Fragt den ELW, ob er antwortet. Bei Erfolg geht es gleich mit dem Versand weiter. */
+  /** Fragt den ELW, ob er antwortet. */
   function pruefeVerbindung(): Promise<boolean> {
     pruefung ??= (async () => {
-      const r = await rufe(umg, () => umg.api.health());
-      if ("ok" in r) {
-        await versende().catch(() => {});
-        return true;
-      }
-      return verbunden.value;
+      const r = await rufe(umgebung, () => umgebung.api.health());
+      return "ok" in r || verbunden.value;
     })().finally(() => {
       pruefung = null;
       if (nochmalPruefen) {
@@ -540,5 +339,5 @@ export function useWarteschlange(kontext: () => Kontext | null, optionen: Wartes
   const stoppe = () => aufraeumen?.();
   if (getCurrentScope()) onScopeDispose(stoppe);
 
-  return { verbunden, laeuft, letztesErgebnis, versende, pruefeVerbindung, starte, stoppe };
+  return { verbunden, pruefeVerbindung, starte, stoppe };
 }

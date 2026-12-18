@@ -81,7 +81,7 @@ uv run python ../tools/stt_bench/run.py --threads 8 [--audio ../tools/stt_bench/
 - `backend/app/models/`: SQLAlchemy-Modelle. `backend/app/schemas/`: Pydantic-Modelle der API.
 - `frontend/src/start/` (Startseite mit drei Kacheln), `frontend/src/melder/` (Handy), `frontend/src/elw/` (ELW, Desktop), `frontend/src/beobachter/` (Handy, nur lesen),
   `frontend/src/shared/` (API, `useRecorder`, `RecordButton`, `useEingang`, `useSitzung`, `NachrichtDetail`, `zugang`),
-  `melder/puffer.ts` (einzige Stelle mit IndexedDB), `melder/useWarteschlange.ts` (Verbindung und Nachreichen),
+  `melder/puffer.ts` (einzige Stelle mit IndexedDB), `melder/useWarteschlange.ts` (Verbindung, `sendeNachricht`, Erkennung der Aufnahmen im Formular; sendet nie von selbst),
   `melder/NichtUebermittelt.vue` (Liste der Einträge im Puffer), `melder/sw.ts` (Service Worker, die Melder-Seite startet
   ohne Verbindung), `melder/sw-logik.ts` (seine Entscheidungen, testbar), `frontend/build/swPlugin.ts` (schreibt die
   Dateiliste des Builds in `dist/melder/sw.js`)

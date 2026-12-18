@@ -53,8 +53,8 @@ Die Funktionen sind gebaut und automatisch getestet, aber noch nicht auf den Zie
   nicht: Standort optional über den Browser abfragen
 - Beobachter-Ansicht: Ist die Liste nach Bildschirm-aus oder App-Wechsel wieder aktuell?
 - Offline-Puffer: Funkloch nachstellen (WLAN am Handy aus bzw. Reichweite verlassen): Bleibt Android im WLAN ohne
-  Internet, oder wechselt es auf Mobilfunk und meldet „keine Verbindung“? Landet alles nach der Rückkehr im ELW?
-- Offline-Puffer: Android beendet den Tab im Hintergrund. Sind Entwurf und Warteschlange danach vollständig?
+  Internet, oder wechselt es auf Mobilfunk und meldet „keine Verbindung“? Kann der Melder die Einträge nach der Rückkehr öffnen, prüfen und absenden?
+- Offline-Puffer: Android beendet den Tab im Hintergrund. Sind Entwurf und Einträge unter „Nicht übermittelt“ danach vollständig?
 - Offline-Puffer: iPhone, Blobs in IndexedDB (Aufnahmen, Fotos) nach Neustart von Safari vorhanden?
 - Offline-Puffer: Speicherbedarf mit 10 Einträgen zu je 5 Fotos
 - Offline-Puffer, Service Worker: Registriert er sich auf Android (Chrome) und iPhone (Safari) mit der lokalen CA?

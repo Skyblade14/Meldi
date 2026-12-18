@@ -55,18 +55,7 @@ const hinweise = ref<string[]>([]);
 /** Name und Funktion für die Neuanmeldung, wenn Nachrichten einer anderen Person warten. */
 const vorbelegung = ref<{ name: string; funktion: string } | null>(null);
 
-// Solange der Server die Sitzung nicht bestätigt hat, wird nichts gesendet.
-const kontext = (): Kontext | null =>
-  me.value && me.value.rolle !== "beobachter" && !offline.value
-    ? { einsatz_uid: me.value.einsatz_uid, name: me.value.name, funktion: me.value.funktion }
-    : null;
-
-const warteschlange = useWarteschlange(kontext, {
-  nachVersand: (e) => {
-    versand.value = e;
-  },
-});
-const versand = ref<(typeof warteschlange)["letztesErgebnis"]["value"]>(null);
+const warteschlange = useWarteschlange();
 
 const nachrichten = (n: number) => `${n} ${n === 1 ? "Nachricht" : "Nachrichten"}`;
 
@@ -123,12 +112,12 @@ async function bereiteVor(m: Me) {
 }
 
 // Kommt die Verbindung zurück, entscheidet der Server, ob die Offline-Anmeldung noch gilt: Gültig, dann geht es mit
-// dem neuen `me` normal weiter (`watch(me)` sendet). Abgelaufen (401), dann erscheint der Login, der Puffer bleibt.
+// dem neuen `me` normal weiter. Abgelaufen (401), dann erscheint der Login, der Puffer bleibt.
 watch(verbunden, async (da) => {
   if (da && offline.value && !(await pruefeAnmeldung())) verbunden.value = false; // der ELW antwortet doch nicht
 });
 
-/** Nie still unter fremdem Namen senden: Nachrichten einer anderen Person werden neu angemeldet oder gelöscht. */
+/** Nie unter fremdem Namen senden: Nachrichten einer anderen Person werden neu angemeldet oder gelöscht. */
 async function frageNachFremden(m: Me) {
   const ich: Kontext = { einsatz_uid: m.einsatz_uid, name: m.name, funktion: m.funktion };
   const fremde = ordneZu(await alleEintraege(), ich).andere_person;
@@ -269,7 +258,7 @@ async function abmelden() {
     </template>
   </header>
   <p v-if="!verbunden" class="offline-leiste" role="status" data-testid="offline-leiste">
-    Keine Verbindung zum ELW, Nachrichten werden gesammelt
+    Keine Verbindung zum ELW, Nachrichten werden auf dem Handy gespeichert
   </p>
   <main v-if="geladen">
     <p v-for="h in hinweise" :key="h" class="hinweis card" role="note" data-testid="hinweis">
@@ -281,8 +270,6 @@ async function abmelden() {
       v-show="darfErfassen"
       ref="formular"
       :me="formularFuer"
-      :versende="warteschlange.versende"
-      :versand="versand"
       :puffer-stand="pufferStand"
     />
     <WeitererMelder v-if="qrOffen && darfErfassen" @schliessen="qrOffen = false" />

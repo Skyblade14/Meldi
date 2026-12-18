@@ -5,10 +5,10 @@ import { IDBFactory } from "fake-indexeddb";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api, ApiError } from "@/shared/api";
 import { bereiteFotoVor } from "@/shared/foto";
-import type { Me, Nachricht, TranscribeResult, Vorschlag } from "@/shared/types";
+import type { Me, Nachricht, NachrichtCreate, TranscribeResult, Vorschlag } from "@/shared/types";
 import MessageForm from "./MessageForm.vue";
 import { alleEintraege, type Eintrag, leereAlles, loescheEintrag, schliesse, schreibeEintrag, schreibeSitzung } from "./puffer";
-import { verbunden, type VersandErgebnis, wirdGesendet } from "./useWarteschlange";
+import { verbunden } from "./useWarteschlange";
 
 vi.mock("@/shared/api", async (original) => ({
   ...(await original<typeof import("@/shared/api")>()),
@@ -27,6 +27,8 @@ const ergebnis = (text: string, vorschlaege: Vorschlag[] = []): TranscribeResult
 const v = (name: string, score: number): Vorschlag => ({ funktion_id: name.length, name, score }) as Vorschlag;
 
 const OK = { id: 1, lfd_nr: 1, an: "ELW", eingang_at: "2026-11-08T10:00:00Z", anhaenge: [] } as unknown as Nachricht;
+/** Der ELW antwortet mit dem Text, den er bekommen hat. */
+const antwortOK = async (n: NachrichtCreate) => ({ ...OK, an: n.an, inhalt: n.inhalt });
 
 const offen: VueWrapper[] = [];
 /** Ein Formular aus einem früheren Test darf nicht in den Puffer des nächsten schreiben. */
@@ -65,9 +67,9 @@ beforeEach(() => {
   schliesse();
   globalThis.indexedDB = new IDBFactory();
   verbunden.value = true;
-  wirdGesendet.value = null;
+  vi.mocked(api.transcribe).mockReset();
   vi.mocked(api.nachrichten).mockReset().mockResolvedValue([]);
-  vi.mocked(api.sende).mockReset();
+  vi.mocked(api.sende).mockReset().mockImplementation(antwortOK);
   vi.mocked(api.ladeFotoHoch).mockReset();
   vi.mocked(bereiteFotoVor).mockReset();
   URL.createObjectURL = vi.fn(() => "blob:vorschau");
@@ -109,7 +111,6 @@ describe("Empfänger per Sprache", () => {
   });
 
   it("merkt bei der Wahl eines Vorschlags die Tastatur als Eingabeart", async () => {
-    vi.mocked(api.sende).mockResolvedValue({ id: 1, lfd_nr: 1, an: "ELW", eingang_at: "2026-11-08T10:00:00Z", anhaenge: [] } as unknown as Nachricht);
     const w = await formular();
     await sprichEmpfaenger(w, ergebnis("Etwas", [v("ELW", 60)]));
     await w.get(".vorschlaege .chip").trigger("click");
@@ -122,7 +123,6 @@ describe("Empfänger per Sprache", () => {
 
 describe("Inhalt per Sprache", () => {
   it("hängt Etappen an und sammelt die Aufnahmen", async () => {
-    vi.mocked(api.sende).mockResolvedValue({ id: 1, lfd_nr: 1, an: "ELW", eingang_at: "2026-11-08T10:00:00Z", anhaenge: [] } as unknown as Nachricht);
     const w = await formular();
     await w.get("#an").setValue("ELW");
     mikrofone(w)[1].vm.$emit("result", { ...ergebnis("Eins."), aufnahme_id: "a" });
@@ -163,7 +163,6 @@ describe("Sperre beim Absenden", () => {
   });
 
   it("gibt nach dem Absenden die Sperre frei, auch wenn das Mikrofon neu erzeugt wird", async () => {
-    vi.mocked(api.sende).mockResolvedValue({ id: 1, lfd_nr: 1, an: "ELW", eingang_at: "2026-11-08T10:00:00Z", anhaenge: [] } as unknown as Nachricht);
     const w = await gefuellt();
     await w.get("form").trigger("submit");
     await flushPromises();
@@ -186,7 +185,7 @@ describe("Fehler beim Absenden", () => {
   });
 
   it("sendet beim Wiederholen dieselbe Sende-ID", async () => {
-    vi.mocked(api.sende).mockRejectedValueOnce(new ApiError(503, "NAS weg")).mockResolvedValue(OK);
+    vi.mocked(api.sende).mockRejectedValueOnce(new ApiError(503, "NAS weg"));
     const w = await formular();
     await w.get("#an").setValue("ELW");
     await w.get("#inhalt").setValue("Wichtig");
@@ -199,7 +198,6 @@ describe("Fehler beim Absenden", () => {
   });
 
   it("verwendet für die nächste Nachricht eine neue Sende-ID", async () => {
-    vi.mocked(api.sende).mockResolvedValue({ id: 1, lfd_nr: 1, an: "ELW", eingang_at: "2026-11-08T10:00:00Z", anhaenge: [] } as unknown as Nachricht);
     const w = await formular();
     for (const text of ["Eins", "Zwei"]) {
       await w.get("#an").setValue("ELW");
@@ -223,7 +221,6 @@ describe("Fehler beim Absenden", () => {
 
 describe("Zeitangaben beim Absenden", () => {
   it("schickt abgesendet_at und uhr_handy mit und löscht den Entwurf nach der Bestätigung", async () => {
-    vi.mocked(api.sende).mockResolvedValue(OK);
     const w = await formular();
     await w.get("#an").setValue("ELW");
     await w.get("#inhalt").setValue("Text");
@@ -232,8 +229,100 @@ describe("Zeitangaben beim Absenden", () => {
     await flushPromises();
     const n = vi.mocked(api.sende).mock.calls[0][0];
     expect(n.abgesendet_at).toBeTruthy();
-    expect(n.uhr_handy).toBe(n.abgesendet_at);
+    expect(Date.parse(String(n.uhr_handy))).toBeGreaterThanOrEqual(Date.parse(String(n.abgesendet_at)));
     await puffer(0);
+  });
+});
+
+describe("Zeit der Meldung", () => {
+  // Vue ignoriert Ereignisse, die älter wirken als der Zeitpunkt, an dem der Handler angehängt wurde: Die falsche Uhr liegt in der Zukunft.
+  afterEach(() => vi.useRealTimers());
+
+  it("beginnt mit dem Druck auf das Mikrofon, nicht erst mit dem erkannten Text", async () => {
+    const w = await formular();
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2030-01-01T10:00:00.000Z"));
+    mikrofone(w)[1].vm.$emit("belegt", true); // Aufnahme beginnt
+    vi.setSystemTime(new Date("2030-01-01T10:00:20.000Z")); // 20 s sprechen, Erkennung dauert
+    mikrofone(w)[1].vm.$emit("result", ergebnis("Rauch im Keller"));
+    mikrofone(w)[1].vm.$emit("belegt", false);
+    await flushPromises();
+    await w.get("#an").setValue("ELW");
+    vi.setSystemTime(new Date("2030-01-01T10:05:00.000Z"));
+    await w.get("form").trigger("submit");
+    await flushPromises();
+    expect(vi.mocked(api.sende).mock.calls[0][0]).toMatchObject({
+      erfasst_at: "2030-01-01T10:00:00.000Z",
+      abgesendet_at: "2030-01-01T10:05:00.000Z",
+    });
+  });
+
+  it("beginnt beim Empfänger ebenfalls mit dem Druck auf das Mikrofon", async () => {
+    const w = await formular();
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2030-01-01T10:00:00.000Z"));
+    mikrofone(w)[0].vm.$emit("belegt", true);
+    vi.setSystemTime(new Date("2030-01-01T10:00:05.000Z"));
+    mikrofone(w)[0].vm.$emit("belegt", false);
+    await w.get("#an").setValue("ELW");
+    await w.get("#inhalt").setValue("Text");
+    await w.get("form").trigger("submit");
+    await flushPromises();
+    expect(vi.mocked(api.sende).mock.calls[0][0].erfasst_at).toBe("2030-01-01T10:00:00.000Z");
+  });
+
+  it("bleibt beim Speichern ohne Verbindung und beim späteren Absenden die Zeit der ersten Eingabe", async () => {
+    verbunden.value = false;
+    const w = await formular();
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2030-01-01T10:00:00.000Z"));
+    await w.get("#an").setValue("ELW");
+    await w.get("#inhalt").setValue("Text");
+    vi.setSystemTime(new Date("2030-01-01T10:01:00.000Z"));
+    await w.get("form").trigger("submit");
+    await vi.waitFor(async () => expect((await puffer(1))[0]).toMatchObject({ zustand: "wartet", erfasst_at: "2030-01-01T10:00:00.000Z" }));
+
+    vi.setSystemTime(new Date("2030-01-01T12:00:00.000Z"));
+    verbunden.value = true;
+    await flushPromises();
+    await vi.waitFor(() => expect(w.find("[data-testid=puffer-eintrag] button").exists()).toBe(true));
+    await knopf(w, "Öffnen").trigger("click");
+    await vi.waitFor(() => expect(wert(w, "#inhalt")).toBe("Text"));
+    vi.setSystemTime(new Date("2030-01-01T12:05:00.000Z"));
+    await w.get("form").trigger("submit");
+    await flushPromises();
+    expect(vi.mocked(api.sende).mock.calls[0][0]).toMatchObject({
+      erfasst_at: "2030-01-01T10:00:00.000Z",
+      abgesendet_at: "2030-01-01T10:01:00.000Z", // der erste Versuch, nicht der von jetzt
+      uhr_handy: "2030-01-01T12:05:00.000Z",
+    });
+  });
+});
+
+describe("Liste „Gesendet“", () => {
+  const nachricht = (n: Partial<Nachricht>) =>
+    ({ id: 1, lfd_nr: 1, an: "ELW", inhalt: "Text", eingang_at: "2026-12-17T10:30:00Z", erfasst_at: "2026-12-17T10:00:00Z", nachgereicht: false, anhaenge: [], ...n }) as Nachricht;
+  const zeit = (iso: string) => new Intl.DateTimeFormat("de-DE", { hour: "2-digit", minute: "2-digit", second: "2-digit" }).format(new Date(iso));
+
+  it("zeigt die Zeit der Aufnahme, bei nachgereichten Nachrichten dahinter den Eingang", async () => {
+    vi.mocked(api.nachrichten).mockResolvedValue([
+      nachricht({ id: 2, lfd_nr: 2, nachgereicht: true }),
+      nachricht({ id: 1, lfd_nr: 1, eingang_at: "2026-12-17T10:00:02Z" }),
+    ]);
+    const w = await formular();
+    await vi.waitFor(() => expect(w.findAll(".gesendet article")).toHaveLength(2));
+    const [nachgereicht, normal] = w.findAll(".gesendet article");
+    expect(nachgereicht.get("[data-testid=gesendet-zeit]").text()).toBe(`aufgenommen ${zeit("2026-12-17T10:00:00Z")}`);
+    expect(nachgereicht.text()).toContain(`Eingang ${zeit("2026-12-17T10:30:00Z")}`);
+    expect(normal.get("[data-testid=gesendet-zeit]").text()).toBe(`aufgenommen ${zeit("2026-12-17T10:00:00Z")}`);
+    expect(normal.text()).not.toContain("Eingang");
+  });
+
+  it("fällt ohne Zeit der Aufnahme auf den Eingang zurück", async () => {
+    vi.mocked(api.nachrichten).mockResolvedValue([nachricht({ erfasst_at: null })]);
+    const w = await formular();
+    await vi.waitFor(() => expect(w.findAll(".gesendet article")).toHaveLength(1));
+    expect(w.get("[data-testid=gesendet-zeit]").text()).toBe(`Eingang ${zeit("2026-12-17T10:30:00Z")}`);
   });
 });
 
@@ -289,7 +378,7 @@ describe("Absenden ohne Verbindung", () => {
     expect(e.abgesendet_at).toBeTruthy();
     expect(wert(w, "#an")).toBe("");
     expect(wert(w, "#inhalt")).toBe("");
-    expect(w.get("[data-testid=meldung]").text()).toContain("Gespeichert, wird gesendet, sobald das ELW erreichbar ist");
+    expect(w.get("[data-testid=meldung]").text()).toContain("Sobald das ELW erreichbar ist: unter „Nicht übermittelt“ öffnen, prüfen und absenden.");
     // und erscheint in der Liste
     expect(w.get("[data-testid=puffer-eintrag]").attributes("data-zustand")).toBe("wartet");
   });
@@ -352,17 +441,122 @@ describe("Absenden ohne Verbindung", () => {
     ]);
   });
 
-  it("schickt auch mit Verbindung über die Warteschlange, solange eine Aufnahme nicht erkannt ist", async () => {
-    const versende = vi.fn().mockResolvedValue(null);
-    const w = await formular({ versende });
+  it("erkennt mit Verbindung erst die Aufnahme und sendet dabei nichts: Der Melder prüft den Text und sendet erneut", async () => {
+    vi.mocked(api.transcribe).mockResolvedValue(ergebnis("Rauch"));
+    const w = await formular();
+    await w.get("#an").setValue("ELW");
+    mikrofone(w)[1].vm.$emit("aufgenommen", blob("audio"), "roh");
+    await flushPromises();
+    expect(wert(w, "#inhalt")).toBe("[Aufnahme 1]");
+    await w.get("form").trigger("submit");
+    await vi.waitFor(() => expect(wert(w, "#inhalt")).toBe("Rauch"));
+    await flushPromises();
+    expect(api.transcribe).toHaveBeenCalledOnce();
+    expect(api.sende).not.toHaveBeenCalled();
+    expect(w.get("[data-testid=absende-hinweis]").text()).toBe("Text erkannt, bitte prüfen und erneut absenden");
+    expect(await puffer(1)).toMatchObject([{ zustand: "entwurf", inhalt: "Rauch" }]);
+
+    await w.get("form").trigger("submit");
+    await flushPromises();
+    expect(api.sende).toHaveBeenCalledOnce();
+    expect(vi.mocked(api.sende).mock.calls[0][0]).toMatchObject({
+      inhalt: "Rauch",
+      anhaenge: ["a1"],
+      anhaenge_streng: true,
+      eingabe: { inhalt: { art: "sprache", rohtext: "Rauch", modell: "m" } },
+    });
+    expect(vi.mocked(api.sende).mock.calls[0][0].eingabe.inhalt).not.toHaveProperty("geprueft");
+    expect(w.find("[data-testid=absende-hinweis]").exists()).toBe(false);
+    await puffer(0);
+  });
+
+  it("speichert beim Absenden, wenn die Erkennung keine Verbindung bekommt, und sendet nichts", async () => {
+    vi.mocked(api.transcribe).mockRejectedValue(new ApiError(0, "Keine Verbindung zum ELW"));
+    const w = await formular();
     await w.get("#an").setValue("ELW");
     mikrofone(w)[1].vm.$emit("aufgenommen", blob("audio"), "roh");
     await flushPromises();
     await w.get("form").trigger("submit");
     await flushPromises();
     expect(api.sende).not.toHaveBeenCalled();
-    await vi.waitFor(() => expect(versende).toHaveBeenCalled());
     await vi.waitFor(async () => expect((await puffer(1))[0].zustand).toBe("wartet"));
+    expect(w.get("[data-testid=meldung]").text()).toContain("öffnen, prüfen und absenden");
+    expect(verbunden.value).toBe(false);
+  });
+
+  it("zeigt einen Fehler der Erkennung am Formular und sendet nichts", async () => {
+    vi.mocked(api.transcribe).mockRejectedValue(new ApiError(503, "Spracherkennung nicht verfügbar"));
+    const w = await formular();
+    await w.get("#an").setValue("ELW");
+    mikrofone(w)[1].vm.$emit("aufgenommen", blob("audio"), "roh");
+    await flushPromises();
+    await w.get("form").trigger("submit");
+    await vi.waitFor(() => expect(w.get("p.fehler").text()).toContain("Spracherkennung nicht verfügbar"));
+    expect(api.sende).not.toHaveBeenCalled();
+    expect(wert(w, "#inhalt")).toBe("[Aufnahme 1]");
+    await vi.waitFor(() => expect(w.get("button.primary").attributes("disabled")).toBeUndefined());
+  });
+
+  it("erkennt bei der Rückkehr der Verbindung die Aufnahmen im Formular und sendet nichts", async () => {
+    verbunden.value = false;
+    vi.mocked(api.transcribe).mockResolvedValue(ergebnis("Rauch"));
+    const w = await formular();
+    await w.get("#an").setValue("ELW");
+    mikrofone(w)[1].vm.$emit("aufgenommen", blob("audio"), "roh");
+    await flushPromises();
+    expect(api.transcribe).not.toHaveBeenCalled();
+
+    verbunden.value = true;
+    await vi.waitFor(() => expect(wert(w, "#inhalt")).toBe("Rauch"));
+    await flushPromises();
+    expect(api.sende).not.toHaveBeenCalled();
+    expect(await puffer(1)).toMatchObject([{ zustand: "entwurf", inhalt: "Rauch" }]);
+  });
+
+  it("verliert bei der Erkennung nach der Rückkehr nicht, was zuletzt getippt wurde", async () => {
+    verbunden.value = false;
+    vi.mocked(api.transcribe).mockResolvedValue(ergebnis("Rauch"));
+    const w = await formular();
+    mikrofone(w)[1].vm.$emit("aufgenommen", blob("audio"), "roh");
+    await flushPromises();
+    await w.get("#an").setValue("Einsatzleitung"); // noch nicht im Puffer (Verzögerung)
+    verbunden.value = true;
+    await vi.waitFor(() => expect(wert(w, "#inhalt")).toBe("Rauch"));
+    expect(wert(w, "#an")).toBe("Einsatzleitung");
+  });
+
+  it("entfernt den Platzhalter einer leeren Aufnahme erst beim Absenden", async () => {
+    vi.mocked(api.transcribe).mockResolvedValue({ ...ergebnis(""), aufnahme_id: null });
+    const w = await formular();
+    await w.get("#an").setValue("ELW");
+    await w.get("#inhalt").setValue("Lage:");
+    mikrofone(w)[1].vm.$emit("aufgenommen", blob("audio"), "roh");
+    await flushPromises();
+    expect(wert(w, "#inhalt")).toBe("Lage: [Aufnahme 1]");
+    await w.get("form").trigger("submit"); // erkennt: nichts verstanden
+    await vi.waitFor(() => expect(w.get("[data-testid=entwurf-hinweis]").text()).toBe("Aufnahme 1 nicht erkannt, bitte prüfen"));
+    expect(wert(w, "#inhalt")).toBe("Lage: [Aufnahme 1]");
+    expect(api.sende).not.toHaveBeenCalled();
+
+    await vi.waitFor(() => expect(w.get("button.primary").attributes("disabled")).toBeUndefined());
+    await w.get("form").trigger("submit");
+    await vi.waitFor(() => expect(api.sende).toHaveBeenCalled());
+    expect(vi.mocked(api.sende).mock.calls[0][0]).toMatchObject({ inhalt: "Lage:", anhaenge: [] });
+  });
+
+  it("sendet nicht, wenn nach dem Entfernen des Platzhalters der Inhalt leer ist", async () => {
+    vi.mocked(api.transcribe).mockResolvedValue({ ...ergebnis(""), aufnahme_id: null });
+    const w = await formular();
+    await w.get("#an").setValue("ELW");
+    mikrofone(w)[1].vm.$emit("aufgenommen", blob("audio"), "roh");
+    await flushPromises();
+    await w.get("form").trigger("submit");
+    await vi.waitFor(() => expect(w.find("[data-testid=entwurf-hinweis]").exists()).toBe(true));
+    await vi.waitFor(() => expect(w.get("button.primary").attributes("disabled")).toBeUndefined());
+    await w.get("form").trigger("submit");
+    await vi.waitFor(() => expect(w.get("p.fehler").text()).toContain("Der Inhalt fehlt"));
+    expect(api.sende).not.toHaveBeenCalled();
+    expect(wert(w, "#inhalt")).toBe("");
   });
 
   it("behält ein Foto im Puffer, wenn der Upload keine Antwort bekommt, ohne Fehler und Sperre", async () => {
@@ -433,15 +627,117 @@ describe("Liste „Nicht übermittelt“", () => {
   });
 
   it("sendet einen geöffneten Eintrag mit seiner Sende-ID und löscht ihn danach", async () => {
-    vi.mocked(api.sende).mockResolvedValue(OK);
     await schreibeEintrag(eintrag("a"));
     const w = await formular();
     await w.findAll("[data-testid=puffer-eintrag] button").find((b) => b.text() === "Öffnen")!.trigger("click");
     await vi.waitFor(() => expect(wert(w, "#inhalt")).toBe("Aus dem Funkloch"));
     await w.get("form").trigger("submit");
     await flushPromises();
-    expect(vi.mocked(api.sende).mock.calls[0][0]).toMatchObject({ sende_id: "a", erfasst_at: "2026-12-17T11:00:00Z" });
+    // Die Zeit der ersten Aufnahme und des ersten Absendens bleiben, auch wenn erst jetzt gesendet wird.
+    expect(vi.mocked(api.sende).mock.calls[0][0]).toMatchObject({
+      sende_id: "a",
+      erfasst_at: "2026-12-17T11:00:00Z",
+      abgesendet_at: "2026-12-17T11:05:00Z",
+    });
     await puffer(0);
+  });
+
+  it("sendet nichts von selbst, auch nicht bei der Rückkehr der Verbindung oder beim Start", async () => {
+    verbunden.value = false;
+    await schreibeEintrag(eintrag("a"));
+    await schreibeEintrag(eintrag("b", { zustand: "entwurf" }));
+    const w = await formular();
+    verbunden.value = true;
+    await flushPromises();
+    expect(api.sende).not.toHaveBeenCalled();
+    expect(api.transcribe).not.toHaveBeenCalled();
+    expect(api.ladeFotoHoch).not.toHaveBeenCalled();
+    expect(w.findAll("[data-testid=puffer-eintrag]")).toHaveLength(2);
+  });
+
+  it("zeigt die Zeit der Aufnahme und keinen Knopf „Jetzt senden“", async () => {
+    await schreibeEintrag(eintrag("a"));
+    const w = await formular();
+    expect(w.get("[data-testid=puffer-eintrag]").text()).toContain("Nicht gesendet · aufgenommen");
+    expect(w.get("[data-testid=puffer-eintrag]").text()).not.toContain("abgesendet");
+    expect(w.findAll("button").some((b) => b.text() === "Jetzt senden")).toBe(false);
+  });
+
+  it("öffnet einen Eintrag mit unerkannter Aufnahme, erkennt sie im Formular und sendet erst nach dem Absenden", async () => {
+    vi.mocked(api.transcribe).mockResolvedValue(ergebnis("Rauch"));
+    await schreibeEintrag(eintrag("a", { inhalt: "Lage: [Aufnahme 1]", aufnahmen: [{ nr: 1, feld: "inhalt", blob: blob("x"), spur: "roh" }] }));
+    const w = await formular();
+    await knopf(w, "Öffnen").trigger("click");
+    await vi.waitFor(() => expect(wert(w, "#inhalt")).toBe("Lage: Rauch"));
+    await flushPromises();
+    expect(api.sende).not.toHaveBeenCalled();
+
+    await w.get("#inhalt").setValue("Lage: Rauch, bearbeitet");
+    await w.get("form").trigger("submit");
+    await flushPromises();
+    expect(vi.mocked(api.sende).mock.calls[0][0]).toMatchObject({
+      sende_id: "a",
+      inhalt: "Lage: Rauch, bearbeitet",
+      erfasst_at: "2026-12-17T11:00:00Z",
+      abgesendet_at: "2026-12-17T11:05:00Z",
+      anhaenge: ["a1"],
+    });
+    await puffer(0);
+  });
+
+  it("holt Text einer Aufnahme nach, den ein wartender Eintrag der Vorversion schon hatte", async () => {
+    await schreibeEintrag(
+      eintrag("a", {
+        inhalt: "Lage: [Aufnahme 1]",
+        aufnahmen: [{ nr: 1, feld: "inhalt", blob: blob("x"), spur: "roh", text: "Rauch", aufnahme_id: "alt" }],
+      }),
+    );
+    const w = await formular();
+    await knopf(w, "Öffnen").trigger("click");
+    await vi.waitFor(() => expect(wert(w, "#inhalt")).toBe("Lage: Rauch"));
+    expect(api.transcribe).not.toHaveBeenCalled();
+    expect(api.sende).not.toHaveBeenCalled();
+  });
+
+  it("speichert einen geöffneten Eintrag wieder als „wartet“, wenn beim Absenden die Verbindung abbricht", async () => {
+    vi.mocked(api.sende).mockRejectedValue(new ApiError(0, "Keine Verbindung zum ELW"));
+    await schreibeEintrag(eintrag("a"));
+    const w = await formular();
+    await knopf(w, "Öffnen").trigger("click");
+    await vi.waitFor(() => expect(wert(w, "#inhalt")).toBe("Aus dem Funkloch"));
+    await w.get("form").trigger("submit");
+    await flushPromises();
+    const [e] = await puffer(1);
+    await vi.waitFor(async () => expect((await alleEintraege())[0].zustand).toBe("wartet"));
+    expect(e).toMatchObject({ sende_id: "a", erfasst_at: "2026-12-17T11:00:00Z", abgesendet_at: "2026-12-17T11:05:00Z" });
+    expect(w.get("[data-testid=meldung]").text()).toContain("öffnen, prüfen und absenden");
+    expect(api.sende).toHaveBeenCalledOnce(); // und danach nichts mehr von selbst
+    verbunden.value = true;
+    await flushPromises();
+    expect(api.sende).toHaveBeenCalledOnce();
+  });
+
+  it("weist darauf hin, wenn der ELW die Nachricht schon mit anderem Text hat", async () => {
+    vi.mocked(api.sende).mockResolvedValue({ ...OK, lfd_nr: 7, an: "Einsatzleitung", inhalt: "Alter Text" });
+    await schreibeEintrag(eintrag("a"));
+    const w = await formular();
+    await knopf(w, "Öffnen").trigger("click");
+    await vi.waitFor(() => expect(wert(w, "#inhalt")).toBe("Aus dem Funkloch"));
+    await w.get("form").trigger("submit");
+    await flushPromises();
+    expect(w.get("[data-testid=bestaetigung-hinweis]").text()).toBe("Bereits als Nr. 7 übermittelt. Änderungen bitte als neue Nachricht senden.");
+  });
+
+  it("zeigt keinen Hinweis, wenn der ELW denselben Text hat", async () => {
+    vi.mocked(api.sende).mockResolvedValue({ ...OK, an: "Einsatzleitung", inhalt: "Aus dem Funkloch" });
+    await schreibeEintrag(eintrag("a"));
+    const w = await formular();
+    await knopf(w, "Öffnen").trigger("click");
+    await vi.waitFor(() => expect(wert(w, "#inhalt")).toBe("Aus dem Funkloch"));
+    await w.get("form").trigger("submit");
+    await flushPromises();
+    expect(w.find(".ok").exists()).toBe(true);
+    expect(w.find("[data-testid=bestaetigung-hinweis]").exists()).toBe(false);
   });
 
   it("löscht aus der Liste erst nach Rückfrage", async () => {
@@ -456,15 +752,6 @@ describe("Liste „Nicht übermittelt“", () => {
     expect(w.find("[data-testid=puffer-eintrag]").exists()).toBe(false);
   });
 
-  it("bestätigt einen Versand der Warteschlange und lädt die Listen neu", async () => {
-    const w = await formular();
-    vi.mocked(api.nachrichten).mockClear();
-    const ergebnis = { gesendet: [{ lfd_nr: 17 }, { lfd_nr: 18 }], abgelehnt: 0, entwuerfe: 0, offen: 0, abgebrochen: null } as unknown as VersandErgebnis;
-    await w.setProps({ versand: ergebnis });
-    await flushPromises();
-    expect(w.get("[data-testid=meldung]").text()).toContain("2 Nachrichten nachgereicht (Nr. 17, 18)");
-    expect(api.nachrichten).toHaveBeenCalled();
-  });
 });
 
 // --- Nachbesserungen aus dem Review ---
@@ -498,7 +785,6 @@ describe("Uploads und Absenden gehören zusammen", () => {
   it("schickt die Sende-ID des Formulars bei Foto und Mikrofon mit und sendet streng mit derselben", async () => {
     vi.mocked(bereiteFotoVor).mockResolvedValue({ blob: blob("jpeg") });
     vi.mocked(api.ladeFotoHoch).mockResolvedValue({ foto_id: "f1", breite: 1, hoehe: 1 });
-    vi.mocked(api.sende).mockResolvedValue(OK);
     const w = await formular();
     const id = mikrofone(w)[1].props("sendeId") as string;
     expect(id).toMatch(/^[0-9a-f]{32}$/);
@@ -513,36 +799,47 @@ describe("Uploads und Absenden gehören zusammen", () => {
     expect(mikrofone(w)[1].props("sendeId")).not.toBe(id); // das nächste Formular hat eine neue
   });
 
-  it("macht bei 409 (Anhänge fehlen auf dem ELW) einen wartenden Eintrag mit derselben Sende-ID und stößt den Versand an", async () => {
-    vi.mocked(api.sende).mockRejectedValue(new ApiError(409, "Anhänge nicht auf dem ELW", ["f1"]));
-    const versende = vi.fn().mockResolvedValue(null);
-    const w = await formular({ versende });
+  it("lädt bei 409 (Anhänge fehlen auf dem ELW) Foto neu hoch und sendet im selben Tipp erneut", async () => {
+    vi.mocked(bereiteFotoVor).mockResolvedValue({ blob: blob("jpeg") });
+    vi.mocked(api.ladeFotoHoch)
+      .mockResolvedValueOnce({ foto_id: "f1", breite: 1, hoehe: 1 })
+      .mockResolvedValueOnce({ foto_id: "f2", breite: 1, hoehe: 1 });
+    vi.mocked(api.sende).mockRejectedValueOnce(new ApiError(409, "Anhänge nicht auf dem ELW", ["f1"]));
+    const w = await formular();
     const id = mikrofone(w)[1].props("sendeId") as string;
     await w.get("#an").setValue("ELW");
-    await w.get("#inhalt").setValue("Text");
+    await w.get("#inhalt").setValue("Mit Foto");
+    await waehleFoto(w);
     await w.get("form").trigger("submit");
     await flushPromises();
-    await vi.waitFor(() => expect(versende).toHaveBeenCalled());
-    const [e] = await puffer(1);
-    expect(e).toMatchObject({ sende_id: id, zustand: "wartet", an: "ELW", inhalt: "Text" });
-    expect(wert(w, "#inhalt")).toBe(""); // das Formular ist frei
+    expect(vi.mocked(api.sende).mock.calls.map((c) => [c[0].anhaenge, c[0].anhaenge_streng, c[0].sende_id])).toEqual([
+      [["f1"], true, id],
+      [["f2"], true, id],
+    ]);
     expect(w.find(".fehler").exists()).toBe(false);
-    expect(w.get("[data-testid=meldung]").text()).toContain("erneut");
+    expect(w.get(".ok").text()).toContain("Nachricht Nr. 1 übermittelt");
+    await puffer(0);
   });
 
-  it("zeigt nach dem Nachreichen, dass Anhänge nicht angekommen sind", async () => {
+  it("übernimmt neue Upload-IDs auch nach einem Fehler: Ein erneutes Absenden lädt das Foto nicht noch einmal hoch", async () => {
+    vi.mocked(bereiteFotoVor).mockResolvedValue({ blob: blob("jpeg") });
+    vi.mocked(api.ladeFotoHoch)
+      .mockResolvedValueOnce({ foto_id: "f1", breite: 1, hoehe: 1 })
+      .mockResolvedValueOnce({ foto_id: "f2", breite: 1, hoehe: 1 });
+    vi.mocked(api.sende)
+      .mockRejectedValueOnce(new ApiError(409, "Anhänge nicht auf dem ELW", ["f1"]))
+      .mockRejectedValueOnce(new ApiError(503, "NAS weg"));
     const w = await formular();
-    const ergebnis = {
-      gesendet: [{ lfd_nr: 17, fehlende_anhaenge: 1 }, { lfd_nr: 18 }],
-      abgelehnt: 0,
-      entwuerfe: 0,
-      offen: 0,
-      abgebrochen: null,
-    } as unknown as VersandErgebnis;
-    await w.setProps({ versand: ergebnis });
+    await w.get("#an").setValue("ELW");
+    await w.get("#inhalt").setValue("Mit Foto");
+    await waehleFoto(w);
+    await w.get("form").trigger("submit");
     await flushPromises();
-    expect(w.get("[data-testid=meldung]").text()).toContain("2 Nachrichten nachgereicht (Nr. 17, 18)");
-    expect(w.get("[data-testid=meldung-fehlende]").text()).toContain("1 Aufnahme oder Foto bei Nr. 17");
+    expect(w.get("p.fehler").text()).toContain("NAS weg");
+    await w.get("form").trigger("submit");
+    await flushPromises();
+    expect(api.ladeFotoHoch).toHaveBeenCalledTimes(2);
+    expect(vi.mocked(api.sende).mock.calls.map((c) => c[0].anhaenge)).toEqual([["f1"], ["f2"], ["f2"]]);
   });
 });
 
@@ -567,22 +864,6 @@ describe("Eintrag öffnen", () => {
     await schreibeEintrag(wartend("a", { inhalt: "Frisch aus dem Puffer" }));
     await knopf(w, "Öffnen").trigger("click");
     await vi.waitFor(() => expect(wert(w, "#inhalt")).toBe("Frisch aus dem Puffer"));
-  });
-
-  it("lässt einen Eintrag nicht öffnen oder löschen, den die Warteschlange gerade sendet", async () => {
-    await schreibeEintrag(wartend("a"));
-    await schreibeEintrag(wartend("b", { abgesendet_at: "2026-12-17T11:06:00Z" }));
-    const w = await formular();
-    wirdGesendet.value = "a";
-    await flushPromises();
-    const [zeileA, zeileB] = w.findAll("[data-testid=puffer-eintrag]");
-    const gesperrt = (zeile: typeof zeileA) => zeile.findAll("button").map((b) => b.attributes("disabled") !== undefined);
-    expect(gesperrt(zeileA)).toEqual([true, true, true]);
-    expect(zeileA.text()).toContain("Wird gerade gesendet");
-    expect(gesperrt(zeileB)).toEqual([false, false, false]);
-    wirdGesendet.value = null;
-    await flushPromises();
-    expect(gesperrt(w.findAll("[data-testid=puffer-eintrag]")[0])).toEqual([false, false, false]);
   });
 
   it("öffnet nicht, solange ein Foto vorbereitet wird, und sagt warum", async () => {

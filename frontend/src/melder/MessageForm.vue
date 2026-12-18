@@ -18,23 +18,18 @@ import {
   schreibeEntwurf,
 } from "./puffer";
 import {
+  brauchtErkennung,
   erkenneAufnahmenImEntwurf,
-  formatiereFehlende,
-  formatiereNachgereicht,
   type Kontext,
   platzhalter,
+  sendeNachricht,
+  setzeTexteEin,
   verbunden,
-  type VersandErgebnis,
-  wirdGesendet,
   zuordnung,
 } from "./useWarteschlange";
 
 const props = defineProps<{
   me: Me;
-  /** Stößt den Versand der Warteschlange an (aus `useWarteschlange`) */
-  versende?: () => Promise<unknown>;
-  /** Ergebnis des letzten Versands der Warteschlange: Bestätigung zeigen, Listen neu laden */
-  versand?: VersandErgebnis | null;
   /** Zählt hoch, wenn die App den Puffer verändert hat (aufgeräumt, gelöscht): Liste neu laden */
   pufferStand?: number;
 }>();
@@ -45,9 +40,9 @@ const MAX_FOTOS = 5; // wie MELDI_MAX_FOTOS im Backend
 /** Wartezeit nach der letzten Änderung, bevor der Entwurf in den Puffer geschrieben wird. */
 const SPEICHER_VERZOEGERUNG_MS = 500;
 
-const MELDUNG_GESPEICHERT = "Gespeichert, wird gesendet, sobald das ELW erreichbar ist";
-const MELDUNG_WIRD_ERKANNT = "Gespeichert, die Aufnahmen werden erkannt und die Nachricht wird gesendet";
-const MELDUNG_ANHAENGE_ERNEUT = "Gespeichert, Aufnahmen und Fotos werden erneut zum ELW übertragen und die Nachricht wird gesendet";
+const MELDUNG_GESPEICHERT = "Gespeichert. Sobald das ELW erreichbar ist: unter „Nicht übermittelt“ öffnen, prüfen und absenden.";
+const HINWEIS_PRUEFEN = "Text erkannt, bitte prüfen und erneut absenden";
+const HINWEIS_NICHT_ERKANNT = "Aufnahmen konnten nicht erkannt werden, bitte erneut versuchen";
 
 type PufferAufnahme = Eintrag["aufnahmen"][number];
 
@@ -72,14 +67,19 @@ const vorschlaege = ref<Vorschlag[]>([]);
  * `shallowRef`: Die Einträge werden ersetzt, nie verändert, und dürfen nicht als Proxy in IndexedDB landen.
  */
 const aufnahmen = shallowRef<PufferAufnahme[]>([]);
+/** Erste Aufnahme oder Eingabe. Auf dem ELW zählt sie als Zeit der Meldung, auch wenn sie später ankommt. */
 let erfasstAt: string | null = null;
+/** Erster Tipp auf „Absenden“, der zum Versuch wurde. Bleibt, auch wenn der Eintrag erneut geöffnet wird. */
+let abgesendetAt: string | null = null;
 const sendet = ref(false);
 const erkennt = ref(false); // Aufnahmen eines geöffneten Entwurfs werden gerade erkannt
 const fehler = ref<string | null>(null);
 const bestaetigung = ref<Nachricht | null>(null);
 const meldung = ref<string | null>(null);
-/** Anhänge, die beim Nachreichen nicht angekommen sind (Plan 2.2) */
-const meldungFehlende = ref<string | null>(null);
+/** Zur Bestätigung: Die Sende-ID war dem ELW schon bekannt, die Nachricht liegt mit anderem Text dort. */
+const bestaetigungHinweis = ref<string | null>(null);
+/** Unter dem Knopf „Absenden“: Es ging nichts raus, der Melder muss etwas tun. */
+const absendeHinweis = ref<string | null>(null);
 /** Der Entwurf lässt sich auf dem Handy nicht sichern (z. B. Speicher voll) */
 const speicherFehler = ref(false);
 const oeffnet = ref(false); // ein Eintrag wird gerade ins Formular geladen
@@ -106,8 +106,6 @@ const kontext = (): Kontext => ({ einsatz_uid: props.me.einsatz_uid, name: props
 
 /** Nur Empfänger, an die in dieser Anmeldung schon gesendet wurde – neueste zuerst, ohne Doppelte. */
 const empfaenger = computed(() => [...new Set(gesendet.value.map((n) => n.an))].filter((an) => an !== props.me.funktion));
-/** Aufnahmen ohne Text im Feld oder Fotos ohne Upload: Das Absenden geht über die Warteschlange. */
-const offeneAnhaenge = computed(() => aufnahmen.value.some((a) => !a.eingesetzt) || fotos.value.some((f) => f.foto && !f.id));
 /** Warum nicht abgesendet werden kann, obwohl die Felder gefüllt sind. Unter Stress muss das am Knopf stehen. */
 const sperrGrund = computed(() => {
   if (spracheBelegt.an || spracheBelegt.inhalt) return "Spracheingabe läuft. Bitte warten, bis der Text erkannt ist.";
@@ -172,24 +170,17 @@ watch(
 );
 watch(() => props.pufferStand, ladeListe);
 // Ohne Verbindung gibt es für „An“ Knöpfe mit den Funktionen des Einsatzes, aus dem Puffer.
-watch(verbunden, (da) => {
-  if (!da) void ladeFunktionen();
-  else
-    for (const f of fotos.value) if (f.foto && !f.id && !f.laedt && !f.fehler) void ladeFotoHoch(f);
-}, { immediate: true });
 watch(
-  () => props.versand,
-  (v) => {
-    if (!v) return;
-    const text = formatiereNachgereicht(v.gesendet);
-    if (text) {
-      meldung.value = text;
-      meldungFehlende.value = formatiereFehlende(v.gesendet);
-      bestaetigung.value = null;
-    }
-    void ladeGesendet(false);
-    void ladeListe();
+  verbunden,
+  (da) => {
+    if (!da) return void ladeFunktionen();
+    for (const f of fotos.value) if (f.foto && !f.id && !f.laedt && !f.fehler) void ladeFotoHoch(f);
+    // Aufnahmen, die ohne Verbindung entstanden sind, werden erkannt, sobald das ELW antwortet. Gesendet wird nichts:
+    // Der Melder sieht den Text erst im Formular und tippt dann selbst auf „Absenden“.
+    const frei = !erkennt.value && !sendet.value && !oeffnet.value && !spracheBelegt.an && !spracheBelegt.inhalt;
+    if (frei && brauchtErkennung(aufnahmen.value)) void erkenneImFormular().then(zeigeErkennungsfehler);
   },
+  { immediate: true },
 );
 onUnmounted(() => {
   // Kein Speichern mehr: Wer sich abmeldet, will nichts zurücklassen.
@@ -202,6 +193,12 @@ onUnmounted(() => {
 
 function beginne() {
   erfasstAt ??= new Date().toISOString();
+}
+
+/** Die Zeit der Meldung beginnt mit dem Druck auf das Mikrofon, nicht erst mit dem erkannten Text. */
+function beiBelegt(feld: Feld, belegt: boolean) {
+  spracheBelegt[feld] = belegt;
+  if (belegt) beginne();
 }
 
 // --- Entwurf im Puffer ---
@@ -219,6 +216,21 @@ function seriell<T>(arbeit: () => Promise<T>): Promise<T> {
 const hatInhalt = () =>
   !!form.an.trim() || !!form.inhalt.trim() || aufnahmen.value.length > 0 || fotos.value.some((f) => f.foto);
 
+/** Die Fotos des Formulars, so wie sie in den Puffer und zum Absenden gehen. */
+const fotoDaten = (liste: FotoEintrag[]): Eintrag["fotos"] =>
+  liste.flatMap((f) =>
+    f.foto
+      ? [
+          {
+            blob: f.foto.blob,
+            ...(f.foto.gps ? { gps: { lat: f.foto.gps.lat, lon: f.foto.gps.lon } } : {}),
+            ...(f.foto.aufgenommenAt ? { aufgenommenAt: f.foto.aufgenommenAt } : {}),
+            ...(f.id ? { foto_id: f.id } : {}),
+          },
+        ]
+      : [],
+  );
+
 function baueEintrag(zustand: Eintrag["zustand"], extra: Partial<Eintrag> = {}): Eintrag {
   return {
     sende_id: sendeId.value,
@@ -230,19 +242,9 @@ function baueEintrag(zustand: Eintrag["zustand"], extra: Partial<Eintrag> = {}):
     // Als einfache Kopie: Vue-Proxys lassen sich nicht in IndexedDB schreiben.
     eingabe: JSON.parse(JSON.stringify(eingabe)),
     aufnahmen: aufnahmen.value,
-    fotos: fotos.value.flatMap((f) =>
-      f.foto
-        ? [
-            {
-              blob: f.foto.blob,
-              ...(f.foto.gps ? { gps: { lat: f.foto.gps.lat, lon: f.foto.gps.lon } } : {}),
-              ...(f.foto.aufgenommenAt ? { aufgenommenAt: f.foto.aufgenommenAt } : {}),
-              ...(f.id ? { foto_id: f.id } : {}),
-            },
-          ]
-        : [],
-    ),
+    fotos: fotoDaten(fotos.value),
     erfasst_at: erfasstAt ?? new Date().toISOString(),
+    ...(abgesendetAt ? { abgesendet_at: abgesendetAt } : {}),
     aktualisiert_at: "",
     ...extra,
   };
@@ -445,15 +447,20 @@ function waehleEmpfaenger(name: string) {
 
 // --- Absenden ---
 
+const meldungVon = (e: unknown) => (e instanceof Error ? e.message : String(e));
+const keineVerbindung = (e: unknown) => e instanceof ApiError && e.status === 0;
+const sitzungAbgelaufen = (e: unknown) => e instanceof ApiError && e.status === 401;
+
 /**
- * Speichert das Formular als „wartet“ und gibt es frei. Der Versand folgt, sobald das ELW erreichbar ist.
- * Das Formular wird zuerst und ohne Warten zurückgesetzt (neue Sende-ID): Ein `pagehide` während des Schreibens würde
- * sonst unter der alten Sende-ID einen Entwurf speichern.
+ * Speichert das Formular als „wartet“ und gibt es frei. Gesendet wird erst, wenn der Melder den Eintrag später öffnet,
+ * prüft und selbst absendet. Das Formular wird zuerst und ohne Warten zurückgesetzt (neue Sende-ID): Ein `pagehide`
+ * während des Schreibens würde sonst unter der alten Sende-ID einen Entwurf speichern.
  */
-async function stelleInWarteschlange(abgesendetAt: string, grund: "offline" | "anhaenge" = "offline") {
+async function stelleInWarteschlange() {
   clearTimeout(speicherTimer);
   if (geschlossen) return;
-  const eintrag = baueEintrag("wartet", { abgesendet_at: abgesendetAt });
+  abgesendetAt ??= new Date().toISOString();
+  const eintrag = baueEintrag("wartet");
   zuruecksetzen();
   try {
     await seriell(() => schreibeEintrag(eintrag));
@@ -464,64 +471,90 @@ async function stelleInWarteschlange(abgesendetAt: string, grund: "offline" | "a
     return;
   }
   void bittePersistenz();
-  const online = verbunden.value;
-  meldung.value = grund === "anhaenge" ? MELDUNG_ANHAENGE_ERNEUT : online ? MELDUNG_WIRD_ERKANNT : MELDUNG_GESPEICHERT;
-  meldungFehlende.value = null;
+  meldung.value = MELDUNG_GESPEICHERT;
   bestaetigung.value = null;
   void ladeListe();
   window.scrollTo({ top: 0, behavior: "smooth" });
-  if (online) void props.versende?.();
 }
 
 async function absenden() {
+  if (sendet.value) return;
   fehler.value = null;
-  const abgesendetAt = new Date().toISOString();
-  // Bekannt ohne Verbindung, oder Aufnahmen und Fotos brauchen noch den Server: über die Warteschlange.
-  if (verbunden.value === false || offeneAnhaenge.value) return stelleInWarteschlange(abgesendetAt);
+  absendeHinweis.value = null;
   sendet.value = true;
-  const id = sendeId.value;
   try {
-    const n = await api.sende({
-      an: form.an,
-      inhalt: form.inhalt,
-      erfasst_at: erfasstAt ?? abgesendetAt,
-      abgesendet_at: abgesendetAt,
-      uhr_handy: abgesendetAt,
-      eingabe: {
-        an: eingabe.an ?? { art: "text" },
-        inhalt: eingabe.inhalt ?? { art: "text" },
-      },
-      anhaenge: [
-        ...[...aufnahmen.value].sort((a, b) => (a.feld === b.feld ? a.nr - b.nr : a.feld === "an" ? -1 : 1)).map((a) => a.aufnahme_id),
-        ...fotos.value.map((f) => f.id),
-      ].filter((x): x is string => !!x),
-      sende_id: id,
-      // Fehlt dem ELW ein Upload (Neustart, neue Anmeldung), kommt die Nachricht nicht ohne ihn an: Die Warteschlange lädt neu hoch.
-      anhaenge_streng: true,
-    });
-    gesendet.value = [n, ...gesendet.value.filter((x) => x.id !== n.id)];
-    bestaetigung.value = n;
-    meldung.value = null;
-    meldungFehlende.value = null;
-    clearTimeout(speicherTimer);
-    zuruecksetzen();
-    void seriell(() => loescheEintrag(id)).catch(() => {});
-    window.scrollTo({ top: 0, behavior: "smooth" });
-  } catch (e) {
-    if (e instanceof ApiError && e.status === 401) return; // Login, danach sendet man mit dem erhaltenen Text erneut
-    if (e instanceof ApiError && e.status === 0) {
-      // Die Verbindung ist weggefallen: nichts verlieren, mit derselben Sende-ID nachreichen.
-      verbunden.value = false;
-      return stelleInWarteschlange(abgesendetAt);
-    }
-    if (e instanceof ApiError && e.status === 409) {
-      // Dem ELW fehlen Aufnahmen oder Fotos: Der Eintrag wartet, die Warteschlange lädt sie vom Handy neu hoch.
-      return stelleInWarteschlange(abgesendetAt, "anhaenge");
-    }
-    fehler.value = `Nicht übermittelt: ${e instanceof Error ? e.message : e}. Bitte erneut senden.`;
+    await sendeFormular();
   } finally {
     sendet.value = false;
   }
+}
+
+/**
+ * Der einzige Weg, auf dem eine Nachricht das Handy verlässt, und nur nach dem Tipp auf „Absenden“. Aufnahmen ohne Text
+ * im Feld werden erst erkannt, danach geht nichts raus: Der Melder soll den Text vor dem Senden gesehen haben.
+ */
+async function sendeFormular() {
+  // Bekannt ohne Verbindung: nichts verlieren, der Melder sendet später von Hand.
+  if (verbunden.value === false) return stelleInWarteschlange();
+
+  if (brauchtErkennung(aufnahmen.value)) {
+    const f = await erkenneImFormular();
+    if (keineVerbindung(f)) return stelleInWarteschlange();
+    if (sitzungAbgelaufen(f)) return;
+    if (f) {
+      fehler.value = `Aufnahmen konnten nicht erkannt werden: ${meldungVon(f)}. Bitte erneut absenden oder den Text eintippen.`;
+      return;
+    }
+    absendeHinweis.value = HINWEIS_PRUEFEN;
+    return;
+  }
+
+  // Aufnahmen, deren Text leer blieb, lassen nur ihren Platzhalter zurück: Er geht nicht mit raus.
+  const texte = setzeTexteEin({ an: form.an, inhalt: form.inhalt, eingabe, aufnahmen: aufnahmen.value }, { leereEntfernen: true });
+  form.an = texte.an;
+  form.inhalt = texte.inhalt;
+  if (!texte.an.trim() || !texte.inhalt.trim()) {
+    fehler.value = !texte.an.trim() ? "Der Empfänger fehlt." : "Der Inhalt fehlt: Die Aufnahme wurde nicht erkannt. Bitte den Text eintippen.";
+    return;
+  }
+
+  abgesendetAt ??= new Date().toISOString();
+  const id = sendeId.value;
+  const mitFoto = fotos.value.filter((f) => f.foto);
+  const r = await sendeNachricht({
+    sende_id: id,
+    an: texte.an,
+    inhalt: texte.inhalt,
+    eingabe,
+    aufnahmen: aufnahmen.value,
+    fotos: fotoDaten(mitFoto),
+    erfasst_at: erfasstAt ?? abgesendetAt,
+    abgesendet_at: abgesendetAt,
+  });
+  // Neue Upload-IDs gelten auch nach einem Abbruch: Ein erneutes Absenden lädt nichts doppelt hoch.
+  aufnahmen.value = r.aufnahmen;
+  mitFoto.forEach((f, i) => (f.id = r.fotos[i]?.foto_id));
+
+  if (r.art === "abbruch") {
+    if (sitzungAbgelaufen(r.fehler)) return; // Login, danach sendet man mit dem erhaltenen Text erneut
+    if (keineVerbindung(r.fehler)) return stelleInWarteschlange();
+    fehler.value = `Nicht übermittelt: ${meldungVon(r.fehler)}. Bitte erneut senden.`;
+    return;
+  }
+
+  const n = r.nachricht;
+  gesendet.value = [n, ...gesendet.value.filter((x) => x.id !== n.id)];
+  bestaetigung.value = n;
+  // Die Sende-ID war dem ELW schon bekannt (die Antwort auf den ersten Versuch ging verloren): Er hat den Text von damals.
+  bestaetigungHinweis.value =
+    n.an.trim() !== texte.an.trim() || n.inhalt.trim() !== texte.inhalt.trim()
+      ? `Bereits als Nr. ${n.lfd_nr} übermittelt. Änderungen bitte als neue Nachricht senden.`
+      : null;
+  meldung.value = null;
+  clearTimeout(speicherTimer);
+  zuruecksetzen();
+  void seriell(() => loescheEintrag(id)).catch(() => {});
+  window.scrollTo({ top: 0, behavior: "smooth" });
 }
 
 function leereInhalt() {
@@ -541,6 +574,8 @@ function zuruecksetzen() {
   vorschlaege.value = [];
   eintragHinweis.value = null;
   erfasstAt = null;
+  abgesendetAt = null;
+  absendeHinweis.value = null;
   inhaltCursor = null;
   sendeId.value = neueSendeId();
   spracheBelegt.an = spracheBelegt.inhalt = false;
@@ -553,6 +588,8 @@ function ladeInsFormular(e: Eintrag) {
   fotos.value.forEach(gibVorschauFrei);
   sendeId.value = e.sende_id;
   erfasstAt = e.erfasst_at;
+  abgesendetAt = e.abgesendet_at ?? null;
+  absendeHinweis.value = null;
   form.an = e.an;
   form.inhalt = e.inhalt;
   delete eingabe.an;
@@ -577,27 +614,24 @@ function ladeInsFormular(e: Eintrag) {
 
 async function oeffneEintrag(e: Eintrag) {
   // Die Liste sperrt die Knöpfe schon. Das hier fängt ein Tippen ab, bevor die Oberfläche nachgezogen hat.
-  if (oeffnenGesperrt.value || geschlossen || wirdGesendet.value === e.sende_id) return;
+  if (oeffnenGesperrt.value || geschlossen) return;
   oeffnet.value = true;
   try {
     fehler.value = null;
     meldung.value = null;
-    meldungFehlende.value = null;
     bestaetigung.value = null;
     // Was im Formular steht, geht nicht verloren: erst als Entwurf sichern, dann den Eintrag laden.
     await speichereEntwurf();
-    if (wirdGesendet.value === e.sende_id) {
-      meldung.value = "Die Nachricht wird gerade gesendet und lässt sich nicht öffnen.";
-      return;
-    }
-    // Immer frisch aus dem Puffer, nie die Kopie aus der Liste: Die Warteschlange kann den Eintrag inzwischen
-    // zugestellt haben, dann darf er nicht als Entwurf zurückgeschrieben werden. Zustand und Entwurf in einer Transaktion.
+    // Immer frisch aus dem Puffer, nie die Kopie aus der Liste: Ein anderer Tab kann den Eintrag inzwischen gesendet oder
+    // gelöscht haben, dann darf er nicht als Entwurf zurückgeschrieben werden. Zustand und Entwurf in einer Transaktion.
     let hinweis: string | null = null;
     let entwurf: Eintrag | undefined;
     try {
       entwurf = await aktualisiereEintrag(e.sende_id, (x) => {
         const { fehler: ablehnung, hinweis: alterHinweis, ...rest } = x;
-        hinweis = alterHinweis ?? (x.zustand === "fehler" ? `Nicht angenommen: ${ablehnung ?? "vom ELW abgelehnt"}` : null);
+        // Ein „wartet“ aus der Vorversion kann den Hinweis „wird erneut versucht“ tragen: Es gibt keinen automatischen Versuch mehr.
+        const behalte = x.zustand === "wartet" ? undefined : alterHinweis;
+        hinweis = behalte ?? (x.zustand === "fehler" ? `Nicht angenommen: ${ablehnung ?? "vom ELW abgelehnt"}` : null);
         return { ...rest, zustand: "entwurf" };
       });
     } catch {
@@ -614,47 +648,55 @@ async function oeffneEintrag(e: Eintrag) {
     await ladeListe();
     if (!verbunden.value) return;
     for (const f of fotos.value) if (f.foto && !f.id) void ladeFotoHoch(f);
-    if (entwurf.aufnahmen.some((a) => a.text === undefined)) await erkenneImFormular(entwurf);
+    if (brauchtErkennung(entwurf.aufnahmen)) zeigeErkennungsfehler(await erkenneImFormular());
   } finally {
     oeffnet.value = false;
   }
 }
 
-/** Erkennt die Aufnahmen des geöffneten Entwurfs und setzt die Texte ein. Währenddessen ist das Formular gesperrt. */
-async function erkenneImFormular(entwurf: Eintrag) {
-  const id = entwurf.sende_id;
+/**
+ * Erkennt die Aufnahmen im Formular und setzt die Texte an die Stelle der Platzhalter, ohne etwas zu senden. Währenddessen
+ * ist das Formular gesperrt. Gibt den Fehler zurück, wenn das scheitert.
+ */
+async function erkenneImFormular(): Promise<unknown> {
+  // Die Erkennung schreibt in den Eintrag des Puffers: Er muss vorher dem Formular entsprechen.
+  await speichereEntwurf();
+  if (geschlossen) return;
+  const id = sendeId.value;
   erkennt.value = true;
   try {
-    const r = await erkenneAufnahmenImEntwurf(entwurf);
+    const r = await erkenneAufnahmenImEntwurf(baueEintrag("entwurf"));
     if (sendeId.value !== id) return; // das Formular ist inzwischen ein anderes
-    if (r.fehler) {
-      eintragHinweis.value = "Aufnahmen konnten nicht erkannt werden, bitte später erneut öffnen";
-      return;
-    }
+    aufnahmen.value = r.eintrag.aufnahmen; // was schon erkannt ist, bleibt auch nach einem Fehler
+    if (r.fehler) return r.fehler;
+    if (aufnahmen.value.some((a) => a.text === undefined)) return new Error("Der Speicher des Browsers steht nicht zur Verfügung");
     form.an = r.eintrag.an;
     form.inhalt = r.eintrag.inhalt;
     delete eingabe.an;
     delete eingabe.inhalt;
     Object.assign(eingabe, r.eintrag.eingabe);
-    aufnahmen.value = r.eintrag.aufnahmen;
+    if (eintragHinweis.value === HINWEIS_NICHT_ERKANNT) eintragHinweis.value = null;
     if (r.eintrag.hinweis) eintragHinweis.value = r.eintrag.hinweis;
   } finally {
     erkennt.value = false;
   }
 }
 
+/**
+ * Hinweis über dem Formular, wenn die Erkennung beim Öffnen oder bei der Rückkehr der Verbindung scheitert. Ohne
+ * Verbindung gibt es keinen Hinweis: Die Leiste „Keine Verbindung“ sagt es schon, und die Erkennung läuft bei der
+ * Rückkehr erneut.
+ */
+function zeigeErkennungsfehler(f: unknown) {
+  if (f && !keineVerbindung(f)) eintragHinweis.value = HINWEIS_NICHT_ERKANNT;
+}
+
 async function loescheAusListe(e: Eintrag) {
-  if (wirdGesendet.value === e.sende_id) return; // die Warteschlange sendet ihn gerade
   try {
     await loescheEintrag(e.sende_id);
   } catch {
     /* nichts zu löschen */
   }
-  await ladeListe();
-}
-
-async function sendeJetzt() {
-  await props.versende?.();
   await ladeListe();
 }
 </script>
@@ -663,6 +705,7 @@ async function sendeJetzt() {
   <div v-if="bestaetigung" class="ok card" role="status">
     <strong>Nachricht Nr. {{ bestaetigung.lfd_nr }} übermittelt</strong>
     <span>Eingang im ELW {{ fmtZeit(bestaetigung.eingang_at) }} · an {{ bestaetigung.an }}</span>
+    <span v-if="bestaetigungHinweis" class="fehler" data-testid="bestaetigung-hinweis">{{ bestaetigungHinweis }}</span>
     <span v-if="bestaetigung.fehlende_anhaenge" class="fehler">
       {{ bestaetigung.fehlende_anhaenge }} Aufnahme(n) bzw. Foto(s) sind nicht angekommen. Fotos bitte in einer neuen
       Nachricht erneut senden.
@@ -671,17 +714,14 @@ async function sendeJetzt() {
   </div>
   <div v-else-if="meldung" class="ok card" role="status" data-testid="meldung">
     <strong>{{ meldung }}</strong>
-    <span v-if="meldungFehlende" class="fehler" data-testid="meldung-fehlende">{{ meldungFehlende }}</span>
     <button class="secondary" @click="meldung = null">OK</button>
   </div>
 
   <NichtUebermittelt
     :eintraege="eintraege"
-    :sendend="wirdGesendet"
     :sperre="oeffnenGesperrt"
     @oeffnen="oeffneEintrag"
     @loeschen="loescheAusListe"
-    @senden="sendeJetzt"
   />
 
   <form class="nachricht card" @submit.prevent="absenden">
@@ -702,7 +742,7 @@ async function sendeJetzt() {
           label="Empfänger sprechen"
           :offline="!verbunden"
           @result="anErkannt"
-          @belegt="spracheBelegt.an = $event"
+          @belegt="beiBelegt('an', $event)"
         />
       </div>
       <input
@@ -756,7 +796,7 @@ async function sendeJetzt() {
           :offline="!verbunden"
           @result="inhaltErkannt"
           @aufgenommen="aufgenommen"
-          @belegt="spracheBelegt.inhalt = $event"
+          @belegt="beiBelegt('inhalt', $event)"
         />
       </div>
       <textarea
@@ -805,6 +845,7 @@ async function sendeJetzt() {
       Entwurf konnte auf dem Handy nicht gespeichert werden. Bitte bald absenden oder den Text anderweitig sichern.
     </p>
     <p v-if="sperrGrund" class="muted sperr-grund">{{ sperrGrund }}</p>
+    <p v-if="absendeHinweis" class="hinweis" role="status" data-testid="absende-hinweis">{{ absendeHinweis }}</p>
     <button class="primary" :disabled="!sendebereit">{{ sendet ? "Sende …" : "Absenden" }}</button>
   </form>
 
@@ -813,7 +854,10 @@ async function sendeJetzt() {
     <article v-for="n in gesendet" :key="n.id" class="card eintrag">
       <header>
         <strong>Nr. {{ n.lfd_nr }}</strong>
-        <span class="muted">{{ fmtZeit(n.eingang_at) }}</span>
+        <span class="muted" data-testid="gesendet-zeit">
+          {{ n.erfasst_at ? `aufgenommen ${fmtZeit(n.erfasst_at)}` : `Eingang ${fmtZeit(n.eingang_at)}` }}
+        </span>
+        <span v-if="n.erfasst_at && n.nachgereicht" class="muted klein">Eingang {{ fmtZeit(n.eingang_at) }}</span>
       </header>
       <div class="muted">
         an {{ n.an }}
@@ -951,6 +995,9 @@ section {
   display: flex;
   gap: 10px;
   align-items: baseline;
+}
+.eintrag .klein {
+  font-size: 0.85rem;
 }
 .eintrag p {
   margin: 6px 0 0;
