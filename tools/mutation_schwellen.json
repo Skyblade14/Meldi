@@ -1,0 +1,13 @@
+{
+  "backend/app/api/deps.py": 90,
+  "backend/app/services/auth_service.py": 79,
+  "backend/app/services/message_service.py": 87,
+  "backend/app/services/zugang_service.py": 89,
+  "backend/app/stt/postprocess.py": 81,
+  "frontend/src/melder/puffer.ts": 93,
+  "frontend/src/melder/sw-logik.ts": 89,
+  "frontend/src/melder/useWarteschlange.ts": 96,
+  "frontend/src/shared/api.ts": 60,
+  "frontend/src/shared/useSitzung.ts": 83,
+  "frontend/src/shared/zugang.ts": 86
+}

@@ -14,6 +14,7 @@ import {
   leseAbmeldemarke,
   loescheAbmeldemarke,
   loescheEntwurf,
+  oeffne,
   schreibeAbmeldemarke,
   schreibeEntwurf,
   leseEintrag,
@@ -143,6 +144,12 @@ describe("Entwurf schreiben", () => {
   });
 });
 
+describe("Entwurf löschen", () => {
+  it("Entwurf löschen ohne Eintrag ist kein Fehler", async () => {
+    await expect(loescheEntwurf("weg")).resolves.toBeUndefined();
+  });
+});
+
 describe("Abmeldemarke", () => {
   it("hält nur die Zeit fest und lässt die gespeicherte Anmeldung unberührt", async () => {
     await schreibeSitzung({ name: "Max", funktion: "EA Brand", einsatz: "Brand", einsatz_uid: "u1", funktionen: [] });
@@ -198,6 +205,11 @@ describe("raeumeAuf", () => {
     await schreibeEintrag(eintrag("frisch"), vor(1));
     expect(await raeumeAuf("einsatz-1", JETZT)).toEqual({ veraltet: 2, andererEinsatz: 0 });
     expect((await alleEintraege()).map((e) => e.sende_id)).toEqual(["frisch"]);
+  });
+
+  it("behält einen Eintrag, der genau 48 Stunden alt ist", async () => {
+    await schreibeEintrag(eintrag("a"), vor(48));
+    expect(await raeumeAuf("einsatz-1", JETZT)).toEqual({ veraltet: 0, andererEinsatz: 0 });
   });
 
   it("zählt eine Änderung als Neubeginn der 48 Stunden", async () => {
@@ -272,6 +284,20 @@ describe("Schema", () => {
     reihenfolge.length = 0;
     aktualisiereSchema(null as never, null as never, 3, schritte);
     expect(reihenfolge).toEqual([]);
+  });
+});
+
+describe("Verbindung", () => {
+  it("ein gescheitertes Öffnen (z. B. privater Tab) blockiert spätere Versuche nicht", async () => {
+    const fehler = new DOMException("Kein Speicher", "UnknownError");
+    vi.spyOn(indexedDB, "open").mockImplementationOnce(() => {
+      const anfrage = { error: fehler } as unknown as IDBOpenDBRequest;
+      queueMicrotask(() => anfrage.onerror?.(new Event("error")));
+      return anfrage;
+    });
+    await expect(oeffne()).rejects.toBe(fehler);
+    await schreibeEintrag(eintrag("a"));
+    expect(await leseEintrag("a")).toBeDefined();
   });
 });
 

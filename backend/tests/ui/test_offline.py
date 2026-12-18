@@ -567,6 +567,48 @@ def test_ablauf_der_sitzung_im_funkloch_dann_neuanmeldung_ohne_doppelte(melder_s
     warte_auf_leeren_puffer(melder_seite)
 
 
+def test_sitzung_laeuft_im_funkloch_ab_nach_online_start_zeigt_die_rueckkehr_den_login_und_nichts_geht_verloren(
+    melder_seite, elw_seite, stt, waechter
+):
+    """Die Seite startete mit Verbindung. Im Funkloch spricht der Melder, die Sitzung läuft ab. Die Rückkehr erkennt die
+    Aufnahme im offenen Formular, der ELW antwortet mit 401: Login, Formular und Puffer bleiben, nichts geht raus."""
+    waechter.erlaube(r"status of 401")
+    stt.antworten = ["Feuer im Keller."]
+    funkloch = Funkloch(melder_seite)
+    funkloch.beginne()
+    sende_offline(melder_seite, "ELW", "Schon gespeichert", 1)
+    a, i, absenden = felder(melder_seite)
+    a.fill("Einsatzleitung")
+    spreche(melder_seite, "Inhalt sprechen")
+    expect(i).to_have_value("[Aufnahme 1]")
+    warte_bis(melder_seite, lambda: puffer_anzahl(melder_seite) == 2)  # das Formular als Entwurf
+
+    beende_sitzungen()
+    funkloch.ende()
+    expect(melder_seite.get_by_text("Anmeldung abgelaufen")).to_be_visible()
+    expect(melder_seite.get_by_role("heading", name="Anmelden als Melder")).to_be_visible()
+    expect(i).to_be_hidden()  # nicht mit dem alten Cookie absendbar
+    assert stt.calls == []  # der ELW hat die Aufnahme ohne Anmeldung nicht angenommen
+    assert puffer_anzahl(melder_seite) == 2
+    nichts_gesendet(melder_seite)
+
+    lade_login_neu(melder_seite, "Max Melder", "EA Brand")
+    expect(i).to_have_value("[Aufnahme 1]")  # das Formular ist noch da
+    expect(a).to_have_value("Einsatzleitung")
+    expect(eintraege(melder_seite)).to_have_count(1)
+    nichts_gesendet(melder_seite)
+    absenden.click()  # erkennt erst, sendet noch nicht
+    expect(i).to_have_value("Feuer im Keller.")
+    expect(melder_seite.get_by_test_id("absende-hinweis")).to_be_visible()
+    nichts_gesendet(melder_seite)
+    absenden_und_erwarte(melder_seite, 1)
+    oeffne_ersten(melder_seite, "Schon gespeichert")
+    absenden_und_erwarte(melder_seite, 2)
+    warte_auf_leeren_puffer(melder_seite)
+    assert [(n.inhalt, n.von_user.name) for n in nachrichten()] == [("Feuer im Keller.", "Max Melder"), ("Schon gespeichert", "Max Melder")]
+    assert [x.art for x in nachrichten()[0].anhaenge] == ["audio"]
+
+
 def fremde_nachricht_im_puffer(melder_seite: Page) -> Funkloch:
     """Max Melder hat im Funkloch eine Nachricht gesammelt, dann läuft die Sitzung ab."""
     funkloch = Funkloch(melder_seite)
@@ -722,20 +764,53 @@ def test_fehlt_dem_elw_das_foto_wird_es_vom_handy_neu_hochgeladen(melder_seite, 
     from app.services import ablage
 
     waechter.erlaube(r"status of 409")
+    uploads: list[int] = []
+    melder_seite.on("response", lambda r: uploads.append(r.status) if r.url.endswith("/api/uploads/foto") else None)
     a, i, absenden = felder(melder_seite)
     a.fill("ELW")
     i.fill("Lagebild folgt")
     melder_seite.set_input_files("input[type=file]", jpeg(tmp_path / "lage.jpg"))
     expect(melder_seite.get_by_test_id("foto-kachel").locator("img")).to_be_visible()
     expect(melder_seite.locator(".fotos .status")).to_have_count(0)  # hochgeladen
+    warte_bis(melder_seite, lambda: uploads == [201])
     ablage.aufraeumen()  # wie nach einem Neustart des Servers: Die vorläufigen Uploads sind weg
 
     absenden.click()  # lädt das Foto im selben Tipp neu hoch und sendet
     expect(melder_seite.get_by_role("status")).to_contain_text("Nachricht Nr. 1 übermittelt")
     expect(melder_seite.locator(".ok .fehler")).to_have_count(0)  # nichts fehlt
+    expect(melder_seite.get_by_role("status")).not_to_contain_text("nicht angekommen")
+    warte_bis(melder_seite, lambda: uploads == [201, 201])  # erneut vom Handy hochgeladen
+    expect(melder_seite.locator("p.fehler")).to_have_count(0)
     expect(elw_seite.get_by_test_id("nachricht-zeile")).to_contain_text("Lagebild folgt")
     (n,) = nachrichten()
     assert [x.art for x in n.anhaenge] == ["foto"]  # kam mit dem Foto an, nicht ohne
+    warte_auf_leeren_puffer(melder_seite)
+
+
+def test_kennt_der_elw_eine_online_erkannte_aufnahme_nicht_mehr_sagt_das_handy_dass_sie_nicht_angekommen_ist(
+    melder_seite, elw_seite, stt, waechter
+):
+    """Online erkannt: Das Audio liegt nur auf dem ELW. Ist es dort weg, lässt es sich nicht erneut hochladen."""
+    from app.services import ablage
+
+    waechter.erlaube(r"status of 409")
+    stt.antworten = ["Feuer im Keller."]
+    a, i, absenden = felder(melder_seite)
+    a.fill("Einsatzleitung")
+    spreche(melder_seite, "Inhalt sprechen")
+    expect(i).to_have_value("Feuer im Keller.")
+    ablage.aufraeumen()  # wie nach einem Neustart des Servers
+
+    absenden.click()
+    status = melder_seite.get_by_role("status")
+    expect(status).to_contain_text("Nachricht Nr. 1 übermittelt")
+    expect(status.locator(".fehler")).to_have_text(
+        "1 Aufnahme(n) bzw. Foto(s) sind nicht angekommen. Fotos bitte in einer neuen Nachricht erneut senden."
+    )
+    expect(elw_seite.get_by_test_id("nachricht-zeile")).to_contain_text("Feuer im Keller.")
+    (n,) = nachrichten()
+    assert n.inhalt == "Feuer im Keller." and n.anhaenge == []  # angekommen, aber ohne die Aufnahme
+    assert len(stt.calls) == 1  # nicht noch einmal erkannt: Das Audio ist nicht auf dem Handy
     warte_auf_leeren_puffer(melder_seite)
 
 

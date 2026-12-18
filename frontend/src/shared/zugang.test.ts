@@ -7,6 +7,17 @@ afterEach(() => {
 });
 
 describe("Zugangscode aus der Adresse", () => {
+  // Als erster Test: Das Modul meldet den Lauscher nur beim ersten Aufruf an. So prüfen die Mutationstests (Stryker)
+  // die Anmeldung mit diesem Test und nicht nur mit einem, der gar keinen Scan auslöst.
+  it("übernimmt einen neuen Code ohne Neuladen", () => {
+    history.replaceState(null, "", "/melder/");
+    uebernimmZugangAusAdresse();
+    location.hash = "#z=neu";
+    window.dispatchEvent(new HashChangeEvent("hashchange"));
+    expect(zugang()).toBe("neu");
+    expect(location.hash).toBe("");
+  });
+
   it("liest den Code und entfernt das Fragment", () => {
     history.replaceState(null, "", "/melder/?audio=roh#z=abc_-123");
     uebernimmZugangAusAdresse();
@@ -28,15 +39,6 @@ describe("Zugangscode aus der Adresse", () => {
     uebernimmZugangAusAdresse();
     expect(zugang()).toBe("vorher");
     expect(location.hash).toBe("#anders");
-  });
-
-  it("übernimmt einen neuen Code ohne Neuladen", () => {
-    history.replaceState(null, "", "/melder/");
-    uebernimmZugangAusAdresse();
-    location.hash = "#z=neu";
-    window.dispatchEvent(new HashChangeEvent("hashchange"));
-    expect(zugang()).toBe("neu");
-    expect(location.hash).toBe("");
   });
 
   it("leerer Code zählt als kein Code", () => {
