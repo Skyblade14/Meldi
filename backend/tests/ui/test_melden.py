@@ -218,6 +218,19 @@ def test_sitzung_laeuft_beim_tippen_ab_text_bleibt(melder_seite, erlaube_401):
     assert anzahl() == 1
 
 
+def test_formular_beim_neu_anmelden_versteckt(melder_seite, erlaube_401, waechter):
+    # Sonst ließe es sich vor der Antwort des Logins absenden: 401 mit dem alten Cookie, und nichts passiert.
+    waechter.erwarte_puffer()  # der Entwurf im Formular bleibt im Puffer
+    an, inhalt, absenden = felder(melder_seite)
+    an.fill("Einsatzleitung")
+    inhalt.fill("Nicht verlieren")
+    beende_sitzungen()
+    absenden.click()
+    expect(melder_seite.get_by_role("heading", name=LOGIN)).to_be_visible()
+    expect(absenden).to_be_hidden()
+    expect(inhalt).to_be_hidden()
+
+
 def test_sitzung_laeuft_bei_der_spracherkennung_ab(melder_seite, erlaube_401, waechter):
     waechter.erwarte_puffer()  # der Entwurf im Formular bleibt im Puffer
     an, inhalt, _ = felder(melder_seite)
