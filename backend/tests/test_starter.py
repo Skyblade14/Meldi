@@ -2,6 +2,7 @@ import ast
 import json
 import os
 import re
+import shutil
 import signal
 import sqlite3
 import subprocess
@@ -895,6 +896,20 @@ def test_caddy_umgebung_im_zertifikat_betrieb(tmp_path):
     }
 
 
+@pytest.mark.skipif(shutil.which("caddy") is None, reason="caddy nicht installiert")
+def test_caddyfile_zertifikat_ist_mit_der_startfenster_umgebung_gueltig(tmp_path):
+    """Caddy lädt die Zertifikatsdateien schon beim Validieren: Ein Tippfehler im Caddyfile oder in den Variablen
+    fiele sonst erst beim ersten echten deSEC-Start auf. Umgebung wie im Startfenster, Zertifikat wertlos."""
+    _zertifikat(tmp_path)
+    umgebung = p.caddy_umgebung(NAME, tmp_path, _stand(tmp_path), dict(os.environ))
+    kommando = [shutil.which("caddy"), "validate", "--adapter", "caddyfile", "--config"]
+    ok = subprocess.run([*kommando, str(p.CADDYFILE_ZERTIFIKAT)], env=umgebung, capture_output=True, text=True)
+    assert ok.returncode == 0, ok.stderr
+    # Ohne die Zertifikatsdateien scheitert es, die Prüfung ist also nicht leer
+    z.zertifikat_pfade(tmp_path)[0].unlink()
+    assert subprocess.run([*kommando, str(p.CADDYFILE_ZERTIFIKAT)], env=umgebung, capture_output=True).returncode != 0
+
+
 def test_lies_zertifikat(tmp_path):
     daten = _zertifikat(tmp_path, namen=(NAME, MOBIL), tage=60, kette=True)
     assert daten.namen == {NAME, MOBIL} and not daten.staging
@@ -1406,17 +1421,32 @@ def test_startansicht_ohne_zertifikat_starten_und_schliessen(tmp_path):
 # --- Verbindungsart im Startfenster ---
 
 
-def test_startseite_waehlt_verbindung_und_sperrt_desec_ohne_zertifikat_json(tmp_path):
+def test_startseite_waehlt_verbindung_und_verweigert_desec_ohne_zertifikat_json(tmp_path):
     root, ansicht, _ = _fenster(tmp_path)
     try:
         assert ansicht.verbindung_wahl.get() == "Lokal"
         assert ansicht.verbindung_var.get().startswith(v.ERKLAERUNG["lokal"])
         assert v.NICHT_EINGERICHTET in ansicht.verbindung_var.get()
-        deSEC = ansicht.verbindung_wahl._buttons_dict["deSEC"]
-        assert deSEC.cget("state") == "disabled"
-        ansicht.verbindung_wahl.set("deSEC")  # trotzdem erwischt: zurück auf lokal
+        ansicht.verbindung_wahl.set("deSEC")  # angeklickt: zurück auf lokal, der Grund bleibt sichtbar
         ansicht._verbindung_gewaehlt()
         assert ansicht.verbindung_wahl.get() == "Lokal" and ansicht._gewaehlte_verbindung() is Verbindung.LOKAL
+        assert v.NICHT_EINGERICHTET in ansicht.verbindung_var.get()
+    finally:
+        root.destroy()
+
+
+def test_startseite_erkennt_zertifikat_json_bei_offenem_fenster(tmp_path):
+    root, ansicht, _ = _fenster(tmp_path)
+    try:
+        _einstellungen(tmp_path)  # nach dem Aufbau des Fensters angelegt
+        ansicht.verbindung_wahl.set("deSEC")
+        ansicht._verbindung_gewaehlt()
+        assert ansicht.verbindung_wahl.get() == "deSEC" and ansicht._gewaehlte_verbindung() is Verbindung.DESEC
+        assert ansicht.verbindung_var.get() == v.ERKLAERUNG["desec"]
+        (tmp_path / z.EINSTELLUNGEN_DATEI).unlink()  # und wieder weg
+        ansicht.verbindung_wahl.set("deSEC")
+        ansicht._verbindung_gewaehlt()
+        assert ansicht._gewaehlte_verbindung() is Verbindung.LOKAL and v.NICHT_EINGERICHTET in ansicht.verbindung_var.get()
     finally:
         root.destroy()
 
@@ -1427,7 +1457,6 @@ def test_startseite_mit_zertifikat_json_waehlt_desec_vor_und_erklaert(tmp_path):
     try:
         assert ansicht.verbindung_wahl.get() == "deSEC" and ansicht._gewaehlte_verbindung() is Verbindung.DESEC
         assert ansicht.verbindung_var.get() == v.ERKLAERUNG["desec"]
-        assert ansicht.verbindung_wahl._buttons_dict["deSEC"].cget("state") == "normal"
         ansicht.verbindung_wahl.set("Lokal")
         ansicht._verbindung_gewaehlt()
         assert ansicht.verbindung_var.get() == v.ERKLAERUNG["lokal"]
