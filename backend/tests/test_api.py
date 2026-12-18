@@ -278,31 +278,31 @@ def test_alte_clients_mit_prioritaet_werden_nicht_abgewiesen(melder):
 def test_status_setzen_mit_audit_und_live(melder, elw, beobachter):
     nid = melder.post("/api/messages", json=nachricht()).json()["id"]
     with beobachter.websocket_connect("/api/ws/elw") as ws:
-        r = elw.put(f"/api/messages/{nid}/status", json={"status": "gesichtet"})
+        r = elw.put(f"/api/messages/{nid}/status", json={"status": "erledigt"})
         event = ws.receive_json()
-    assert r.status_code == 200 and r.json()["status"] == "gesichtet"
+    assert r.status_code == 200 and r.json()["status"] == "erledigt"
     assert event["type"] == "nachricht.geaendert"
-    assert event["nachricht"]["id"] == nid and event["nachricht"]["status"] == "gesichtet"
+    assert event["nachricht"]["id"] == nid and event["nachricht"]["status"] == "erledigt"
 
     audit = elw.get(f"/api/messages/{nid}/audit").json()
     assert [(a["aktion"], a["funktion"], a["name"]) for a in audit] == [
         ("erstellt", "EA Brand", "Melder 1"),
         ("status", "ELW", "ELW"),
     ]
-    assert audit[1]["aenderungen"] == {"status": {"alt": "neu", "neu": "gesichtet"}}
+    assert audit[1]["aenderungen"] == {"status": {"alt": "neu", "neu": "erledigt"}}
 
 
 def test_audit_kennt_den_stand_beim_schreiben(melder, elw):
-    """Zwei ELW-Plätze gleichzeitig: Platz 1 hat die Nachricht noch als „neu“ gelesen, Platz 2 ist schneller."""
+    """Zwei ELW-Plätze gleichzeitig: Platz 1 hat die Nachricht noch als „neu“ gelesen, Platz 2 ist schneller und setzt „erledigt“, Platz 1 danach wieder „neu“."""
     nid = melder.post("/api/messages", json=nachricht()).json()["id"]
     with new_session() as platz1, new_session() as platz2:
         veraltet = platz1.get(Nachricht, nid)
         anmeldung1 = platz1.scalars(select(Anmeldung).where(Anmeldung.funktion == "ELW")).one()
         anmeldung2 = platz2.scalars(select(Anmeldung).where(Anmeldung.funktion == "ELW")).one()
-        message_service.setze_status(platz2, anmeldung2, platz2.get(Nachricht, nid), Status.GESICHTET)
-        message_service.setze_status(platz1, anmeldung1, veraltet, Status.ERLEDIGT)
+        message_service.setze_status(platz2, anmeldung2, platz2.get(Nachricht, nid), Status.ERLEDIGT)
+        message_service.setze_status(platz1, anmeldung1, veraltet, Status.NEU)
     status = [a["aenderungen"]["status"] for a in elw.get(f"/api/messages/{nid}/audit").json()[1:]]
-    assert status == [{"alt": "neu", "neu": "gesichtet"}, {"alt": "gesichtet", "neu": "erledigt"}]
+    assert status == [{"alt": "neu", "neu": "erledigt"}, {"alt": "erledigt", "neu": "neu"}]
 
 
 def test_gleicher_status_ohne_audit(melder, elw):
@@ -314,6 +314,7 @@ def test_gleicher_status_ohne_audit(melder, elw):
 def test_status_validierung_und_rechte(melder, elw, beobachter):
     nid = melder.post("/api/messages", json=nachricht()).json()["id"]
     assert elw.put(f"/api/messages/{nid}/status", json={"status": "weitergeleitet"}).status_code == 422
+    assert elw.put(f"/api/messages/{nid}/status", json={"status": "gesichtet"}).status_code == 422  # entfallen
     assert melder.put(f"/api/messages/{nid}/status", json={"status": "erledigt"}).status_code == 403
     assert beobachter.put(f"/api/messages/{nid}/status", json={"status": "erledigt"}).status_code == 403
     assert elw.put("/api/messages/999/status", json={"status": "erledigt"}).status_code == 404

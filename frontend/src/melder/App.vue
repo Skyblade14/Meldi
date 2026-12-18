@@ -265,13 +265,11 @@ async function abmelden() {
       <span>{{ h }}</span>
       <button class="secondary" @click="hinweise = hinweise.filter((x) => x !== h)">OK</button>
     </p>
-    <MessageForm
-      v-if="formularFuer"
-      v-show="darfErfassen"
-      ref="formular"
-      :me="formularFuer"
-      :puffer-stand="pufferStand"
-    />
+    <!-- v-show am Element, nicht an MessageForm: Bei mehreren Wurzelknoten ignoriert Vue es still, und das Formular
+         ließe sich während der Neuanmeldung mit dem alten Cookie absenden. -->
+    <div v-if="formularFuer" v-show="darfErfassen">
+      <MessageForm ref="formular" :me="formularFuer" :puffer-stand="pufferStand" />
+    </div>
     <WeitererMelder v-if="qrOffen && darfErfassen" @schliessen="qrOffen = false" />
     <div v-if="keineVerbindung && !me" class="card keine-verbindung" role="alert" data-testid="keine-verbindung">
       <p>Keine Verbindung zum ELW. Seite neu laden, sobald das ELW-WLAN erreichbar ist.</p>

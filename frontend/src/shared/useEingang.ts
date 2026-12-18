@@ -3,7 +3,7 @@ import { api } from "./api";
 import type { Nachricht, Rolle, Status } from "./types";
 import { type Ereignis, useLiveFeed } from "./useLiveFeed";
 
-export type StatusFilter = "alle" | "offen" | Status;
+export type StatusFilter = "alle" | Status;
 
 export interface Filter {
   status: StatusFilter;
@@ -15,14 +15,14 @@ export interface Filter {
   text: string;
 }
 
-export const STATUS: Status[] = ["neu", "gesichtet", "erledigt"];
+export const STATUS: Status[] = ["neu", "erledigt"];
 
 const leererFilter = (): Filter => ({ status: "alle", von: "", an: "", ab: "", bis: "", text: "" });
 
 const klein = (s: string) => s.toLocaleLowerCase("de-DE");
 
 export function passt(n: Nachricht, f: Filter, woerter: string[]): boolean {
-  if (f.status === "offen" ? n.status === "erledigt" : f.status !== "alle" && n.status !== f.status) return false;
+  if (f.status !== "alle" && n.status !== f.status) return false;
   if (f.von && n.von_funktion !== f.von) return false;
   if (f.an && n.an !== f.an) return false;
   const eingang = new Date(n.eingang_at).getTime();

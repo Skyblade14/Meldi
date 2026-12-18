@@ -29,8 +29,8 @@ const nachricht = (n: Partial<Nachricht> = {}): Nachricht =>
     ...n,
   }) as Nachricht;
 
-const zeige = async (n: Nachricht) => {
-  const w = mount(NachrichtDetail, { props: { nachricht: n } });
+const zeige = async (n: Nachricht, kopierKnoepfe = false) => {
+  const w = mount(NachrichtDetail, { props: { nachricht: n, kopierKnoepfe } });
   await flushPromises();
   return w;
 };
@@ -77,5 +77,29 @@ describe("nicht geprüfter Text", () => {
   it("schweigt, wenn das Feld nicht gesetzt ist", async () => {
     const w = await zeige(nachricht({ eingabe: { inhalt: { art: "sprache" } } }));
     expect(w.find(".nicht-geprueft").exists()).toBe(false);
+  });
+});
+
+describe("Kopierknöpfe", () => {
+  it("stehen vor jedem kopierbaren Feld, nicht beim Status", async () => {
+    const w = await zeige(nachricht({ erfasst_at: "2026-11-08T14:50:00Z" }), true);
+    const felder = w.findAll("[data-testid=kopieren]").map((k) => k.attributes("aria-label"));
+    expect(felder).toEqual(["Nr. kopieren", "Eingang kopieren", "Von kopieren", "Name kopieren", "An kopieren", "Erfasst kopieren", "Inhalt kopieren"]);
+  });
+
+  it("ohne Erfassungszeit kein Knopf für einen Strich", async () => {
+    const w = await zeige(nachricht(), true);
+    expect(w.find("[aria-label='Erfasst kopieren']").exists()).toBe(false);
+  });
+
+  it("auch für GPS eines Fotos", async () => {
+    const foto = { id: 3, art: "foto", feld: null, dateiname: "a.jpg", meta: { gps: { lat: 52.52, lon: 13.405 } } };
+    const w = await zeige(nachricht({ anhaenge: [foto] as unknown as Nachricht["anhaenge"] }), true);
+    expect(w.find("[aria-label='GPS kopieren']").exists()).toBe(true);
+  });
+
+  it("fehlen ohne kopierKnoepfe (Beobachter am Handy)", async () => {
+    const w = await zeige(nachricht());
+    expect(w.find("[data-testid=kopieren]").exists()).toBe(false);
   });
 });

@@ -62,12 +62,13 @@ def test_status_live_mit_protokoll(elw_seite, desktop, beobachter_seite, api_mel
     expect(beobachter_seite.get_by_test_id("status")).to_have_text("neu")
 
     zeilen(elw_seite).first.click()
-    status_setzen(elw_seite, "gesichtet")
+    expect(elw_seite.get_by_role("group", name="Status setzen").get_by_role("button")).to_have_text(["neu", "erledigt"])
+    status_setzen(elw_seite, "erledigt")
 
-    expect(zeilen(elw2).first.get_by_test_id("status")).to_have_text("gesichtet")
-    expect(elw2.get_by_test_id("detail-status")).to_have_text("gesichtet")
-    expect(beobachter_seite.get_by_test_id("status")).to_have_text("gesichtet")
-    expect(elw2.locator(".audit li").nth(1)).to_contain_text("neu → gesichtet durch ELW (Erika ELW)")
+    expect(zeilen(elw2).first.get_by_test_id("status")).to_have_text("erledigt")
+    expect(elw2.get_by_test_id("detail-status")).to_have_text("erledigt")
+    expect(beobachter_seite.get_by_test_id("status")).to_have_text("erledigt")
+    expect(elw2.locator(".audit li").nth(1)).to_contain_text("neu → erledigt durch ELW (Erika ELW)")
     expect(elw_seite.locator(".audit li").first).to_contain_text("erstellt durch EA Wasserversorgung (Api Melder)")
 
 
@@ -109,6 +110,18 @@ def test_klick_markiert_ein_feld_im_detail(elw_seite, api_melder):
     zeilen(elw_seite).first.click()
     elw_seite.locator(".inhalt-voll").click()
     assert elw_seite.evaluate("window.getSelection().toString()") == "Zum Kopieren"
+
+
+def test_kopierknopf_legt_das_feld_in_die_zwischenablage(elw_seite, api_melder):
+    elw_seite.context.grant_permissions(["clipboard-read", "clipboard-write"])
+    api_melder.sende("Ohne Markieren kopiert", an="Einsatzleitung")
+    zeilen(elw_seite).first.click()
+    for feld, erwartet in (("Inhalt", "Ohne Markieren kopiert"), ("An", "Einsatzleitung"), ("Nr.", "1")):
+        knopf = elw_seite.get_by_role("button", name=f"{feld} kopieren", exact=True)
+        knopf.click()
+        expect(knopf).to_have_class("kopier-knopf kopiert")
+        assert elw_seite.evaluate("navigator.clipboard.readText()") == erwartet
+    expect(elw_seite.get_by_role("heading", name="Nachricht Nr. 1")).to_be_visible()
 
 
 def test_audio_und_foto_laden_trotz_csp(elw_seite, melder_seite, stt, tmp_path):
@@ -168,16 +181,19 @@ def test_suche_ignoriert_gross_kleinschreibung_und_kombiniert_woerter(mit_nachri
     expect(zeilen(page)).to_contain_text("Wasser läuft")
 
 
-def test_filter_status_offen(mit_nachrichten):
+def test_filter_status(mit_nachrichten):
     page = mit_nachrichten
     zeilen(page).first.click()
     status_setzen(page, "erledigt")
     expect(zeilen(page).first.get_by_test_id("status")).to_have_text("erledigt")
     gruppe = page.get_by_role("group", name="Status", exact=True)
-    gruppe.get_by_role("button", name="offen").click()
+    expect(gruppe.get_by_role("button")).to_have_text(["alle", "neu", "erledigt"])
+    gruppe.get_by_role("button", name="neu").click()
     expect(zeilen(page)).to_have_count(2)
     gruppe.get_by_role("button", name="erledigt").click()
     expect(zeilen(page)).to_have_count(1)
+    gruppe.get_by_role("button", name="alle").click()
+    expect(zeilen(page)).to_have_count(3)
 
 
 def test_kein_treffer_und_zuruecksetzen(mit_nachrichten):

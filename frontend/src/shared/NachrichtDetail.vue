@@ -3,13 +3,15 @@ import { computed, ref, watch } from "vue";
 import { api } from "./api";
 import { abgesendetServerzeit, fmtDatumZeit, fmtZeit } from "./format";
 import type { Anhang, AuditEvent, Nachricht, Status } from "./types";
+import KopierKnopf from "./KopierKnopf.vue";
 import { STATUS } from "./useEingang";
 
 /**
- * Detailansicht einer Nachricht für ELW und Beobachter. Ein Klick auf ein Feld markiert es ganz, dann Strg+C
- * (→ EDP Web). Fotos per Rechtsklick → „Bild kopieren“.
+ * Detailansicht einer Nachricht für ELW und Beobachter. Der Knopf vor einem Feld kopiert es (→ EDP Web). Ein Klick
+ * auf das Feld markiert es ganz, für Strg+C oder eine Teilauswahl. Fotos per Rechtsklick → „Bild kopieren“.
  */
-const props = defineProps<{ nachricht: Nachricht; darfStatus?: boolean; statusLaeuft?: boolean }>();
+/** kopierKnoepfe: nur am ELW-Rechner, dort wird nach EDP Web übertragen. Auf dem Handy wären sie nur Platzfresser. */
+const props = defineProps<{ nachricht: Nachricht; darfStatus?: boolean; statusLaeuft?: boolean; kopierKnoepfe?: boolean }>();
 defineEmits<{ status: [Status] }>();
 
 const audit = ref<AuditEvent[]>([]);
@@ -83,14 +85,23 @@ function aktion(a: AuditEvent): string {
       </button>
     </div>
 
-    <p class="muted hinweis kopier-hinweis">Klick markiert ein Feld · Strg+C kopiert</p>
+    <p class="muted hinweis kopier-hinweis">
+      <template v-if="kopierKnoepfe">Knopf vor dem Feld kopiert es · Klick aufs Feld markiert es für Strg+C</template>
+      <template v-else>Klick markiert ein Feld · Strg+C kopiert</template>
+    </p>
     <dl>
       <dt>Nr.</dt>
-      <dd class="kopierbar" @click="markiere">{{ nachricht.lfd_nr }}</dd>
+      <dd class="feld">
+        <KopierKnopf v-if="kopierKnoepfe" feld="Nr." :text="String(nachricht.lfd_nr)" />
+        <span class="kopierbar" @click="markiere">{{ nachricht.lfd_nr }}</span>
+      </dd>
       <dt>Status</dt>
       <dd><span data-testid="detail-status" :class="['status-badge', nachricht.status]">{{ nachricht.status }}</span></dd>
       <dt>Eingang ELW</dt>
-      <dd class="kopierbar" @click="markiere">{{ fmtDatumZeit(nachricht.eingang_at) }}</dd>
+      <dd class="feld">
+        <KopierKnopf v-if="kopierKnoepfe" feld="Eingang" :text="fmtDatumZeit(nachricht.eingang_at)" />
+        <span class="kopierbar" @click="markiere">{{ fmtDatumZeit(nachricht.eingang_at) }}</span>
+      </dd>
       <template v-if="nachricht.nachgereicht">
         <dt>Nachgereicht</dt>
         <dd data-testid="nachgereicht-detail">
@@ -99,20 +110,36 @@ function aktion(a: AuditEvent): string {
         </dd>
       </template>
       <dt>Von</dt>
-      <dd class="kopierbar" @click="markiere">{{ nachricht.von_funktion }}</dd>
+      <dd class="feld">
+        <KopierKnopf v-if="kopierKnoepfe" feld="Von" :text="nachricht.von_funktion" />
+        <span class="kopierbar" @click="markiere">{{ nachricht.von_funktion }}</span>
+      </dd>
       <dt>Name</dt>
-      <dd class="kopierbar" @click="markiere">{{ nachricht.von_name }}</dd>
+      <dd class="feld">
+        <KopierKnopf v-if="kopierKnoepfe" feld="Name" :text="nachricht.von_name" />
+        <span class="kopierbar" @click="markiere">{{ nachricht.von_name }}</span>
+      </dd>
       <dt>An <span class="muted" :title="nachricht.eingabe.an?.art">{{ eingabeart("an") }}</span></dt>
       <dd>
-        <span class="kopierbar" @click="markiere">{{ nachricht.an }}</span>
+        <div class="feld">
+          <KopierKnopf v-if="kopierKnoepfe" feld="An" :text="nachricht.an" />
+          <span class="kopierbar" @click="markiere">{{ nachricht.an }}</span>
+        </div>
         <span v-if="nichtGeprueft('an')" class="nicht-geprueft" data-testid="nicht-geprueft-an">
-          <br />Text automatisch erkannt, vom Melder nicht geprüft
+          Text automatisch erkannt, vom Melder nicht geprüft
         </span>
       </dd>
       <dt>Erfasst (Handy)</dt>
-      <dd class="kopierbar" @click="markiere">{{ fmtDatumZeit(nachricht.erfasst_at) }}</dd>
+      <dd v-if="nachricht.erfasst_at" class="feld">
+        <KopierKnopf v-if="kopierKnoepfe" feld="Erfasst" :text="fmtDatumZeit(nachricht.erfasst_at)" />
+        <span class="kopierbar" @click="markiere">{{ fmtDatumZeit(nachricht.erfasst_at) }}</span>
+      </dd>
+      <dd v-else>{{ fmtDatumZeit(null) }}</dd>
     </dl>
-    <h3>Inhalt <span class="muted">{{ eingabeart("inhalt") }}</span></h3>
+    <h3 class="feld">
+      <KopierKnopf v-if="kopierKnoepfe" feld="Inhalt" :text="nachricht.inhalt" />
+      Inhalt <span class="muted">{{ eingabeart("inhalt") }}</span>
+    </h3>
     <p class="inhalt-voll kopierbar" @click="markiere">{{ nachricht.inhalt }}</p>
     <p v-if="nichtGeprueft('inhalt')" class="nicht-geprueft" data-testid="nicht-geprueft-inhalt">
       Text automatisch erkannt, vom Melder nicht geprüft
@@ -136,7 +163,10 @@ function aktion(a: AuditEvent): string {
             {{ a.dateiname }}
             <template v-if="aufgenommen(a)"> · {{ aufgenommen(a) }}</template>
             <br />
-            <template v-if="gps(a)">GPS {{ gps(a) }}</template>
+            <span v-if="gps(a)" class="feld">
+              <KopierKnopf v-if="kopierKnoepfe" feld="GPS" :text="gps(a)!" />
+              GPS {{ gps(a) }}
+            </span>
             <template v-else>ohne GPS</template>
           </span>
         </li>
@@ -174,14 +204,40 @@ dl {
   display: grid;
   grid-template-columns: max-content 1fr;
   gap: 6px 14px;
+  align-items: start;
   margin: 0;
 }
 dt {
   color: var(--muted);
 }
+/* Zeilenhöhe wie der Kopierknopf, damit Beschriftung und Wert auf einer Linie stehen */
+.detail {
+  --zeile: 32px;
+}
+@media (pointer: coarse) {
+  .detail {
+    --zeile: 44px;
+  }
+}
+dt,
+dd {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  min-height: var(--zeile);
+}
 dd {
   margin: 0;
   overflow-wrap: anywhere;
+}
+.feld {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+dd > .nicht-geprueft {
+  flex-basis: 100%;
 }
 .kopierbar {
   cursor: text;
