@@ -7,7 +7,8 @@
     python tools/paket.py bauen [--ausgabe paket]       ZIP bauen, braucht ein aktuelles frontend/dist
     python tools/paket.py rauchtest ZIP                 Installieren, Update und Rückweg echt durchspielen (nur Windows)
 
-Das Paket enthält App, fertiges Frontend, uv, Caddy und lego (Zertifikat über deSEC). Python und die Bibliotheken lädt
+Das Paket enthält App, fertiges Frontend, uv, lego (Zertifikat über deSEC) und Meldis eigenen Caddy. Den baut vorher
+`python tools/caddy_bauen.py` nach deploy/bin/caddy.exe, er kommt nicht als Download. Python und die Bibliotheken lädt
 der Installer auf dem ELW-Rechner, geprüft gegen die Hashes aus uv.lock.
 """
 
@@ -44,11 +45,6 @@ class Download:
 
 WERKZEUGE = [
     Download(
-        "https://github.com/caddyserver/caddy/releases/download/v2.11.7/caddy_2.11.7_windows_amd64.zip",
-        "0a1edc0b799512051c57071ce0e798d3f2cf67dc98171366f1d2b326072e3b06",
-        {"caddy.exe": "deploy/bin/caddy.exe", "LICENSE": "lizenzen/caddy-LICENSE.txt"},
-    ),
-    Download(
         "https://github.com/go-acme/lego/releases/download/v5.7.0/lego_v5.7.0_windows_amd64.zip",
         "02b38d9cbdc11bead97f763d454b7c2f303fefaa0deea8a2857c594f66cba911",
         {"lego.exe": "deploy/bin/lego.exe", "LICENSE": "lizenzen/lego-LICENSE.txt"},
@@ -70,6 +66,12 @@ WERKZEUGE = [
     ),
 ]
 
+# Gebauter Caddy (tools/caddy_bauen.py). Statt einer Prüfsumme wie bei WERKZEUGE stehen go.sum und `go mod verify` dafür ein.
+CADDY = "deploy/bin/caddy.exe"
+# Dazu die Lizenztexte aller eingebundenen Go-Module, vom selben Bau erzeugt. Im Paket neben denen der anderen Werkzeuge.
+CADDY_LIZENZEN = "deploy/bin/caddy-lizenzen-windows.txt"
+CADDY_LIZENZEN_IM_PAKET = "lizenzen/caddy-lizenzen.txt"
+
 # Positivliste: Was hier nicht steht, kann nicht ins öffentliche Paket geraten.
 VERSIONIERT = (
     "LICENSE", "backend/alembic.ini", "backend/alembic/", "backend/app/", "backend/pyproject.toml", "backend/uv.lock",
@@ -77,8 +79,8 @@ VERSIONIERT = (
 )
 PFLICHT = (
     "VERSION", "LICENSE", "installieren.cmd", "backend/alembic.ini", "backend/app/main.py", "backend/uv.lock",
-    "deploy/Caddyfile", "deploy/Caddyfile.zertifikat", "deploy/installieren.ps1", "deploy/bin/caddy.exe",
-    "deploy/bin/lego.exe", "deploy/bin/uv.exe", "frontend/dist/index.html",
+    "deploy/Caddyfile", "deploy/Caddyfile.zertifikat", "deploy/installieren.ps1", CADDY,
+    "deploy/bin/lego.exe", "deploy/bin/uv.exe", "frontend/dist/index.html", CADDY_LIZENZEN_IM_PAKET,
 )
 VERBOTENE_ENDUNGEN = {
     ".db", ".db-wal", ".db-shm", ".sqlite", ".sqlite3", ".pem", ".key", ".crt", ".csr", ".p12", ".pfx", ".pyc",
@@ -233,6 +235,10 @@ def bauen(ausgabe: Path, wurzel: Path = ROOT, cache: Path | None = None) -> Path
     if not (dist / "index.html").is_file():
         raise SystemExit("frontend/dist fehlt, zuerst `npm run build` in frontend/ ausführen")
 
+    for name in (CADDY, CADDY_LIZENZEN):
+        if not (wurzel / name).is_file():
+            raise SystemExit(f"{name} fehlt, zuerst `python tools/caddy_bauen.py --ziel windows` ausführen (braucht Go)")
+
     version = lies_version(wurzel)
     wurzelname = f"meldi-{version}"
     ausgabe.mkdir(parents=True, exist_ok=True)
@@ -249,6 +255,8 @@ def bauen(ausgabe: Path, wurzel: Path = ROOT, cache: Path | None = None) -> Path
             schreibe(name, (wurzel / name).read_bytes())
         for datei in sorted(p for p in dist.rglob("*") if p.is_file()):
             schreibe(f"frontend/dist/{datei.relative_to(dist).as_posix()}", datei.read_bytes())
+        schreibe(CADDY, (wurzel / CADDY).read_bytes())
+        schreibe(CADDY_LIZENZEN_IM_PAKET, (wurzel / CADDY_LIZENZEN).read_bytes())
 
         schreibe("VERSION", f"{version}\n".encode())
         schreibe("backend/.python-version", f"{PYTHON_VERSION}\n".encode())
@@ -286,12 +294,18 @@ def _installiere(quelle: Path, ziel: Path, *argumente: str) -> None:
     _soll(ergebnis.returncode == 0, f"Installer endete mit Code {ergebnis.returncode}")
 
 
-def caddy_pruefumgebung(caddy_dir: Path, basis: dict[str, str] | None = None) -> dict[str, str]:
+def caddy_pruefumgebung(
+    caddy_dir: Path, basis: dict[str, str] | None = None, zertifikat: tuple[Path, Path] | None = None
+) -> dict[str, str]:
     """Die Variablen, die das Startfenster Caddy mitgibt (`prozesse.caddy_umgebung`). Ohne `MELDI_CADDY_DIR` bricht Caddy
-    schon beim Lesen des Caddyfiles ab (`storage file_system` ohne Pfad). Hier ohne Import der App, nur Standardbibliothek."""
+    schon beim Lesen des Caddyfiles ab (`storage file_system` ohne Pfad). Mit `zertifikat` (Zertifikat, Schlüssel) auch
+    die Variablen für `Caddyfile.zertifikat`. Hier ohne Import der App, nur Standardbibliothek."""
     umgebung = dict(os.environ if basis is None else basis)
     umgebung["MELDI_HOST"] = "192.168.8.10"
     umgebung["MELDI_CADDY_DIR"] = caddy_dir.as_posix()
+    if zertifikat is not None:
+        umgebung["MELDI_TLS_CERT"] = zertifikat[0].as_posix()
+        umgebung["MELDI_TLS_KEY"] = zertifikat[1].as_posix()
     return umgebung
 
 

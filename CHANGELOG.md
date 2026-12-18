@@ -5,6 +5,8 @@ Abschnitt mit Version und Datum.
 
 ## Unveröffentlicht
 
+- Caddy im Paket ist jetzt Meldis eigener Build (offizielles Caddy v2.11.7 plus deSEC-Modul) statt des Downloads von
+  caddyserver.com. Für Nutzer ändert sich nichts. Gebaut wird mit `python tools/caddy_bauen.py` (siehe `docs/entwicklung.md`).
 - Alle QR-Codes an einer Stelle: Die ELW-Ansicht zeigt unter „Zugang“ jetzt auch den Code für das Zertifikat (nur mit
   der lokalen Zertifizierungsstelle), und jeder Code lässt sich mit „Drucken“ einzeln ausdrucken. Das Startfenster
   zeigt keine QR-Codes mehr und verweist auf „Zugang“.

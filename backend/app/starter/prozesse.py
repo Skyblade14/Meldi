@@ -324,9 +324,17 @@ def server_kommando(proxy: EigenerProxy | None = None) -> list[str]:
     ]
 
 
+CADDY_DATEI = "caddy.exe" if os.name == "nt" else "caddy"  # so nennt tools/caddy_bauen.py den eigenen Build
+
+
+def caddy_programm() -> str | None:
+    """Der eigene Build (tools/caddy_bauen.py) hat Vorrang vor einem Caddy im PATH, der kein deSEC-Modul hat."""
+    gebaut = PROJECT_DIR / "deploy" / "bin" / CADDY_DATEI
+    return str(gebaut) if gebaut.is_file() else shutil.which("caddy")
+
+
 def caddy_kommando(datei: Path = CADDYFILE) -> list[str] | None:
-    gebuendelt = PROJECT_DIR / "deploy" / "bin" / "caddy.exe"
-    gefunden = str(gebuendelt) if gebuendelt.is_file() else shutil.which("caddy")
+    gefunden = caddy_programm()
     if gefunden is None:
         return None
     return [gefunden, "run", "--adapter", "caddyfile", "--config", str(datei)]

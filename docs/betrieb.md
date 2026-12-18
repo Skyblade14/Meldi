@@ -57,7 +57,8 @@ Stand bleibt unter `data\sicherung\vor-rueckweg-<Zeit>\` liegen.
 ### Aus dem Quellcode (Entwicklung)
 
 Braucht uv und Node.js: `npm ci; npm run build` in `frontend\`, `uv sync` und `uv run meldi download-model` in `backend\`,
-`caddy.exe` nach `deploy\bin\`, für das Zertifikat über deSEC auch `lego.exe` (oder lego im `PATH`). Gestartet wird
+Meldis Caddy mit `python tools\caddy_bauen.py` bauen (braucht Go, Version in `deploy\caddy\go.mod`, landet in
+`deploy\bin\caddy.exe`), für das Zertifikat über deSEC auch `lego.exe` (oder lego im `PATH`). Gestartet wird
 über `backend\.venv\Scripts\meldi-start.exe`.
 
 ## Einsatz starten

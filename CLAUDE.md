@@ -74,6 +74,10 @@ python tools/testschutz.py                             # Test-Schutz allein: was
 pre-commit install                                     # einmalig pro Klon
 pre-commit run --all-files                             # alle Prüfungen von Hand
 
+# Caddy mit deSEC-Modul bauen (braucht Go, Version in deploy/caddy/go.mod; lädt nie selbst eine Toolchain)
+python tools/caddy_bauen.py [--validiere]              # nach deploy/bin/caddy bzw. caddy.exe samt Lizenztexten, prüft das Modul; --validiere auch die Caddyfiles
+python tools/caddy_bauen.py --ziel windows             # für das Paket, `paket.py bauen` braucht es
+
 # Release (Ablauf über den Skill /release)
 python tools/paket.py bauen                            # Windows-Paket nach paket/, braucht ein aktuelles frontend/dist
 python tools/paket.py rauchtest paket/<zip>            # Installieren, Update, Rückweg (nur Windows, sonst in release.yml)
@@ -153,16 +157,25 @@ Abhängigkeitsrichtung: `api → services → models`, `api → stt`. `stt` darf
   `tests.yml` (URL und Prüfsumme) pflegt Dependabot nicht. TypeScript ab 7 ist gesperrt, weil vue-tsc damit nicht startet.
   `overrides` (`glob`, `minimatch`) in `frontend/package.json` schließen Sicherheitslücken in js-beautify (über
   `@vue/test-utils`). Entfernen, sobald js-beautify selbst glob ≥ 14.0.2 und minimatch ≥ 11.0.1 zieht.
+  Die Gruppe `caddy` (`gomod`, `deploy/caddy`) ändert Meldis eigenen Caddy. CI baut und validiert ihn (`Caddy-Build`), prüft
+  aber nie gegen deSEC: Vor dem Merge den Handtest mit deSEC machen, mindestens gegen Staging.
 - **Startfenster nur Latin-1:** Texte im Startfenster (`backend/app/starter/`) enthalten nur Zeichen bis U+00FF, also »x« statt „x“, `-` statt –, `...` statt … (Tk ohne Xft unter Linux zeichnet alles darüber als Müll). Prüft `test_texte_des_startfensters_nur_latin1`, Texte von außen laufen durch `farben.darstellbar()`.
 - **Release-Paket:** `tools/paket.py` nimmt nur Dateien aus der Positivliste `VERSIONIERT` auf. Braucht die App zur Laufzeit
-  eine neue Datei außerhalb von `backend/app/`, muss sie dort eingetragen werden. Die Versionen von Caddy, lego, uv und
-  Python (`WERKZEUGE`, `PYTHON_VERSION`) pflegt Dependabot nicht. Meldi prüft nie selbst auf Updates (keine externen Requests).
+  eine neue Datei außerhalb von `backend/app/`, muss sie dort eingetragen werden. Die Versionen von lego, uv und
+  Python (`WERKZEUGE`, `PYTHON_VERSION`) pflegt Dependabot nicht. Caddy steht nicht in `WERKZEUGE`: Das Paket nimmt
+  `deploy/bin/caddy.exe` aus dem eigenen Build (`tools/caddy_bauen.py`), `paket.py bauen` bricht ohne ihn ab. Statt einer
+  Prüfsumme stehen `go.sum` und `go mod verify` dafür ein, Dependabot pflegt `deploy/caddy/go.mod`. Die Lizenztexte aller
+  eingebundenen Go-Module sammelt der Bau in `deploy/bin/caddy-lizenzen-windows.txt` (fehlt eine Lizenzdatei, bricht er ab),
+  das Paket legt sie nach `lizenzen/caddy-lizenzen.txt`. Die Go-Hauptlinie (`1.26.x` in `tests.yml` und `release.yml`, `go`-Zeile in
+  `go.mod` als Mindestversion) pflegt Dependabot nicht: bei Ende des Supports der Linie von Hand anheben. Meldi prüft nie selbst auf Updates
+  (keine Requests nach außen).
 - **Installer:** `deploy/installieren.ps1` und `.cmd` nur in ASCII halten, PowerShell 5.1 liest Dateien ohne BOM als ANSI.
   Unter Linux lässt er sich nicht ausführen, geprüft wird er vom Rauchtest in `release.yml`.
 - **GitHub Actions** (`.github/workflows/tests.yml`) fährt `voll` auf Ubuntu und Windows, nie Whisper. Das Repository wird
   öffentlich: keine echten Aufnahmen oder Einsatzdaten in Tests, Actions auf Commits pinnen, keine Secrets im Workflow.
 - **`main` ist per Ruleset geschützt** (ohne Ausnahme, auch für Admins): nur Pull Requests, nur Squash, Pflichtprüfungen
-  `Leak-Prüfung`, `Regression (ubuntu-latest)`, `Regression (windows-latest)` und `Test-Schutz` (`testschutz.yml`). Wer
+  `Leak-Prüfung`, `Regression (ubuntu-latest)`, `Regression (windows-latest)`, `Test-Schutz` (`testschutz.yml`) und
+  `Caddy-Build` (baut Meldis Caddy für Linux und Windows und prüft ihn, ohne `paths`-Filter). Wer
   diese Jobs umbenennt, muss das Ruleset anpassen, sonst lässt sich nichts mehr mergen. Das Ruleset nie lockern, um einen
   PR durchzubekommen. Auch der Release-Commit kommt per PR (Skill `/release`).
 - **Audio-Dekodierung:** `faster_whisper.decode_audio` ist mit PyAV ≥ 15 kaputt (`metadata_errors`). Deshalb
