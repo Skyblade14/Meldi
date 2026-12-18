@@ -6,8 +6,10 @@ Nach der Rückkehr geht nie etwas von selbst raus: Die Tests prüfen das mit `pr
 den Eintrag dann wie der Melder.
 """
 
+from weakref import WeakKeyDictionary
+
 import pytest
-from playwright.sync_api import BrowserContext, Page, Route, expect
+from playwright.sync_api import BrowserContext, Page, Request, Route, expect
 
 from app.db import new_session
 from app.models import Einsatz, Nachricht
@@ -89,6 +91,36 @@ class Funkloch:
         expect(self.page.get_by_test_id("offline-leiste")).to_have_count(0)
 
 
+class Absendungen:
+    """Zählt POST /api/messages einer Seite, auch solche, die noch unterwegs sind. Ein Eintrag in der Datenbank zeigt
+    erst, was angekommen ist: Ein Auto-Senden, dessen Anfrage noch läuft, bliebe unbemerkt. Abgebrochene Anfragen
+    (Funkloch) zählen nicht, sie sind nirgends angekommen."""
+
+    _je_seite: "WeakKeyDictionary[Page, Absendungen]" = WeakKeyDictionary()
+
+    def __init__(self, page: Page) -> None:
+        self.offen: set[Request] = set()
+        page.on("request", self._anfrage)
+        page.on("requestfailed", lambda r: self.offen.discard(r))
+
+    def _anfrage(self, request: Request) -> None:
+        if request.method == "POST" and request.url.split("?")[0].rstrip("/").endswith("/api/messages"):
+            self.offen.add(request)
+
+    @classmethod
+    def von(cls, page: Page) -> "Absendungen":
+        if page not in cls._je_seite:
+            cls._je_seite[page] = cls(page)
+        return cls._je_seite[page]
+
+
+@pytest.fixture(autouse=True)
+def zaehle_absendungen(request):
+    """Hängt den Zähler früh an, damit ihm keine Anfrage entgeht."""
+    if "melder_seite" in request.fixturenames:
+        Absendungen.von(request.getfixturevalue("melder_seite"))
+
+
 def melde_rueckkehr(page: Page) -> None:
     page.evaluate("window.dispatchEvent(new Event('online'))")
 
@@ -139,6 +171,12 @@ def absenden_und_erwarte(page: Page, nr: int) -> None:
     expect(page.get_by_role("status")).to_contain_text(f"Nachricht Nr. {nr} übermittelt")
 
 
+def nichts_gesendet(page: Page) -> None:
+    """Weder angekommen noch unterwegs: Nachrichten gehen nur nach dem Tipp auf „Absenden“ raus."""
+    assert nachrichten() == []
+    assert Absendungen.von(page).offen == set(), "Die Seite hat von selbst eine Nachricht gesendet"
+
+
 def nachrichten() -> list[Nachricht]:
     with new_session() as db:
         liste = db.query(Nachricht).order_by(Nachricht.lfd_nr).all()
@@ -163,7 +201,7 @@ def test_zwei_nachrichten_ohne_verbindung_warten_nach_der_rueckkehr_auf_den_meld
     funkloch.ende()
     pruefe_verbindung(melder_seite)
     expect(elw_seite.get_by_test_id("nachricht-zeile")).to_have_count(0)  # auch nach der Rückkehr geht nichts raus
-    assert nachrichten() == []
+    nichts_gesendet(melder_seite)
     expect(eintraege(melder_seite)).to_have_count(2)
 
     # Wie der Melder: öffnen, prüfen, absenden. Die ältere zuerst.
@@ -206,7 +244,7 @@ def test_auch_ohne_vorherige_pruefung_wird_der_netzfehler_zum_wartenden_eintrag(
     expect(melder_seite.get_by_test_id("offline-leiste")).to_have_count(0)
     pruefe_verbindung(melder_seite)
     expect(elw_seite.get_by_test_id("nachricht-zeile")).to_have_count(0)
-    assert nachrichten() == []
+    nichts_gesendet(melder_seite)
 
     oeffne_ersten(melder_seite, "Mitten im Absenden weg")
     absenden_und_erwarte(melder_seite, 1)
@@ -227,7 +265,8 @@ def test_bricht_die_verbindung_beim_absenden_des_geoeffneten_eintrags_ab_bleibt_
     felder(melder_seite)[2].click()
     expect(melder_seite.get_by_test_id("meldung")).to_contain_text(GESPEICHERT)
     expect(eintraege(melder_seite)).to_have_count(1)
-    expect(eintraege(melder_seite)).to_have_attribute("data-zustand", "wartet")
+    expect(eintraege(melder_seite)).to_have_attribute("data-zustand", "entwurf")
+    expect(eintraege(melder_seite)).to_contain_text("Nicht gesendet")
     expect(melder_seite.get_by_test_id("offline-leiste")).to_be_visible()
 
     # Wieder da, aber auch jetzt geht nichts von selbst raus
@@ -236,7 +275,7 @@ def test_bricht_die_verbindung_beim_absenden_des_geoeffneten_eintrags_ab_bleibt_
     expect(melder_seite.get_by_test_id("offline-leiste")).to_have_count(0)
     pruefe_verbindung(melder_seite)
     expect(elw_seite.get_by_test_id("nachricht-zeile")).to_have_count(0)
-    assert nachrichten() == []
+    nichts_gesendet(melder_seite)
 
     oeffne_ersten(melder_seite, "Zweiter Anlauf")
     absenden_und_erwarte(melder_seite, 1)
@@ -286,13 +325,15 @@ def test_aufnahme_ohne_verbindung_wird_beim_oeffnen_erkannt_und_erst_nach_dem_ab
     funkloch.ende()
     pruefe_verbindung(melder_seite)
     expect(elw_seite.get_by_test_id("nachricht-zeile")).to_have_count(0)
-    assert stt.calls == [] and nachrichten() == []  # nichts erkannt, nichts gesendet
+    assert stt.calls == []  # nichts erkannt
+    nichts_gesendet(melder_seite)
 
     # Öffnen: Die Erkennung läuft, der Text steht im Feld, gesendet ist noch nichts
     eintraege(melder_seite).first.get_by_role("button", name="Öffnen").click()
     expect(i).to_have_value("Lage: Feuer im Keller.")
     expect(absenden).to_be_enabled()
-    assert len(stt.calls) == 1 and nachrichten() == []
+    assert len(stt.calls) == 1
+    nichts_gesendet(melder_seite)
     i.fill("Lage: Feuer im Keller. Trupp rückt vor.")  # der Melder prüft und ergänzt
     absenden_und_erwarte(melder_seite, 1)
 
@@ -321,7 +362,7 @@ def test_aufnahme_im_offenen_formular_wird_nach_der_rueckkehr_erkannt_aber_nicht
     expect(i).to_have_value("Feuer im Keller.")  # erkannt, sobald das ELW antwortet
     pruefe_verbindung(melder_seite)
     expect(elw_seite.get_by_test_id("nachricht-zeile")).to_have_count(0)
-    assert nachrichten() == []
+    nichts_gesendet(melder_seite)
     absenden_und_erwarte(melder_seite, 1)
     expect(elw_seite.get_by_test_id("nachricht-zeile")).to_contain_text("Feuer im Keller.")
     warte_auf_leeren_puffer(melder_seite)
@@ -344,11 +385,28 @@ def test_absenden_mit_unerkannter_aufnahme_erkennt_nur_und_sendet_erst_beim_zwei
     expect(melder_seite.get_by_test_id("absende-hinweis")).to_have_text("Text erkannt, bitte prüfen und erneut absenden")
     expect(absenden).to_be_enabled()
     expect(elw_seite.get_by_test_id("nachricht-zeile")).to_have_count(0)
-    assert nachrichten() == []
+    nichts_gesendet(melder_seite)
 
     absenden_und_erwarte(melder_seite, 1)
     expect(melder_seite.get_by_test_id("absende-hinweis")).to_have_count(0)
     expect(elw_seite.get_by_test_id("nachricht-zeile")).to_contain_text("Feuer im Keller.")
+    warte_auf_leeren_puffer(melder_seite)
+
+
+def test_ausfall_der_erkennung_der_melder_tippt_statt_zu_sprechen_und_sendet_ohne_die_aufnahme(melder_seite, elw_seite, waechter):
+    """Die Aufnahme bleibt als Platzhalter stehen. Löscht der Melder ihn und tippt den Text, wird nicht erneut erkannt."""
+    waechter.erlaube(r"status of 503")
+    melder_seite.context.route(
+        "**/api/speech/transcribe", lambda r: r.fulfill(status=503, json={"detail": "Spracherkennung nicht verfügbar – bitte tippen"})
+    )
+    a, i, absenden = felder(melder_seite)
+    a.fill("Einsatzleitung")
+    spreche(melder_seite, "Inhalt sprechen")
+    expect(i).to_have_value("[Aufnahme 1]")
+    i.fill("Getippt statt gesprochen")  # der Platzhalter ist gelöscht
+
+    absenden_und_erwarte(melder_seite, 1)
+    expect(elw_seite.get_by_test_id("nachricht-zeile")).to_contain_text("Getippt statt gesprochen")
     warte_auf_leeren_puffer(melder_seite)
 
 
@@ -411,12 +469,12 @@ def test_foto_ohne_verbindung_bleibt_im_puffer_und_wird_beim_oeffnen_hochgeladen
     funkloch.ende()
     pruefe_verbindung(melder_seite)
     expect(eintraege(melder_seite)).to_have_count(1)
-    assert nachrichten() == []
+    nichts_gesendet(melder_seite)
 
     oeffne_ersten(melder_seite, "Foto aus dem Funkloch")
     expect(melder_seite.get_by_test_id("foto-kachel").locator("img")).to_be_visible()
     expect(melder_seite.locator(".fotos .status")).to_have_count(0)  # hochgeladen
-    assert nachrichten() == []
+    nichts_gesendet(melder_seite)
     absenden_und_erwarte(melder_seite, 1)
     warte_auf_leeren_puffer(melder_seite)
     (n,) = nachrichten()
@@ -448,7 +506,7 @@ def test_offener_eintrag_ersetzt_das_formular_und_sichert_es_als_entwurf(melder_
     funkloch.ende()
     pruefe_verbindung(melder_seite)
     expect(eintraege(melder_seite)).to_have_count(1)
-    assert nachrichten() == []
+    nichts_gesendet(melder_seite)
     oeffne_ersten(melder_seite, "Wartet")
     absenden_und_erwarte(melder_seite, 1)
     warte_auf_leeren_puffer(melder_seite)
@@ -484,7 +542,7 @@ def test_ablauf_der_sitzung_im_funkloch_dann_neuanmeldung_ohne_doppelte(melder_s
     melde_rueckkehr(melder_seite)
     expect(melder_seite.get_by_test_id("offline-leiste")).to_have_count(0)
     pruefe_verbindung(melder_seite)
-    assert nachrichten() == []  # von selbst geht nichts raus
+    nichts_gesendet(melder_seite)  # von selbst geht nichts raus
     oeffne_ersten(melder_seite, "Einmal bitte")
     felder(melder_seite)[2].click()
     warte_bis(melder_seite, lambda: len(nachrichten()) == 1)
@@ -537,7 +595,7 @@ def test_andere_person_loeschen(melder_seite, waechter):
     expect(melder_seite.get_by_role("button", name="Abmelden")).to_be_visible()
     expect(eintraege(melder_seite)).to_have_count(0)
     warte_auf_leeren_puffer(melder_seite)
-    assert nachrichten() == []  # nie unter fremdem Namen gesendet
+    nichts_gesendet(melder_seite)  # nie unter fremdem Namen gesendet
 
 
 def test_andere_person_neu_anmelden(melder_seite, waechter):
@@ -550,10 +608,10 @@ def test_andere_person_neu_anmelden(melder_seite, waechter):
     expect(melder_seite.get_by_role("heading", name="Anmelden als Melder")).to_be_visible()
     expect(melder_seite.get_by_label("Name")).to_have_value("Max Melder")
     expect(melder_seite.get_by_label("Funktion")).to_have_value("EA Brand")
-    assert nachrichten() == []  # bisher nichts gesendet
+    nichts_gesendet(melder_seite)  # bisher nichts gesendet
     melder_seite.get_by_role("button", **ANMELDEN).click()
     expect(eintraege(melder_seite)).to_have_count(1)  # als Max angemeldet, die Nachricht wartet in der Liste
-    assert nachrichten() == []
+    nichts_gesendet(melder_seite)
     oeffne_ersten(melder_seite, "Von Max")
     absenden_und_erwarte(melder_seite, 1)
     (n,) = nachrichten()
@@ -582,7 +640,7 @@ def test_abmelden_mit_offenen_eintraegen_fragt_nach_und_leert_den_puffer(melder_
     # Ohne Verbindung bleibt nur die Marke „abgemeldet“, ohne Name und Funktion
     warte_bis(melder_seite, lambda: melder_seite.evaluate(ANZAHL_ALLES_JS) == {"eintraege": 0, "sitzung": 1})
     assert melder_seite.evaluate(SITZUNG_JS) == {"schluessel": ["abgemeldet"], "marke": ["zeit"]}
-    assert nachrichten() == []
+    nichts_gesendet(melder_seite)
 
 
 def test_abmelden_ohne_offene_eintraege_fragt_nicht_und_loescht_die_gespeicherte_anmeldung(melder_seite):
@@ -613,7 +671,7 @@ def test_anderer_einsatz_verwirft_die_eintraege_mit_hinweis(melder_seite, waecht
     expect(melder_seite.get_by_role("alertdialog")).to_have_count(0)  # eigener Name, aber anderer Einsatz: nur Hinweis
     expect(eintraege(melder_seite)).to_have_count(0)
     warte_auf_leeren_puffer(melder_seite)
-    assert nachrichten() == []
+    nichts_gesendet(melder_seite)
     with new_session() as db:
         assert db.query(Einsatz).filter(Einsatz.ende.is_(None)).count() == 1
 
@@ -702,14 +760,14 @@ def test_ausfall_der_erkennung_beim_oeffnen_zeigt_einen_hinweis_und_der_melder_v
     eintraege(melder_seite).first.get_by_role("button", name="Öffnen").click()
     expect(melder_seite.get_by_test_id("entwurf-hinweis")).to_have_text("Aufnahmen konnten nicht erkannt werden, bitte erneut versuchen")
     expect(i).to_have_value("[Aufnahme 1]")
-    assert nachrichten() == []
+    nichts_gesendet(melder_seite)
 
     melder_seite.context.unroute("**/api/speech/transcribe", ausfall)
     absenden.click()  # erkennt jetzt, sendet aber noch nicht
     expect(i).to_have_value("Feuer im Keller.")
     expect(melder_seite.get_by_test_id("entwurf-hinweis")).to_have_count(0)
     expect(melder_seite.get_by_test_id("absende-hinweis")).to_be_visible()
-    assert nachrichten() == []
+    nichts_gesendet(melder_seite)
     absenden_und_erwarte(melder_seite, 1)
     expect(elw_seite.get_by_test_id("nachricht-zeile")).to_contain_text("Feuer im Keller.")
     warte_auf_leeren_puffer(melder_seite)
@@ -759,7 +817,7 @@ def test_seite_startet_ohne_verbindung_sammelt_und_wartet_auf_den_melder(melder_
     expect(melder_seite.get_by_test_id("offline-leiste")).to_have_count(0)
     pruefe_verbindung(melder_seite)
     expect(elw_seite.get_by_test_id("nachricht-zeile")).to_have_count(0)
-    assert nachrichten() == []
+    nichts_gesendet(melder_seite)
 
     oeffne_ersten(melder_seite, "Nach dem Neuladen im Funkloch")
     absenden_und_erwarte(melder_seite, 1)
@@ -796,12 +854,12 @@ def test_ohne_verbindung_und_abgelaufene_sitzung_zeigt_die_rueckkehr_den_login_u
     expect(zugang_fehlt(melder_seite)).to_contain_text("Anmeldung abgelaufen")
     expect(melder_seite.get_by_test_id("offline-leiste")).to_have_count(0)
     assert puffer_anzahl(melder_seite) == 1
-    assert nachrichten() == []
+    nichts_gesendet(melder_seite)
 
     oeffnen(melder_seite, "melder")  # QR-Code neu gescannt
     lade_login_neu(melder_seite, "Max Melder", "EA Brand")
     expect(eintraege(melder_seite)).to_have_count(1)
-    assert nachrichten() == []  # auch nach der Anmeldung wartet die Nachricht auf den Melder
+    nichts_gesendet(melder_seite)  # auch nach der Anmeldung wartet die Nachricht auf den Melder
     oeffne_ersten(melder_seite, "Überlebt den Ablauf")
     absenden_und_erwarte(melder_seite, 1)
     warte_auf_leeren_puffer(melder_seite)

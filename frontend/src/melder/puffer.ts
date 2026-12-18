@@ -33,7 +33,11 @@ export interface Abmeldemarke {
 export interface Eintrag {
   /** Bleibt über alle Versuche gleich, damit der Server Doppelte erkennt. */
   sende_id: string;
-  /** „wartet“: Der Melder hat „Absenden“ getippt, die Nachricht ist nicht angekommen. Gesendet wird nur von Hand. */
+  /**
+   * Gesendet wird nur von Hand. „wartet“ schrieb die Vorversion für eine getippte, aber nicht angekommene Nachricht.
+   * Heute ist das ein „entwurf“ mit `abgesendet_at`: Eine ältere Version, die noch in einem Tab läuft, sendet
+   * „wartet“ von selbst, einen Entwurf nie.
+   */
   zustand: "entwurf" | "wartet" | "fehler";
   /** Meldung des Servers, wenn er den Eintrag nicht angenommen hat (Zustand „fehler“). */
   fehler?: string;
@@ -62,7 +66,7 @@ export interface Eintrag {
   fotos: { blob: Blob; gps?: { lat: number; lon: number }; aufgenommenAt?: string; foto_id?: string }[];
   /** Handy-Uhr, erste Aufnahme oder Eingabe. Bleibt bei jedem erneuten Speichern, Öffnen und Absenden gleich. */
   erfasst_at: string;
-  /** Handy-Uhr, erster Tipp auf Absenden, der zu einem Versuch führte */
+  /** Handy-Uhr, erster Tipp auf Absenden, der zu einem Versuch führte. Bei einem Entwurf: Er wurde schon einmal abgesendet. */
   abgesendet_at?: string;
   aktualisiert_at: string;
 }
@@ -220,7 +224,7 @@ export function aktualisiereEintrag(
 
 /**
  * Speichert den Entwurf des Formulars, aber nie über einen Eintrag, der kein Entwurf mehr ist: Ein veralteter Entwurf
- * (etwa von `pagehide`) darf „wartet“ nicht zurückstufen. Gibt zurück, ob geschrieben wurde.
+ * (etwa von `pagehide`) darf „wartet“ oder „fehler“ nicht zurückstufen. Gibt zurück, ob geschrieben wurde.
  */
 export function schreibeEntwurf(e: Eintrag, jetzt = new Date()): Promise<boolean> {
   return transaktion<boolean>([EINTRAEGE], "readwrite", (tx, ergebnis) => {

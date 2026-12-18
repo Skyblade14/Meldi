@@ -282,6 +282,14 @@ export const brauchtErkennung = (aufnahmen: Pick<PufferAufnahme, "text" | "einge
   aufnahmen.some((a) => a.text === undefined || (!a.eingesetzt && a.text.trim() !== ""));
 
 /**
+ * Fragt den ELW einmal, ob er antwortet, und setzt `verbunden` entsprechend. Das Formular nutzt es beim Absenden: Die
+ * regelmäßige Prüfung kann bis zu 15 s hinter der Rückkehr der Verbindung liegen.
+ */
+export async function pruefeErreichbar(umg: Umgebung = standardUmgebung): Promise<void> {
+  await rufe(umg, () => umg.api.health());
+}
+
+/**
  * Verbindungszustand für die Melder-Seite. `starte()` hängt die Auslöser für die Prüfung ein, `stoppe()` entfernt sie
  * wieder. Die Prüfung meldet nur, ob der ELW antwortet, und sendet nichts.
  */

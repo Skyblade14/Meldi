@@ -24,8 +24,9 @@ function beschreibung(e: Eintrag): string {
   const an = `an ${e.an.trim() || "(kein Empfänger)"}`;
   // Immer die Zeit der ersten Aufnahme: Sie gilt auch, wenn die Nachricht später ankommt.
   const zeit = `aufgenommen ${fmtZeit(e.erfasst_at)}`;
-  const zustand =
-    e.zustand === "wartet" ? "Nicht gesendet" : e.zustand === "fehler" ? `Nicht angenommen: ${e.fehler ?? "vom ELW abgelehnt"}` : "Entwurf";
+  // „wartet“ schrieb die Vorversion. Heute ist ein Eintrag, dessen Absenden nicht gelang, ein Entwurf mit `abgesendet_at`.
+  const nichtGesendet = e.zustand === "wartet" || (e.zustand === "entwurf" && !!e.abgesendet_at);
+  const zustand = nichtGesendet ? "Nicht gesendet" : e.zustand === "fehler" ? `Nicht angenommen: ${e.fehler ?? "vom ELW abgelehnt"}` : "Entwurf";
   return [zustand, zeit, an, anzahl(e)].filter(Boolean).join(" · ");
 }
 

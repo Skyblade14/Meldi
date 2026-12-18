@@ -11,6 +11,8 @@ const props = defineProps<{
   offline?: boolean;
   /** Sende-ID des Formulars: Der Server ordnet die Aufnahme damit dem Formular zu */
   sendeId?: string;
+  /** Das Formular ändert gerade selbst Felder und Aufnahmen (Erkennung läuft): Es startet keine neue Aufnahme. */
+  deaktiviert?: boolean;
 }>();
 /**
  * `result`: erkannter Text. `aufgenommen`: Das Audio ist da, aber nicht erkannt (ohne Verbindung): Der Aufrufer
@@ -95,7 +97,7 @@ async function klick() {
       type="button"
       class="rec-btn"
       :class="phase"
-      :disabled="phase === 'processing' || gesperrt || !!mikrofonVerfuegbar()"
+      :disabled="phase === 'processing' || gesperrt || (deaktiviert && phase === 'idle') || !!mikrofonVerfuegbar()"
       :aria-label="phase === 'recording' ? 'Aufnahme beenden' : (label ?? 'Sprechen')"
       @click="klick"
     >

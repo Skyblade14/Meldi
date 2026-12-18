@@ -229,10 +229,13 @@ nur in IndexedDB (`melder/puffer.ts`, Datenbank `meldi-melder`, Klartext):
 
 - **Entwurf:** Das offene Formular wird 500 ms nach jeder Änderung und bei `pagehide` als Eintrag gespeichert, auch
   Fotos und Aufnahmen. Nach der Bestätigung durch den ELW wird er gelöscht.
-- **Absenden ohne Verbindung:** Der Eintrag wird „wartet“, das Formular ist frei. Oben steht „Keine Verbindung zum
+- **Absenden ohne Verbindung:** Der Eintrag wird als Entwurf mit `abgesendet_at` gespeichert (in der Liste „Nicht
+  gesendet“), das Formular ist frei. Oben steht „Keine Verbindung zum
   ELW, Nachrichten werden auf dem Handy gespeichert“. Aufnahmen für „Inhalt“ liegen als Audio im Eintrag, im Text steht
   der Platzhalter `[Aufnahme 1]`. „An“ lässt sich ohne Verbindung nicht sprechen, dafür gibt es Knöpfe mit den
-  Funktionen des Einsatzes (aus dem Puffer) und das Tippen. „wartet“ heißt: „Absenden“ getippt, aber nicht angekommen.
+  Funktionen des Einsatzes (aus dem Puffer) und das Tippen. Ein Entwurf mit `abgesendet_at` heißt: „Absenden“ getippt,
+  aber nicht angekommen. Bewusst kein Zustand „wartet“: Eine ältere Version der Seite, die noch in einem Tab offen ist,
+  sendet „wartet“ von selbst, einen Entwurf nie. „wartet“ aus der Vorversion wird weiter als „Nicht gesendet“ angezeigt.
 - **Nie automatisch senden:** Eine Nachricht verlässt das Handy nur, wenn der Melder im Formular „Absenden“ tippt und
   alle Texte erkannt im Formular stehen, damit er sie gesehen hat. `useWarteschlange.ts` prüft nur die Verbindung (bei
   `online`, `offline`, Sichtbarwerden der Seite, beim Start und alle 15 s über `GET /api/health`) und steuert damit die
@@ -240,9 +243,12 @@ nur in IndexedDB (`melder/puffer.ts`, Datenbank `meldi-melder`, Klartext):
   kein „Jetzt senden“) werden geöffnet: Sie ersetzen das Formular (das vorherige wird als Entwurf gesichert), mit
   Verbindung werden Aufnahmen erkannt (`erkenneAufnahmenImEntwurf`, Texte an die Stelle der Platzhalter, ohne
   `geprueft: false`) und Fotos hochgeladen. Kommt die Verbindung zurück, während ein Formular unerkannte Aufnahmen
-  enthält, werden sie dort ebenfalls erkannt, nicht gesendet. „Absenden“ mit Verbindung (`MessageForm.vue`):
+  enthält, werden sie dort ebenfalls erkannt, nicht gesendet. Währenddessen sind Felder, Aufnahmeknöpfe und
+  Empfängerknöpfe gesperrt, damit nichts überschrieben wird. „Absenden“ mit Verbindung (`MessageForm.vue`):
 
   ```
+  Platzhalter gelöscht        → Aufnahme ohne Text, deren `[Aufnahme n]` nicht mehr im Feld steht: verwerfen (der Melder hat getippt)
+  Verbindung unterbrochen?    → einmal `GET /api/health`, erst danach speichern oder senden (die Prüfung kann 15 s hinterherhinken)
   Aufnahmen ohne Text im Feld → erkennen, Hinweis „Text erkannt, bitte prüfen und erneut absenden“, nichts senden
   leere Aufnahmen             → Platzhalter beim Absenden entfernen; sind An oder Inhalt leer: Fehler, nichts senden
   sendeNachricht():           Fotos ohne foto_id → POST /uploads/foto
@@ -250,7 +256,7 @@ nur in IndexedDB (`melder/puffer.ts`, Datenbank `meldi-melder`, Klartext):
     201 oder 200 → Bestätigung, Eintrag löschen. 200 mit anderem Text: Hinweis „Bereits als Nr. X übermittelt“
     409          → fehlende Uploads (IDs in `fehlende`): Foto neu hochladen, Aufnahme neu hochladen (nur die ID
                    übernehmen, der Text bleibt), erneut senden, im selben Tipp. Nach zwei Runden ohne `anhaenge_streng`
-    Status 0     → als „wartet“ speichern, mit allem, was schon erkannt oder hochgeladen ist
+    Status 0     → als nicht gesendet speichern (Entwurf mit `abgesendet_at`), mit allem, was schon erkannt oder hochgeladen ist
     401          → Login, der Text bleibt
     sonst 4xx/5xx → Fehler am Formular, Text bleibt
   ```
@@ -260,7 +266,8 @@ nur in IndexedDB (`melder/puffer.ts`, Datenbank `meldi-melder`, Klartext):
   Formulars nicht die Uploads eines anderen löscht. Abmelden ohne Verbindung hinterlässt die Marke `abgemeldet` im Store
   `sitzung` (ohne Person): Sobald das ELW erreichbar ist, beendet das Handy die Serversitzung.
 - **Zeitstempel:** `erfasst_at` ist die Handy-Zeit der ersten Aufnahme oder Eingabe (bei Sprache beim Druck auf das
-  Mikrofon) und bleibt über Speichern, Öffnen und erneutes Absenden gleich. `abgesendet_at` ist der erste Tipp auf
+  Mikrofon) und bleibt über Speichern, Öffnen und erneutes Absenden gleich. Ein Mikrofondruck ohne Ergebnis oder ein
+  wieder geleertes Formular beginnt keine Meldung: `erfasst_at` und `abgesendet_at` werden verworfen. `abgesendet_at` ist der erste Tipp auf
   „Absenden“, der zu einem Versuch führte. Die Liste „Nicht übermittelt“ und „Gesendet“ zeigen die Aufnahmezeit, bei
   „Gesendet“ nachgereichter Nachrichten dahinter den Eingang. ELW und Beobachter zeigen weiter den Eingang
   (`eingang_at`, Serverzeit).
@@ -280,7 +287,7 @@ nur in IndexedDB (`melder/puffer.ts`, Datenbank `meldi-melder`, Klartext):
 - **Anmeldung ohne Verbindung** (`App.vue`, `shared/useSitzung.ts`): Scheitert `GET /api/auth/me` beim Start ohne Antwort
   (Status 0, nach 5 s) und liegt im Puffer eine Anmeldung (jünger als 48 h), gilt sie als Offline-Anmeldung. Die
   Kopfzeile zeigt „Offline · EA Brand · Max Muster“, Formular und Liste „Nicht übermittelt“ gehen, Absenden wird
-  „wartet“. Rückfragen zu Einträgen anderer Personen folgen erst später. Kommt der ELW
+  als nicht gesendet gespeichert. Rückfragen zu Einträgen anderer Personen folgen erst später. Kommt der ELW
   wieder (`verbunden`), fragt die App `GET /api/auth/me` erneut: Gültig, dann geht es normal weiter. 401, dann
   erscheint der Login wie bei jeder abgelaufenen Sitzung, der Puffer bleibt, und nach der Neuanmeldung derselben Person
   stehen die Einträge wieder in der Liste. Da der Zugangscode nie gespeichert wird und ein Neuladen ihn

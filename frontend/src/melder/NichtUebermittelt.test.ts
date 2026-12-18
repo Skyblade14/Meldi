@@ -32,7 +32,7 @@ describe("Anzeige", () => {
   it("zeigt einen Entwurf mit Zeit, Empfänger und Anzahl der Anhänge", () => {
     const a = { nr: 1, feld: "inhalt" as const, blob, spur: "roh" };
     const f = { blob };
-    const w = liste([eintrag("a", { zustand: "entwurf", aufnahmen: [a], fotos: [f, f] })]);
+    const w = liste([eintrag("a", { zustand: "entwurf", abgesendet_at: undefined, aufnahmen: [a], fotos: [f, f] })]);
     expect(zeilen(w)[0].attributes("data-zustand")).toBe("entwurf");
     expect(zeilen(w)[0].text()).toContain("Entwurf · aufgenommen 14:32:00 · an Einsatzleitung · 1 Aufnahme, 2 Fotos");
     expect(knopf(w, "Öffnen")).toBeTruthy();
@@ -43,6 +43,11 @@ describe("Anzeige", () => {
     const w = liste([eintrag("a")]);
     expect(zeilen(w)[0].text()).toContain("Nicht gesendet · aufgenommen 14:32:00 · an Einsatzleitung");
     expect(zeilen(w)[0].text()).not.toContain("14:35:00");
+  });
+
+  it("zeigt einen Entwurf, der schon abgesendet werden sollte, ebenso als nicht gesendet", () => {
+    const w = liste([eintrag("a", { zustand: "entwurf" })]);
+    expect(zeilen(w)[0].text()).toContain("Nicht gesendet · aufgenommen 14:32:00 · an Einsatzleitung");
   });
 
   it("erklärt, wie gesendet wird, und bietet kein „Jetzt senden“ an", () => {

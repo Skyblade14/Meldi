@@ -22,6 +22,7 @@ import {
   erkenneAufnahmenImEntwurf,
   type Kontext,
   platzhalter,
+  pruefeErreichbar,
   sendeNachricht,
   setzeTexteEin,
   verbunden,
@@ -199,6 +200,18 @@ function beginne() {
 function beiBelegt(feld: Feld, belegt: boolean) {
   spracheBelegt[feld] = belegt;
   if (belegt) beginne();
+  else verwirfLeereZeiten();
+}
+
+/**
+ * Ein Mikrofondruck, aus dem nichts wurde (nichts erkannt, abgebrochen), oder ein wieder geleertes Formular beginnt
+ * keine Meldung: Wer später tippt, hat die Zeit des Tippens, nicht die des Drucks.
+ */
+function verwirfLeereZeiten() {
+  const leer = !hatInhalt() && fotos.value.length === 0 && !spracheBelegt.an && !spracheBelegt.inhalt;
+  if (!leer || erkennt.value || oeffnet.value || sendet.value) return;
+  erfasstAt = null;
+  abgesendetAt = null;
 }
 
 // --- Entwurf im Puffer ---
@@ -258,6 +271,7 @@ function baueEintrag(zustand: Eintrag["zustand"], extra: Partial<Eintrag> = {}):
 function speichereEntwurf(): Promise<void> {
   clearTimeout(speicherTimer);
   if (erkennt.value || geschlossen) return Promise.resolve(); // die Erkennung schreibt den Eintrag selbst
+  verwirfLeereZeiten();
   const id = sendeId.value;
   const eintrag = hatInhalt() ? baueEintrag("entwurf") : null;
   return seriell(async () => {
@@ -452,21 +466,22 @@ const keineVerbindung = (e: unknown) => e instanceof ApiError && e.status === 0;
 const sitzungAbgelaufen = (e: unknown) => e instanceof ApiError && e.status === 401;
 
 /**
- * Speichert das Formular als „wartet“ und gibt es frei. Gesendet wird erst, wenn der Melder den Eintrag später öffnet,
- * prüft und selbst absendet. Das Formular wird zuerst und ohne Warten zurückgesetzt (neue Sende-ID): Ein `pagehide`
- * während des Schreibens würde sonst unter der alten Sende-ID einen Entwurf speichern.
+ * Speichert das Formular als nicht gesendet und gibt es frei: ein Entwurf mit `abgesendet_at`. Ein Eintrag „wartet“
+ * wäre für eine ältere Version, die noch in einem Tab offen ist, ein Auftrag zum automatischen Senden. Gesendet wird
+ * erst, wenn der Melder den Eintrag später öffnet, prüft und selbst absendet. Das Formular wird zuerst und ohne
+ * Warten zurückgesetzt (neue Sende-ID): Ein `pagehide` während des Schreibens betrifft dann nur das neue Formular.
  */
 async function stelleInWarteschlange() {
   clearTimeout(speicherTimer);
   if (geschlossen) return;
   abgesendetAt ??= new Date().toISOString();
-  const eintrag = baueEintrag("wartet");
+  const eintrag = baueEintrag("entwurf");
   zuruecksetzen();
   try {
     await seriell(() => schreibeEintrag(eintrag));
   } catch {
     // Nichts verlieren: Das Formular bekommt seinen Inhalt zurück, der Melder kann es später erneut versuchen.
-    ladeInsFormular({ ...eintrag, zustand: "entwurf" });
+    ladeInsFormular(eintrag);
     fehler.value = "Nicht gespeichert: Der Speicher des Browsers steht nicht zur Verfügung. Bitte später erneut senden.";
     return;
   }
@@ -494,7 +509,12 @@ async function absenden() {
  * im Feld werden erst erkannt, danach geht nichts raus: Der Melder soll den Text vor dem Senden gesehen haben.
  */
 async function sendeFormular() {
-  // Bekannt ohne Verbindung: nichts verlieren, der Melder sendet später von Hand.
+  // Der Melder hat den Platzhalter gelöscht und stattdessen getippt: Die Aufnahme wird weder erkannt noch gesendet.
+  verwirfGeloeschteAufnahmen();
+
+  // Die regelmäßige Prüfung kann der Rückkehr der Verbindung um bis zu 15 s hinterherhinken: erst fragen, dann speichern.
+  if (verbunden.value === false) await pruefeErreichbar();
+  // Ohne Verbindung: nichts verlieren, der Melder sendet später von Hand.
   if (verbunden.value === false) return stelleInWarteschlange();
 
   if (brauchtErkennung(aufnahmen.value)) {
@@ -555,6 +575,12 @@ async function sendeFormular() {
   zuruecksetzen();
   void seriell(() => loescheEintrag(id)).catch(() => {});
   window.scrollTo({ top: 0, behavior: "smooth" });
+}
+
+/** Aufnahmen ohne erkannten Text, deren Platzhalter nicht mehr im Feld steht, hat der Melder gestrichen. */
+function verwirfGeloeschteAufnahmen() {
+  const weg = aufnahmen.value.filter((a) => a.text === undefined && !form[a.feld].includes(platzhalter(a.nr)));
+  if (weg.length) aufnahmen.value = aufnahmen.value.filter((a) => !weg.includes(a));
 }
 
 function leereInhalt() {
@@ -741,6 +767,7 @@ async function loescheAusListe(e: Eintrag) {
           :sende-id="sendeId"
           label="Empfänger sprechen"
           :offline="!verbunden"
+          :deaktiviert="erkennt"
           @result="anErkannt"
           @belegt="beiBelegt('an', $event)"
         />
@@ -760,6 +787,7 @@ async function loescheAusListe(e: Eintrag) {
           type="button"
           class="chip"
           :class="{ aktiv: form.an === f }"
+          :disabled="erkennt"
           @click="waehleEmpfaenger(f)"
         >
           {{ f }}
@@ -767,7 +795,7 @@ async function loescheAusListe(e: Eintrag) {
       </div>
       <div v-if="vorschlaege.length" class="vorschlaege">
         <span class="muted">Meinten Sie:</span>
-        <button v-for="v in vorschlaege" :key="v.funktion_id" type="button" class="chip" @click="waehleEmpfaenger(v.name)">
+        <button v-for="v in vorschlaege" :key="v.funktion_id" type="button" class="chip" :disabled="erkennt" @click="waehleEmpfaenger(v.name)">
           {{ v.name }}
         </button>
       </div>
@@ -778,6 +806,7 @@ async function loescheAusListe(e: Eintrag) {
           type="button"
           class="chip"
           :class="{ aktiv: form.an === an }"
+          :disabled="erkennt"
           @click="waehleEmpfaenger(an)"
         >
           {{ an }}
@@ -794,6 +823,7 @@ async function loescheAusListe(e: Eintrag) {
           :sende-id="sendeId"
           label="Inhalt sprechen"
           :offline="!verbunden"
+          :deaktiviert="erkennt"
           @result="inhaltErkannt"
           @aufgenommen="aufgenommen"
           @belegt="beiBelegt('inhalt', $event)"
@@ -810,7 +840,7 @@ async function loescheAusListe(e: Eintrag) {
         @blur="merkeCursor"
         @select="merkeCursor"
       />
-      <button v-if="form.inhalt" type="button" class="link" @click="leereInhalt">Inhalt leeren</button>
+      <button v-if="form.inhalt" type="button" class="link" :disabled="erkennt" @click="leereInhalt">Inhalt leeren</button>
     </section>
 
     <section>
