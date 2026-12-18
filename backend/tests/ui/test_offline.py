@@ -523,9 +523,14 @@ def test_fehlt_dem_elw_das_foto_wird_es_vom_handy_neu_hochgeladen(melder_seite, 
     expect(melder_seite.get_by_test_id("foto-kachel").locator("img")).to_be_visible()
     expect(melder_seite.locator(".fotos .status")).to_have_count(0)  # hochgeladen
     ablage.aufraeumen()  # wie nach einem Neustart des Servers: Die vorläufigen Uploads sind weg
+    # Den erneuten Upload anhalten: Sonst ist die Warteschlange fertig, bevor „erneut“ geprüft ist.
+    gehalten: list[Route] = []
+    melder_seite.route("**/api/uploads/foto", lambda route: gehalten.append(route), times=1)
 
     absenden.click()
     expect(melder_seite.get_by_test_id("meldung")).to_contain_text("erneut")
+    warte_bis(melder_seite, lambda: gehalten)
+    gehalten[0].continue_()
     expect(melder_seite.get_by_test_id("meldung")).to_contain_text("1 Nachricht nachgereicht")
     expect(melder_seite.get_by_test_id("meldung-fehlende")).to_have_count(0)
     expect(elw_seite.get_by_test_id("nachricht-zeile")).to_contain_text("Lagebild folgt")
