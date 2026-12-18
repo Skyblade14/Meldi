@@ -103,8 +103,9 @@ def parse_module(ausgabe_von_go_list: str) -> list[Modul]:
 def lizenzdateien(ordner: Path) -> list[Path]:
     if not ordner.is_dir():
         return []
+    # Nach dem Namen sortieren: Pfade vergleicht Windows ohne Groß-/Kleinschreibung, die Reihenfolge wäre je System anders.
     return sorted(
-        d for d in ordner.iterdir() if d.is_file() and d.name.upper().startswith(LIZENZ_DATEIEN)
+        (d for d in ordner.iterdir() if d.is_file() and d.name.upper().startswith(LIZENZ_DATEIEN)), key=lambda d: d.name
     )
 
 
