@@ -63,3 +63,8 @@ meineNotes*.md
 # Projektseite (site/bauen.py)
 /_site/
 site/doku/quelle/
+
+# Mutationstests (tools/mutation.py)
+backend/mutants/
+frontend/reports/
+frontend/.stryker-tmp/

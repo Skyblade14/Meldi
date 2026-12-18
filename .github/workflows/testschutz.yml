@@ -1,0 +1,33 @@
+name: Test-Schutz
+
+# Kein Test darf unbemerkt wegfallen, schwächer werden oder übersprungen werden (tools/testschutz.py).
+# Freigabe nur durch die Projektleitung: Label „tests-entfernt-ok“ am Pull Request. Das Setzen oder
+# Entfernen des Labels startet die Prüfung neu.
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: testschutz-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  testschutz:
+    name: Test-Schutz
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # braucht den Stand der Basis zum Vergleich
+          persist-credentials: false
+
+      - name: Tests mit der Basis vergleichen
+        env:
+          BASIS: origin/${{ github.base_ref }}
+          MELDI_TESTS_ENTFERNEN_OK: ${{ contains(github.event.pull_request.labels.*.name, 'tests-entfernt-ok') }}
+        run: python3 tools/testschutz.py --basis "$BASIS"

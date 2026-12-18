@@ -3,13 +3,15 @@
 import sqlite3
 
 import pytest
+from fastapi import HTTPException, Request
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
+from app.api.deps import adresse
 from app.config import get_settings
-from app.db import new_session
+from app.db import new_session, utcnow
 from app.main import create_app
-from app.models import Anmeldung, Rolle, Zugang
+from app.models import Anmeldung, Einsatz, Rolle, Zugang
 from app.services import zugang_service
 from app.services.seed import neuer_einsatz
 from app.services.zugang_service import Fehlversuche
@@ -99,6 +101,20 @@ def test_links_ohne_adresse_brauchen_gueltigen_host(elw):
     assert elw.get("/api/zugang", headers={"host": "x/<script>"}).status_code == 400
 
 
+def test_links_ohne_host_header_brauchen_meldi_adresse(db_url):
+    anfrage = Request({"type": "http", "scheme": "http", "headers": [], "path": "/api/zugang"})
+    with pytest.raises(HTTPException) as fehler:
+        adresse(anfrage)
+    assert fehler.value.status_code == 400
+
+
+def test_links_fuer_die_kommandozeile_ohne_doppelten_schraegstrich(app):
+    with new_session() as db:
+        zugaenge = zugang_service.aktive(db, db.query(Einsatz).one().id)
+        links = zugang_service.links(zugaenge, "https://meldi.example:8443/")
+    assert links[Rolle.MELDER] == f"https://meldi.example:8443/melder/#z={code('melder')}"
+
+
 def test_qr_ist_svg(melder):
     r = melder.get("/api/zugang/melder/qr.svg")
     assert r.status_code == 200
@@ -151,6 +167,18 @@ def test_eigene_sitzung_bleibt_und_haengt_am_neuen_code(elw):
     assert elw.get("/api/auth/me").status_code == 200
 
 
+def test_ersetzen_laesst_abgemeldete_in_ruhe(app, elw, melder, monkeypatch):
+    melder.post("/api/auth/logout")
+    with new_session() as db:
+        abgemeldet_at = db.query(Anmeldung).filter(Anmeldung.rolle == Rolle.MELDER).one().abgemeldet_at
+    verworfen = []
+    monkeypatch.setattr(zugang_service.ablage, "verwerfen", verworfen.append)
+    elw.post("/api/zugang/melder/ersetzen")
+    with new_session() as db:
+        assert db.query(Anmeldung).filter(Anmeldung.rolle == Rolle.MELDER).one().abgemeldet_at == abgemeldet_at
+    assert verworfen == []
+
+
 def test_ersetzen_nur_fuer_elw(melder, beobachter):
     assert melder.post("/api/zugang/melder/ersetzen").status_code == 403
     assert beobachter.post("/api/zugang/beobachter/ersetzen").status_code == 403
@@ -185,6 +213,21 @@ def test_fehlversuche_zaehlen_nur_im_fenster():
         assert not f.zaehle()
 
 
+def test_fehlversuche_standard_20_je_minute_dann_eine_minute_sperre():
+    jetzt = [0.0]
+    f = Fehlversuche(uhr=lambda: jetzt[0])
+    assert not any(f.zaehle() for _ in range(20))
+    jetzt[0] = 60  # die ersten 20 liegen genau eine Minute zurück und zählen nicht mehr
+    assert not f.zaehle()
+
+    g = Fehlversuche(uhr=lambda: jetzt[0])
+    assert [g.zaehle() for _ in range(21)][-2:] == [False, True]
+    jetzt[0] = 119.9
+    assert g.zaehle()
+    jetzt[0] = 120
+    assert not g.zaehle()
+
+
 def test_nach_der_grenze_429_aber_gueltige_codes_kommen_durch(app):
     app.state.fehlversuche = Fehlversuche(grenze=2)
     with TestClient(app) as c:
@@ -197,6 +240,15 @@ def test_falsche_ansicht_zaehlt_nicht_als_fehlversuch(app):
     app.state.fehlversuche = Fehlversuche(grenze=1)
     with TestClient(app) as c:
         assert [login(c, "elw", code("melder")).status_code for _ in range(3)] == [403, 403, 403]
+
+
+def test_ohne_aktiven_einsatz_zaehlt_kein_fehlversuch(app):
+    app.state.fehlversuche = Fehlversuche(grenze=1)
+    with new_session() as db:
+        db.query(Einsatz).update({Einsatz.ende: utcnow()})
+        db.commit()
+    with TestClient(app) as c:
+        assert [login(c, "melder", "egal").status_code for _ in range(3)] == [403, 403, 403]
 
 
 # --- Startfenster ---
