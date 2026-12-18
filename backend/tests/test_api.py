@@ -11,7 +11,7 @@ from app.config import get_settings
 from app.db import new_session
 from app.main import create_app
 from app.models import Anmeldung, Einsatz, Nachricht, Status
-from app.services import message_service
+from app.services import ca, message_service
 from tests.conftest import login_daten
 
 
@@ -499,6 +499,46 @@ def test_zertifikat_ohne_datei_ist_404(app, ca_root):
         for url in ("/zertifikat", "/zertifikat/meldi-root.crt"):
             r = c.get(url)
             assert r.status_code == 404 and r.json()["detail"] == "Zertifikat noch nicht erzeugt."
+
+
+def test_elw_bekommt_zertifikat_link_und_qr_code(ca_root, elw, monkeypatch):
+    """Die ELW-Ansicht zeigt den Code unter »Zugang«. Er führt per HTTP auf die Zertifikatsseite, nie mit Zugangscode."""
+    _, zertifikat = ca_root
+    monkeypatch.setenv("MELDI_ADRESSE", "https://192.168.8.10/")
+    get_settings.cache_clear()
+    r = elw.get("/api/zugang/zertifikat")
+    assert r.status_code == 200
+    assert r.json() == {"link": "http://192.168.8.10/zertifikat", "fingerabdruck": _fingerabdruck(zertifikat)}
+    assert r.headers["cache-control"] == "no-store"
+    qr = elw.get("/api/zugang/zertifikat/qr.svg")
+    assert qr.status_code == 200 and qr.headers["content-type"] == "image/svg+xml"
+    assert qr.text.startswith("<svg") and "<script" not in qr.text
+    assert qr.text != elw.get("/api/zugang/melder/qr.svg").text
+
+
+def test_zertifikat_zugang_bevor_caddy_es_erzeugt_hat(ca_root, elw):
+    pfad, _ = ca_root
+    pfad.unlink()
+    assert elw.get("/api/zugang/zertifikat").json() == {"link": "http://testserver/zertifikat", "fingerabdruck": None}
+    assert elw.get("/api/zugang/zertifikat/qr.svg").status_code == 200  # der Link steht schon fest
+
+
+def test_bei_desec_gibt_es_keinen_zertifikat_code(elw):
+    r = elw.get("/api/zugang/zertifikat")
+    assert r.status_code == 200 and r.json() is None
+    assert elw.get("/api/zugang/zertifikat/qr.svg").status_code == 404
+
+
+@pytest.mark.parametrize(
+    ("basis", "link"),
+    [
+        ("https://192.168.8.10", "http://192.168.8.10/zertifikat"),
+        ("https://meldi.example:8443/", "http://meldi.example/zertifikat"),  # Caddy gibt die Seite nur auf Port 80 frei
+        ("https://[fd00::10]", "http://[fd00::10]/zertifikat"),
+    ],
+)
+def test_zertifikat_link_ohne_port(basis, link):
+    assert ca.anleitung_link(basis) == link
 
 
 def test_zertifikat_liefert_nie_etwas_anderes_als_ein_zertifikat(app, ca_root, monkeypatch):

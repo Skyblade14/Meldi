@@ -98,7 +98,7 @@ Handys einen Namen bei deSEC allerdings nur über einen lokalen DNS-Eintrag im R
 | `stt/` | Spracherkennung hinter einer Schnittstelle, unabhängig von Web und Datenbank | `base.py` (`SpeechToText`-Protokoll, `Transcript`), `whisper.py` (Engine, Audio-Dekodierung), `vocabulary.py` (Prompts), `postprocess.py` (Filter, Empfänger-Zuordnung) |
 | `models/` | Datenbankmodelle | `einsatz.py`, `user.py`, `zugang.py`, `message.py`, `anhang.py`, `audit.py` |
 | `schemas/` | Pydantic-Modelle der API (Ein-/Ausgabe) | `auth.py`, `zugang.py`, `message.py`, `speech.py`, `technik.py` |
-| `starter/` | Startfenster (CustomTkinter): Einsatzordner wählen, Server und Caddy als Kindprozesse, Verbindungsart (lokal oder deSEC), Zertifikat über lego, Melder- und Zertifikat-QR-Code, Bestätigung beim Schließen. Kennt weder FastAPI noch die Datenbankmodelle | `ordner.py`, `prozesse.py`, `verbindung.py`, `zertifikat.py` (ohne Oberfläche), `fenster.py`, `farben.py` |
+| `starter/` | Startfenster (CustomTkinter): Einsatzordner wählen, Server und Caddy als Kindprozesse, Verbindungsart (lokal oder deSEC), Zertifikat über lego, Bestätigung beim Schließen. Kennt weder FastAPI noch die Datenbankmodelle | `ordner.py`, `prozesse.py`, `verbindung.py`, `zertifikat.py` (ohne Oberfläche), `fenster.py`, `farben.py` |
 | Querschnitt | Konfiguration, DB-Setup, App-Fabrik, CLI | `config.py`, `db.py`, `main.py` (`create_app`), `migrations.py`, `cli.py` |
 
 **Abhängigkeitsregel:** `api → services → models`; `api → stt`. `stt/` kennt weder FastAPI noch die Datenbank,

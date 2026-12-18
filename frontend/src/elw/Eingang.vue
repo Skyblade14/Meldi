@@ -104,7 +104,7 @@ const anzahlFotos = (n: Nachricht) => n.anhaenge.filter((a) => a.art === "foto")
     @schliessen="technikOffen = false"
     @pruefen="technik.jetztPruefen"
   />
-  <Zugang v-if="zugangOffen" @schliessen="zugangOffen = false" />
+  <Zugang v-if="zugangOffen" :einsatz="me.einsatz" @schliessen="zugangOffen = false" />
 
   <div class="layout">
     <section class="liste">

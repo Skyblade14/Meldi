@@ -4,7 +4,6 @@ Alles, was auf der NAS oder am Netz hängen kann, läuft in Hintergrund-Threads.
 angefasst, Ergebnisse kommen über eine Queue zurück.
 """
 
-import io
 import logging
 import queue
 import threading
@@ -15,8 +14,6 @@ from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
 import customtkinter as ctk
-import segno
-from PIL import Image
 
 from app.config import Settings, installierte_version
 from app.starter import farben, prozesse, zertifikat
@@ -33,45 +30,9 @@ _KEIN_ORDNER = "Bitte einen Ordner wählen."
 _FELD_HOEHE = 40
 _TEXTBREITE = 680
 _GROESSE_START = "780x650"
-_GROESSE_BETRIEB = "780x850"
-_GROESSE_BETRIEB_ZERTIFIKAT = "780x910"
+_GROESSE_BETRIEB = "780x560"
+_GROESSE_BETRIEB_ZERTIFIKAT = "780x620"
 _FORTSCHRITT_MS = 200
-_QR_PIXEL = 220
-_QR_ABSTAND = 24
-_QR_SPALTE = (_TEXTBREITE - _QR_ABSTAND) // 2  # zwei Spalten nebeneinander
-
-
-class _QrSpalte:
-    """Titel, QR-Code und Erklärung. Das Bild wird nur neu gebaut, wenn sich der Link ändert (das kostet)."""
-
-    def __init__(self, eltern: ctk.CTkFrame, titel: str, leer: ctk.CTkImage, schrift: ctk.CTkFont) -> None:
-        self.rahmen = ctk.CTkFrame(eltern, fg_color="transparent", border_width=0, width=_QR_SPALTE)
-        ctk.CTkLabel(self.rahmen, text=titel, font=schrift, anchor="w").pack(anchor="w", pady=(0, 6))
-        self._leer = self._bild = leer
-        self.link: str | None = None
-        self.bild = ctk.CTkLabel(
-            self.rahmen, text="", image=leer, width=_QR_PIXEL, height=_QR_PIXEL, fg_color="white",
-            text_color="black", corner_radius=0,
-        )
-        self.bild.pack(anchor="w")
-        self.text = ctk.CTkLabel(self.rahmen, text="", justify="left", anchor="w", wraplength=_QR_SPALTE - 8)
-        self.text.pack(anchor="w", pady=(8, 0))
-
-    def zeige(self, ansicht: verb.QrAnsicht) -> None:
-        if self.text.cget("text") != ansicht.text:
-            self.text.configure(text=ansicht.text)
-        if ansicht.link is None:
-            if self.link is not None or self.bild.cget("text") != ansicht.platzhalter:
-                self.link = None
-                self._bild = self._leer
-                self.bild.configure(image=self._leer, text=ansicht.platzhalter)
-            return
-        if ansicht.link == self.link:
-            return
-        self.link = ansicht.link
-        # Am Objekt halten, sonst räumt Python das Bild weg und das Feld bleibt leer.
-        self._bild = ctk.CTkImage(qr_bild(ansicht.link), size=(_QR_PIXEL, _QR_PIXEL))
-        self.bild.configure(image=self._bild, text="")
 
 
 class Fenster:
@@ -413,7 +374,7 @@ class Fenster:
         ctk.CTkLabel(rahmen, text=farben.darstellbar(self.auftrag.bezeichnung), font=self._titel_schrift).grid(
             row=0, column=0, columnspan=2, sticky="w", pady=(0, 12)
         )
-        # Die Handys kommen über die QR-Codes, nur der ELW-Rechner braucht diesen Knopf.
+        # Die QR-Codes für die Handys stehen in der ELW-Ansicht unter »Zugang«, dort lassen sie sich auch drucken.
         farben.HauptKnopf(rahmen, text="Im Browser öffnen", command=self._browser_oeffnen, width=170).grid(
             row=0, column=2, sticky="e", padx=(8, 0), pady=(0, 12)
         )
@@ -436,23 +397,10 @@ class Fenster:
             feld.grid(row=i, column=1, columnspan=2, sticky="ew", pady=4)
 
         zeile = len(zeilen) + 1
-        qr_rahmen = ctk.CTkFrame(rahmen, fg_color="transparent", border_width=0)
-        qr_rahmen.grid(row=zeile, column=0, columnspan=3, sticky="w", pady=(12, 0))
-        # Weiß wie auf Papier: Kameras lesen den Code auch im dunklen Modus des Fensters.
-        # Auch der Platzhalter ist ein Bild: Ein einmal gesetztes Bild lässt sich in CTkLabel nicht wieder entfernen.
-        leer = ctk.CTkImage(Image.new("RGB", (8, 8), "white"), size=(_QR_PIXEL, _QR_PIXEL))
-        # Nur mit der lokalen CA: Mit dem deSEC-Zertifikat brauchen die Handys nichts zu installieren.
-        self.zertifikat_qr = (
-            _QrSpalte(qr_rahmen, verb.QR_ZERTIFIKAT_TITEL, leer, self._feld_schrift)
-            if self.dienste.ca_root is not None else None
-        )
-        if self.zertifikat_qr is not None:
-            self.zertifikat_qr.rahmen.pack(side="left", anchor="n", padx=(0, _QR_ABSTAND))
-        self.melder_qr = _QrSpalte(
-            qr_rahmen, verb.QR_MELDER_TITEL_NUMMER if self.zertifikat_qr else verb.QR_MELDER_TITEL, leer,
-            self._feld_schrift,
-        )
-        self.melder_qr.rahmen.pack(side="left", anchor="n")
+        ctk.CTkLabel(
+            rahmen, text=verb.QR_HINWEIS, font=self._feld_schrift, text_color=farben.MUTED, wraplength=_TEXTBREITE,
+            justify="left",
+        ).grid(row=zeile, column=0, columnspan=3, sticky="w", pady=(12, 0))
 
         # Gelbe Hinweise nur bei Bedarf eingeblendet, damit das Fenster ohne sie aussieht wie bisher.
         self.hinweis = ctk.CTkLabel(
@@ -521,12 +469,6 @@ class Fenster:
 
         self._im_hintergrund(lambda: prozesse.zugang(token), fertig, fehler)
 
-    def _zeige_qr(self) -> None:
-        assert self.dienste is not None
-        self.melder_qr.zeige(verb.melder_qr_ansicht(self._zugang["melder"] if self._zugang else None))
-        if self.zertifikat_qr is not None and self.dienste.ca_root is not None:
-            self.zertifikat_qr.zeige(verb.zertifikat_qr_ansicht(self.dienste.host, self.dienste.ca_root))
-
     def _aktualisiere(self) -> None:
         dienste = self.dienste
         assert dienste is not None
@@ -553,7 +495,6 @@ class Fenster:
         self.caddy_var.set(caddy.text)
         self._caddy_feld.configure(text_color=farben.WARN if caddy.gelb else farben.TEXT)
 
-        self._zeige_qr()
         warnungen, hinweise = [], []
         if self._ordner_fehlt:
             warnungen.append("Einsatzordner fehlt oder ist nicht erreichbar! Neue Nachrichten sind gefährdet.")
@@ -657,14 +598,6 @@ class Fenster:
     def _beendet(self) -> None:
         prozesse.standby_erlauben()
         self.root.destroy()
-
-
-def qr_bild(link: str) -> Image.Image:
-    """Lokal mit segno, wie die QR-Codes der ELW-Ansicht. Kein externer Dienst."""
-    puffer = io.BytesIO()
-    segno.make(link, error="m").save(puffer, kind="png", scale=8, border=4)
-    puffer.seek(0)
-    return Image.open(puffer).convert("RGB")
 
 
 def starte() -> None:

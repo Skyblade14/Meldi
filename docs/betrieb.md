@@ -129,9 +129,12 @@ auf dem Handy. Wer die Seite neu lädt, ohne angemeldet zu sein, scannt neu.
 
 | Code | Erlaubt | Wo zu sehen |
 |---|---|---|
-| Melder | Melder-Ansicht | Startfenster, ELW-Ansicht unter „Zugang“, jedes angemeldete Melder-Handy unter „Zugang“ (oben rechts) |
+| Melder | Melder-Ansicht | ELW-Ansicht unter „Zugang“, jedes angemeldete Melder-Handy unter „Zugang“ (oben rechts) |
 | Beobachter | Beobachter-Ansicht (liest alle Nachrichten) | nur ELW-Ansicht unter „Zugang“ |
 | ELW | alle drei Ansichten | nur ELW-Ansicht unter „Zugang“ und über „Im Browser öffnen“ im Startfenster |
+
+Unter „Zugang“ druckt „Drucken“ einen einzelnen Code auf ein eigenes Blatt, mit Einsatz, Rolle und Erklärung, aber ohne
+den Code als Text. Ausdrucke nach dem Einsatz vernichten. Nach „Code ersetzen“ gilt ein Ausdruck nicht mehr.
 
 - **Zeigen statt verschicken:** Die Handys scannen den Code mit der eingebauten Kamera-App vom Bildschirm. Kein Foto
   des Codes und kein Versand per Messenger, beides gibt den Zugang an Dritte weiter. Scanner-Apps mit eigenem Verlauf
@@ -189,9 +192,9 @@ ein, der ELW-Rechner braucht es nicht.
 
 **Root-Zertifikat aufs Handy (einmal je Gerät):**
 
-1. Im Startfenster den linken QR-Code „1. Zertifikat“ mit dem Handy scannen (daneben steht „2. Melder“). Er öffnet per HTTP
-   die Seite `http://<Adresse>/zertifikat` mit Anleitung und Fingerabdruck. Der Fingerabdruck muss mit dem im
-   Startfenster übereinstimmen.
+1. In der ELW-Ansicht unter „Zugang“ den ersten QR-Code „Zertifikat (einmal je Handy)“ mit dem Handy scannen (er
+   lässt sich wie die anderen ausdrucken). Er öffnet per HTTP die Seite `http://<Adresse>/zertifikat` mit Anleitung
+   und Fingerabdruck. Der Fingerabdruck muss mit dem unter „Zugang“ bzw. auf dem Ausdruck übereinstimmen.
 2. „Zertifikat laden“ und installieren:
    - **Android:** *Einstellungen → Sicherheit → Verschlüsselung & Anmeldedaten → Zertifikat installieren →
      CA-Zertifikat*, dann die geladene Datei wählen.
@@ -199,7 +202,7 @@ ein, der ELW-Rechner braucht es nicht.
      Info → Zertifikatsvertrauenseinstellungen* das Vertrauen aktivieren.
    - **Firefox unter Android** nutzt die Zertifikate des Systems nur mit *Einstellungen → Über Firefox* (fünfmal auf
      das Logo tippen) → *Secret Settings → Use third party CA certificates*. Einfacher: Chrome verwenden.
-3. Den rechten QR-Code „2. Melder“ scannen. Die Seite öffnet ohne Warnung.
+3. Den Melder-Code scannen. Die Seite öffnet ohne Warnung.
 
 Per HTTP sind nur diese Seite und die Datei erreichbar, alles andere leitet Caddy auf HTTPS um.
 

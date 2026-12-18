@@ -1,7 +1,10 @@
 """Zugang per QR-Code im Browser. Ablauf der Sitzung mit Neuanmeldung ohne neuen Scan: test_melden.py."""
 
+import hashlib
+
 import pytest
-from playwright.sync_api import Page, expect
+from cryptography.hazmat.primitives import serialization
+from playwright.sync_api import Locator, Page, expect
 
 from tests.conftest import code
 from tests.ui.conftest import anmelden, oeffnen, sende_text, zugang_fehlt
@@ -86,8 +89,68 @@ def test_elw_zeigt_alle_drei_codes(elw_seite):
     for rolle in ("melder", "beobachter", "elw"):
         expect(elw_seite.get_by_test_id(f"zugang-{rolle}").get_by_role("img")).to_be_visible()
     qr_geladen(elw_seite, ".codes img")
+    expect(elw_seite.get_by_test_id("zugang-zertifikat")).to_have_count(0)  # mit deSEC braucht es keins
     elw_seite.get_by_role("button", name="Schließen").click()
     expect(elw_seite.get_by_test_id("zugang-melder")).to_have_count(0)
+
+
+def drucken_abfangen(page: Page) -> None:
+    """Statt des Druckdialogs nur zählen. Der Dialog hielte den Test an."""
+    page.evaluate("() => { window.print = () => { window.gedruckt = (window.gedruckt || 0) + 1; }; }")
+
+
+def nur_das_blatt_beim_drucken(page: Page) -> Locator:
+    blatt = page.get_by_test_id("druckblatt")
+    expect(blatt).to_be_hidden()  # am Bildschirm unsichtbar
+    page.emulate_media(media="print")
+    expect(blatt).to_be_visible()
+    expect(page.get_by_role("heading", name="Zugang")).to_be_hidden()
+    expect(page.get_by_role("button", name="Abmelden")).to_be_hidden()
+    page.emulate_media(media="screen")
+    return blatt
+
+
+def test_elw_druckt_einen_code(elw_seite):
+    drucken_abfangen(elw_seite)
+    elw_seite.get_by_role("button", name="Zugang").click()
+    elw_seite.get_by_test_id("zugang-beobachter").get_by_role("button", name="Drucken").click()
+    elw_seite.wait_for_function("() => window.gedruckt === 1")
+    blatt = nur_das_blatt_beim_drucken(elw_seite)
+    expect(blatt.locator("h1")).to_have_text("Beobachter")
+    expect(blatt).to_contain_text("Meldi · Test-Einsatz")
+    expect(blatt).to_contain_text("Nach dem Einsatz vernichten")
+    assert code("beobachter") not in blatt.inner_text()  # der Code steckt nur im QR-Code
+    qr_geladen(elw_seite, ".druckblatt img")
+    src = blatt.locator("img").get_attribute("src")
+    assert src is not None and src.startswith("/api/zugang/beobachter/qr.svg")
+
+    # Ein anderer Code ersetzt das Blatt
+    elw_seite.get_by_test_id("zugang-melder").get_by_role("button", name="Drucken").click()
+    elw_seite.wait_for_function("() => window.gedruckt === 2")
+    expect(blatt.locator("h1")).to_have_text("Melder")
+    expect(elw_seite.get_by_test_id("druckblatt")).to_have_count(1)
+
+
+def test_elw_zeigt_und_druckt_den_zertifikat_code(ca_root, elw_seite):
+    """Nur mit der lokalen CA. Die Handys installieren es einmal, danach scannen sie den Melder-Code."""
+    pfad, zertifikat = ca_root
+    digest = hashlib.sha256(zertifikat.public_bytes(serialization.Encoding.DER)).hexdigest().upper()
+    fingerabdruck = ":".join(digest[i : i + 2] for i in range(0, 64, 2))
+    drucken_abfangen(elw_seite)
+    elw_seite.get_by_role("button", name="Zugang").click()
+    kachel = elw_seite.get_by_test_id("zugang-zertifikat")
+    expect(kachel.get_by_role("img")).to_be_visible()
+    expect(kachel).to_contain_text(fingerabdruck)
+    qr_geladen(elw_seite, ".codes img")
+    expect(elw_seite.locator(".codes > section").first).to_have_attribute("data-testid", "zugang-zertifikat")
+
+    kachel.get_by_role("button", name="Drucken").click()
+    elw_seite.wait_for_function("() => window.gedruckt === 1")
+    blatt = nur_das_blatt_beim_drucken(elw_seite)
+    expect(blatt.locator("h1")).to_have_text("Zertifikat (einmal je Handy)")
+    expect(blatt).to_contain_text(fingerabdruck)
+    expect(blatt).to_contain_text("http://127.0.0.1/zertifikat")
+    qr_geladen(elw_seite, ".druckblatt img")
 
 
 def test_melder_holt_weiteren_melder_dazu(melder_seite, waechter):

@@ -605,11 +605,11 @@ def test_betriebsansicht_zeigt_adresse_datenpfad_und_schrift(tmp_path, monkeypat
 
         ansicht._zugang = {"melder": "https://192.168.8.10/melder/#z=m", "elw": "https://192.168.8.10/elw/#z=e"}
         ansicht._aktualisiere()
-        assert ansicht.melder_qr.bild.cget("image") is not None and ansicht.melder_qr.bild.cget("text") == ""
+        assert v.QR_HINWEIS in [k.cget("text") for k in kinder if isinstance(k, ctk.CTkLabel)]  # Verweis auf »Zugang«
         oeffnen.invoke()
         assert geoeffnet[-1] == "http://localhost:8000/elw/#z=e"  # auch wenn Caddy läuft
         assert ansicht.caddy_var.get() == "läuft, Lokal"
-        assert ansicht.zertifikat_qr is None  # ohne lokale CA kein Zertifikat-QR
+        assert _qr_bilder(ansicht.rahmen) == []  # die QR-Codes zeigt die ELW-Ansicht unter »Zugang«
         assert not [k for k in kinder if isinstance(k, ctk.CTkEntry) and "192.168.8.10" in k.get()]  # keine Adresse
 
         ansicht.dienste.caddy_laeuft = False
@@ -1511,48 +1511,16 @@ def _betrieb(tmp_path, **felder):
     return root, ansicht
 
 
-def test_beide_qr_codes_stehen_nebeneinander(tmp_path):
+def _qr_bilder(eltern) -> list:
+    """Alle Bilder im Fenster. Das Startfenster zeigt keine QR-Codes mehr, also gar keine."""
     import customtkinter as ctk
 
-    root, ansicht = _betrieb(tmp_path)
-    try:
-        ansicht._aktualisiere()
-        melder, zertifikat = ansicht.melder_qr, ansicht.zertifikat_qr
-        assert melder.link == "https://192.168.8.10/melder/#z=m" and melder.text.cget("text") == v.QR_MELDER_TEXT
-        assert melder.rahmen.winfo_manager() == "pack" and zertifikat.rahmen.winfo_manager() == "pack"
-        assert zertifikat.rahmen.pack_info()["side"] == melder.rahmen.pack_info()["side"] == "left"
-        assert zertifikat.rahmen.master.pack_slaves() == [zertifikat.rahmen, melder.rahmen]  # erst Zertifikat, dann Melder
-        assert not any(isinstance(k, ctk.CTkButton) and "QR" in k.cget("text") for k in ansicht.rahmen.winfo_children())
-
-        # Caddy hat root.crt noch nicht angelegt
-        assert zertifikat.link is None and zertifikat.bild.cget("text") == "Zertifikat wird erzeugt..."
-
-        crt, _ = z.zertifikat_pfade(tmp_path)
-        _zertifikat(tmp_path)
-        wurzel = v.ca_root(tmp_path)
-        wurzel.parent.mkdir(parents=True)
-        wurzel.write_bytes(crt.read_bytes())
-        ansicht._aktualisiere()  # im Takt
-        assert zertifikat.link == "http://192.168.8.10/zertifikat" and zertifikat.bild.cget("text") == ""
-        kurz = v.fingerabdruck_kurz(v.fingerabdruck(wurzel))
-        assert kurz in zertifikat.text.cget("text") and "Einmal je Handy" in zertifikat.text.cget("text")
-        assert melder.link == "https://192.168.8.10/melder/#z=m"  # der Melder-Code bleibt, wie er war
-    finally:
-        root.destroy()
-
-
-def test_qr_bild_wird_nur_bei_neuem_link_gebaut(tmp_path):
-    root, ansicht = _betrieb(tmp_path)
-    try:
-        ansicht._aktualisiere()
-        bild = ansicht.melder_qr._bild
-        ansicht._aktualisiere()
-        assert ansicht.melder_qr._bild is bild
-        ansicht._zugang = {"melder": "https://192.168.8.10/melder/#z=neu", "elw": "https://192.168.8.10/elw/#z=e"}
-        ansicht._aktualisiere()
-        assert ansicht.melder_qr._bild is not bild and ansicht.melder_qr.link.endswith("#z=neu")
-    finally:
-        root.destroy()
+    bilder = []
+    for kind in eltern.winfo_children():
+        if isinstance(kind, ctk.CTkLabel) and kind.cget("image") is not None:
+            bilder.append(kind)
+        bilder += _qr_bilder(kind)
+    return bilder
 
 
 def test_bei_desec_gibt_es_keinen_zertifikat_qr(tmp_path):
@@ -1561,11 +1529,10 @@ def test_bei_desec_gibt_es_keinen_zertifikat_qr(tmp_path):
         zertifikat=_stand(tmp_path, _zertifikat(tmp_path, tage=60)),
     )
     try:
-        assert ansicht.zertifikat_qr is None
         ansicht._aktualisiere()
         assert ansicht.caddy_var.get() == "läuft, deSEC"
-        assert ansicht.melder_qr.link == "https://192.168.8.10/melder/#z=m"  # nur der Melder-Code, ohne Nummer
-        assert ansicht.melder_qr.rahmen.winfo_children()[0].cget("text") == v.QR_MELDER_TITEL
+        assert _qr_bilder(ansicht.rahmen) == []
+        assert ansicht.dienste.ca_root is None  # so liefert auch die ELW-Ansicht keinen Zertifikat-Code (test_api.py)
     finally:
         root.destroy()
 
@@ -1576,7 +1543,6 @@ def test_rueckfall_auf_die_lokale_ca_ist_gelb_und_hat_den_zertifikat_qr(tmp_path
     try:
         ansicht._aktualisiere()
         assert ansicht.caddy_var.get() == "läuft, lokale CA statt deSEC"
-        assert ansicht.zertifikat_qr is not None
         gelb = ansicht._caddy_feld.cget("text_color")
         ansicht.dienste.verbindung = Verbindung.LOKAL
         ansicht._aktualisiere()

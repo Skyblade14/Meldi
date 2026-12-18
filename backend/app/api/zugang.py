@@ -10,8 +10,8 @@ from fastapi import APIRouter, BackgroundTasks, Header, HTTPException, Request, 
 from app.api.deps import DB, CurrentAnmeldung, ElwAnmeldung, adresse
 from app.config import get_settings
 from app.models import Anmeldung, Rolle
-from app.schemas.zugang import StarterZugangOut, ZugangOut
-from app.services import auth_service, zugang_service
+from app.schemas.zugang import StarterZugangOut, ZertifikatZugangOut, ZugangOut
+from app.services import auth_service, ca, zugang_service
 
 router = APIRouter(prefix="/api/zugang", tags=["zugang"])
 
@@ -56,19 +56,49 @@ def starter(request: Request, db: DB, token: Annotated[str, Header(alias="X-Meld
     return StarterZugangOut(melder=links[Rolle.MELDER], elw=links[Rolle.ELW])
 
 
+def _svg(link: str) -> Response:
+    """Lokal erzeugt, kein externer Dienst. Schwarz auf Weiß, damit jede Kamera ihn auch im Dunkelmodus liest."""
+    puffer = io.BytesIO()
+    segno.make(link, error="m").save(
+        puffer, kind="svg", border=4, dark="#000", light="#fff", omitsize=True, xmldecl=False
+    )
+    return Response(puffer.getvalue(), media_type="image/svg+xml")
+
+
+def _zertifikat_link(request: Request) -> str:
+    """Nur im lokalen Modus. Mit deSEC brauchen die Handys kein eigenes Zertifikat."""
+    if not get_settings().ca_root.strip():
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Kein lokales Zertifikat. Meldi läuft mit deSEC.")
+    return ca.anleitung_link(adresse(request))
+
+
+# Vor /{rolle}/…, sonst landet „zertifikat“ dort als ungültige Rolle.
+@router.get("/zertifikat", response_model=ZertifikatZugangOut | None)
+def zertifikat(anmeldung: ElwAnmeldung, request: Request) -> ZertifikatZugangOut | None:
+    """None bei deSEC: Dann zeigt die ELW-Ansicht keinen Zertifikat-Code."""
+    if not get_settings().ca_root.strip():
+        return None
+    link = _zertifikat_link(request)
+    try:
+        fingerabdruck: str | None = ca.lade_root(get_settings().ca_root).fingerabdruck
+    except ca.KeinZertifikat:
+        fingerabdruck = None
+    return ZertifikatZugangOut(link=link, fingerabdruck=fingerabdruck)
+
+
+@router.get("/zertifikat/qr.svg", response_class=Response)
+def zertifikat_qr(anmeldung: ElwAnmeldung, request: Request) -> Response:
+    return _svg(_zertifikat_link(request))
+
+
 @router.get("/{rolle}/qr.svg", response_class=Response)
 def qr(rolle: Rolle, anmeldung: CurrentAnmeldung, request: Request, db: DB) -> Response:
-    """Lokal erzeugt, kein externer Dienst. Schwarz auf Weiß, damit jede Kamera ihn auch im Dunkelmodus liest."""
     if rolle not in _darf_zeigen(anmeldung):
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Diesen Code gibt nur das ELW aus")
     zugang = zugang_service.aktive(db, anmeldung.einsatz_id).get(rolle)
     if zugang is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Kein Code für diese Rolle")
-    puffer = io.BytesIO()
-    segno.make(zugang_service.link(zugang, adresse(request)), error="m").save(
-        puffer, kind="svg", border=4, dark="#000", light="#fff", omitsize=True, xmldecl=False
-    )
-    return Response(puffer.getvalue(), media_type="image/svg+xml")
+    return _svg(zugang_service.link(zugang, adresse(request)))
 
 
 @router.post("/{rolle}/ersetzen", response_model=list[ZugangOut])
