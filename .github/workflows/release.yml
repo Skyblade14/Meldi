@@ -10,6 +10,7 @@ on:
     branches: [main]
     paths: # gilt nicht für Tags, die lösen immer aus
       - tools/paket.py
+      - tools/caddy_bauen.py
       - deploy/**
       - backend/pyproject.toml
       - backend/uv.lock
@@ -17,6 +18,7 @@ on:
   pull_request:
     paths:
       - tools/paket.py
+      - tools/caddy_bauen.py
       - deploy/**
       - backend/pyproject.toml
       - backend/uv.lock
@@ -80,6 +82,17 @@ jobs:
         run: |
           npm ci
           npm run build
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          # Die go-Zeile in go.mod ist nur die Mindestversion. Gebaut wird mit dem neuesten Patch der Linie (Sicherheits-
+          # korrekturen der Standardbibliothek stecken im Programm), die Linie hebt man von Hand mit go.mod an.
+          go-version: "1.26.x"
+          check-latest: true
+          cache-dependency-path: deploy/caddy/go.sum
+
+      - name: Caddy bauen
+        run: uv run --no-project python tools/caddy_bauen.py --ziel windows
 
       - name: Paket bauen
         run: uv run --no-project python tools/paket.py bauen --ausgabe paket

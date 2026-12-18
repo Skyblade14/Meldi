@@ -127,7 +127,7 @@ Kein Router, kein State-Management-Framework – bewusst klein gehalten.
 | Pfad | Zweck |
 |---|---|
 | `tools/stt_bench/` | Benchmark der Spracherkennung: synthetische Testaufnahmen (`synth.py`, lokale Piper-TTS) und Auswertung (`run.py`: Fehlerrate, Fachbegriffe, Empfänger-Zuordnung, Tempo) |
-| `deploy/` | `Caddyfile` (lokale CA in `data/caddy/`, per HTTP nur `/zertifikat`), `Caddyfile.zertifikat` (Zertifikat als Datei), Startskripte für die Entwicklung (`start-dev.ps1`, `start-dev.sh`) |
+| `deploy/` | `Caddyfile` (lokale CA in `data/caddy/`, per HTTP nur `/zertifikat`), `Caddyfile.zertifikat` (Zertifikat als Datei), Startskripte für die Entwicklung (`start-dev.ps1`, `start-dev.sh`), `caddy/` (Go-Modul für Meldis Caddy-Build) |
 
 ---
 
@@ -600,6 +600,7 @@ ohne Zertifikat. `Secure`-Cookies gelten dort auch ohne HTTPS. Die Links in den 
 
 | Datei | Inhalt |
 |---|---|
+| `deploy/caddy/`, `deploy/bin/caddy(.exe)` | Meldis eigener Caddy: Go-Modul (`main.go`, `go.mod`, `go.sum`) mit dem offiziellen Caddy und dem deSEC-Modul `caddy-dns/desec`. Gebaut mit `tools/caddy_bauen.py`, in CI vom Job `Caddy-Build` geprüft, Updates über Dependabot (`gomod`). Kein Download mit Prüfsumme in `WERKZEUGE`, dafür `go.sum` und `go mod verify`. Der Bau schreibt die Lizenztexte aller eingebundenen Go-Module und von Go nach `deploy/bin/caddy-lizenzen-windows.txt`, das Paket legt sie als `lizenzen/caddy-lizenzen.txt` bei (fehlt einem Modul die Lizenzdatei, bricht der Bau ab) |
 | `deploy/bin/lego.exe` | lego v5.7.0 (MIT), offizielles Release mit Prüfsumme in `WERKZEUGE` (`tools/paket.py`), Lizenz unter `lizenzen/lego-LICENSE.txt` |
 | `deploy/Caddyfile.zertifikat` | Seite `https://{$MELDI_HOST}` mit `tls {$MELDI_TLS_CERT} {$MELDI_TLS_KEY}`. Teil ab `encode` gleich wie in `deploy/Caddyfile` |
 | `<MELDI_DATA_DIR>/zertifikat.json` | `namen` (der erste ist der WLAN-Name), `desec_token`, optional `email` und `server`. Von Hand angelegt, überlebt Updates |

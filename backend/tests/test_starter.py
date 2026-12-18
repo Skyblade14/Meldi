@@ -2,7 +2,6 @@ import ast
 import json
 import os
 import re
-import shutil
 import signal
 import sqlite3
 import subprocess
@@ -900,13 +899,13 @@ def test_caddy_umgebung_im_zertifikat_betrieb(tmp_path):
     }
 
 
-@pytest.mark.skipif(shutil.which("caddy") is None, reason="caddy nicht installiert")
+@pytest.mark.skipif(p.caddy_programm() is None, reason="caddy nicht installiert")
 def test_caddyfile_zertifikat_ist_mit_der_startfenster_umgebung_gueltig(tmp_path):
     """Caddy lädt die Zertifikatsdateien schon beim Validieren: Ein Tippfehler im Caddyfile oder in den Variablen
     fiele sonst erst beim ersten echten deSEC-Start auf. Umgebung wie im Startfenster, Zertifikat wertlos."""
     _zertifikat(tmp_path)
     umgebung = p.caddy_umgebung(NAME, tmp_path, _stand(tmp_path), dict(os.environ))
-    kommando = [shutil.which("caddy"), "validate", "--adapter", "caddyfile", "--config"]
+    kommando = [p.caddy_programm(), "validate", "--adapter", "caddyfile", "--config"]
     ok = subprocess.run([*kommando, str(p.CADDYFILE_ZERTIFIKAT)], env=umgebung, capture_output=True, text=True)
     assert ok.returncode == 0, ok.stderr
     # Ohne die Zertifikatsdateien scheitert es, die Prüfung ist also nicht leer
@@ -1269,6 +1268,26 @@ def test_caddy_kommando_nennt_den_adapter(monkeypatch):
     assert p.caddy_kommando(p.CADDYFILE_ZERTIFIKAT) == [
         "/usr/bin/caddy", "run", "--adapter", "caddyfile", "--config", str(p.CADDYFILE_ZERTIFIKAT)
     ]
+
+
+@pytest.mark.parametrize("datei, fremd", [("caddy.exe", "caddy"), ("caddy", "caddy.exe")])
+def test_gebauter_caddy_hat_vorrang_vor_dem_im_path(monkeypatch, tmp_path, datei, fremd):
+    """`tools/caddy_bauen.py` legt unter Windows `caddy.exe`, sonst `caddy` nach deploy/bin. Die Datei der anderen
+    Plattform zählt nicht."""
+    (tmp_path / "deploy" / "bin").mkdir(parents=True)
+    gebaut = tmp_path / "deploy" / "bin" / datei
+    gebaut.write_bytes(b"")
+    (tmp_path / "deploy" / "bin" / fremd).write_bytes(b"")
+    monkeypatch.setattr(p, "CADDY_DATEI", datei)
+    monkeypatch.setattr(p.shutil, "which", lambda _: "/usr/bin/caddy")
+    monkeypatch.setattr(p, "PROJECT_DIR", tmp_path)
+    assert p.caddy_kommando(p.CADDYFILE)[0] == str(gebaut)
+
+
+def test_ohne_gebauten_caddy_und_ohne_path_gibt_es_keinen(monkeypatch, tmp_path):
+    monkeypatch.setattr(p.shutil, "which", lambda _: None)
+    monkeypatch.setattr(p, "PROJECT_DIR", tmp_path)
+    assert p.caddy_kommando(p.CADDYFILE) is None and p.caddy_programm() is None
 
 
 # --- DNS ---
