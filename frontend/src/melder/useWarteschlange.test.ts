@@ -2,9 +2,10 @@ import { Blob as NodeBlob } from "node:buffer";
 import "fake-indexeddb/auto";
 import { IDBFactory } from "fake-indexeddb";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { effectScope } from "vue";
 import { ApiError } from "@/shared/api";
 import type { Nachricht, NachrichtCreate, TranscribeResult } from "@/shared/types";
-import { alleEintraege, type Eintrag, leseEintrag, schliesse, schreibeEintrag } from "./puffer";
+import { alleEintraege, type Eintrag, leseEintrag, loescheEintrag, schliesse, schreibeEintrag } from "./puffer";
 import {
   brauchtErkennung,
   erkenneAufnahmenImEntwurf,
@@ -172,6 +173,44 @@ describe("sendeNachricht", () => {
     expect(r.aufnahmen[0]).toMatchObject({ text: "Rauch", aufnahme_id: "neu-a" });
   });
 
+  it("lädt keine Aufnahme ohne Text oder ohne Audio hoch, auch wenn ihr die ID fehlt", async () => {
+    const { umg, api } = fakeUmgebung();
+    const r = await sendeNachricht(daten({ aufnahmen: [aufnahme(1, { text: "  " }), aufnahme(2, { blob: blob(""), text: "Rauch" })] }), umg);
+    expect(api.transcribe).not.toHaveBeenCalled();
+    expect(gesendet(api)[0].anhaenge).toEqual([]);
+    expect(r.art).toBe("gesendet");
+  });
+
+  it("lädt mehrere Aufnahmen ohne ID einzeln hoch, jede mit ihrer neuen ID", async () => {
+    const { umg, api } = fakeUmgebung({
+      transcribe: vi.fn().mockResolvedValueOnce(erkennung("x", "neu-1")).mockResolvedValueOnce(erkennung("y", "neu-2")),
+    });
+    const r = await sendeNachricht(daten({ aufnahmen: [aufnahme(1, { text: "Rauch" }), aufnahme(2, { text: "Feuer" })] }), umg);
+    expect(gesendet(api)[0].anhaenge).toEqual(["neu-1", "neu-2"]);
+    expect(r.aufnahmen.map((a) => [a.text, a.aufnahme_id])).toEqual([
+      ["Rauch", "neu-1"],
+      ["Feuer", "neu-2"],
+    ]);
+  });
+
+  it("bricht ab, wenn das Hochladen einer Aufnahme scheitert, und sendet nichts", async () => {
+    const { umg, api } = fakeUmgebung({ transcribe: vi.fn().mockRejectedValue(new ApiError(503, "Erkennung aus")) });
+    const r = await sendeNachricht(daten({ aufnahmen: [aufnahme(1, { text: "Rauch" })], fotos: [{ blob: blob("f") }] }), umg);
+    expect(r).toMatchObject({ art: "abbruch", fehler: { status: 503 }, aufnahmen: [{ text: "Rauch" }] });
+    expect(r.aufnahmen[0].aufnahme_id).toBeUndefined();
+    expect(api.ladeFotoHoch).not.toHaveBeenCalled();
+    expect(api.sende).not.toHaveBeenCalled();
+  });
+
+  it("nennt die Aufnahme für „An“ auch dann zuerst, wenn sie die kleinere Nummer hat", async () => {
+    const { umg, api } = fakeUmgebung();
+    await sendeNachricht(
+      daten({ aufnahmen: [aufnahme(1, { feld: "an", text: "ELW", aufnahme_id: "an-1" }), aufnahme(2, { text: "Rauch", aufnahme_id: "in-2" })] }),
+      umg,
+    );
+    expect(gesendet(api)[0].anhaenge).toEqual(["an-1", "in-2"]);
+  });
+
   it("lädt eine leere oder online erkannte Aufnahme ohne Audio nicht hoch", async () => {
     const { umg, api } = fakeUmgebung();
     await sendeNachricht(
@@ -314,6 +353,61 @@ describe("sendeNachricht", () => {
       expect(api.sende).toHaveBeenCalledTimes(2);
     });
 
+    it("lädt das Foto mit Bild, Ort und Zeit des Handys neu hoch", async () => {
+      const { umg, api } = elwOhneAlteUploads(["alt-f"]);
+      const foto = { blob: blob("jpg"), gps: { lat: 50.1, lon: 8.6 }, aufgenommenAt: "2026-12-17T10:59:00.000Z", foto_id: "alt-f" };
+      await sendeNachricht(daten({ fotos: [foto] }), umg);
+      expect(api.ladeFotoHoch).toHaveBeenCalledWith({ blob: foto.blob, gps: foto.gps, aufgenommenAt: foto.aufgenommenAt }, "sende-1");
+    });
+
+    it("erneuert nur die Aufnahme, die fehlt, und behält die übrigen IDs", async () => {
+      const { umg, api } = elwOhneAlteUploads(["alt-a"]);
+      const r = await sendeNachricht(
+        daten({
+          aufnahmen: [
+            aufnahme(1, { text: "Rauch", aufnahme_id: "ok-a", eingesetzt: true }),
+            aufnahme(2, { text: "Feuer", aufnahme_id: "alt-a", eingesetzt: true }),
+          ],
+        }),
+        umg,
+      );
+      expect(api.transcribe).toHaveBeenCalledOnce();
+      expect(api.transcribe).toHaveBeenCalledWith(r.aufnahmen[1].blob, "inhalt", "roh", "sende-1");
+      expect(gesendet(api).map((n) => [n.anhaenge, n.anhaenge_streng])).toEqual([
+        [["ok-a", "alt-a"], true],
+        [["ok-a", "neu-a"], true],
+      ]);
+    });
+
+    it("sendet ohne `anhaenge_streng`, sobald ein fehlender Anhang nicht erneuert werden kann, und lädt das Foto trotzdem neu hoch", async () => {
+      const { umg, api } = elwOhneAlteUploads(["alt-a", "alt-f"]);
+      const r = await sendeNachricht(
+        daten({
+          aufnahmen: [
+            aufnahme(1, { blob: blob(""), text: "Rauch", aufnahme_id: "alt-a", eingesetzt: true }),
+            aufnahme(2, { text: "Feuer", aufnahme_id: "ok-b", eingesetzt: true }), // mit Audio, aber nicht die fehlende
+          ],
+          fotos: [{ blob: blob("jpg"), foto_id: "alt-f" }],
+        }),
+        umg,
+      );
+      expect(r.art).toBe("gesendet");
+      expect(api.transcribe).not.toHaveBeenCalled();
+      expect(api.ladeFotoHoch).toHaveBeenCalledOnce();
+      // Keine zweite strenge Runde: Die Aufnahme fehlt auch dann noch.
+      expect(gesendet(api).map((n) => [n.anhaenge, n.anhaenge_streng])).toEqual([
+        [["alt-a", "ok-b", "alt-f"], true],
+        [["alt-a", "ok-b", "neu-f"], undefined],
+      ]);
+    });
+
+    it("gibt auf, wenn der ELW auch ohne `anhaenge_streng` mit 409 antwortet", async () => {
+      const { umg, api } = fakeUmgebung({ sende: vi.fn().mockRejectedValue(fehlen("alt-f")) });
+      const r = await sendeNachricht(daten({ fotos: [{ blob: blob("jpg"), foto_id: "alt-f" }] }), umg);
+      expect(r).toMatchObject({ art: "abbruch", fehler: { status: 409 } });
+      expect(gesendet(api).map((n) => n.anhaenge_streng)).toEqual([true, true, undefined]);
+    });
+
     it("verändert die übergebenen Aufnahmen und Fotos nicht", async () => {
       const { umg } = elwOhneAlteUploads(["alt-a", "alt-f"]);
       const d = mitAlten();
@@ -348,6 +442,12 @@ describe("zuordnung", () => {
     expect(zuordnung(e("Max Muster", "EA Brand", "einsatz-2"), ICH)).toBe("anderer_einsatz");
     // der Einsatz entscheidet zuerst
     expect(zuordnung(e("Erika", "ELW", "einsatz-2"), ICH)).toBe("anderer_einsatz");
+  });
+
+  it("ignoriert Leerzeichen am Rand auch bei der Funktion, auf beiden Seiten", () => {
+    expect(zuordnung(e("Max Muster", " EA Brand  "), ICH)).toBe("gleich");
+    expect(zuordnung(e("Max Muster", "EA Brand"), { ...ICH, name: " Max Muster ", funktion: "EA Brand " })).toBe("gleich");
+    expect(zuordnung(e("Max Muster", "EA Brand"), { ...ICH, funktion: "Max Muster" })).toBe("andere_person");
   });
 
   it("teilt eine Liste auf", () => {
@@ -400,6 +500,77 @@ describe("Texte", () => {
     expect(r.eingabe.inhalt).toEqual({ art: "sprache", rohtext: "vorher roh dann roh", modell: "small" });
   });
 
+  it("hängt den Text an, wenn der Melder den Platzhalter gelöscht hat", () => {
+    const aufnahmen = [aufnahme(1, { text: "Rauch" })];
+    expect(setzeTexteEin({ ...basis, inhalt: "Lage ruhig  ", aufnahmen }, opt)).toMatchObject({ inhalt: "Lage ruhig Rauch", eingesetzt: [1] });
+    expect(setzeTexteEin({ ...basis, inhalt: "  ", aufnahmen }, opt)).toMatchObject({ inhalt: "Rauch", eingesetzt: [1] });
+    // auch im Entwurf, und eine leere Aufnahme ohne Platzhalter hängt nichts an
+    const r = setzeTexteEin({ ...basis, inhalt: "Lage ruhig", aufnahmen: [...aufnahmen, aufnahme(2, { text: " " })] }, { leereEntfernen: false });
+    expect(r).toMatchObject({ inhalt: "Lage ruhig Rauch", eingesetzt: [1] });
+    expect(setzeTexteEin({ ...basis, inhalt: "Lage ruhig", aufnahmen: [aufnahme(2, { text: " " })] }, opt)).toMatchObject({
+      inhalt: "Lage ruhig",
+      eingesetzt: [],
+      eingabe: {},
+    });
+  });
+
+  it("setzt mehrere Aufnahmen in ihre Platzhalter ein, in der Reihenfolge der Nummern, und fasst die Rohtexte zusammen", () => {
+    const r = setzeTexteEin(
+      {
+        ...basis,
+        inhalt: "[Aufnahme 2], dann [Aufnahme 1]",
+        aufnahmen: [
+          aufnahme(2, { text: "Feuer", rohtext: "feuer roh", modell: "small" }),
+          aufnahme(1, { text: "Rauch", rohtext: " ", modell: "base" }), // ohne Rohtext zählt der Text
+        ],
+      },
+      opt,
+    );
+    expect(r.inhalt).toBe("Feuer, dann Rauch");
+    expect(r.eingesetzt).toEqual([1, 2]);
+    expect(r.eingabe).toEqual({ inhalt: { art: "sprache", rohtext: "Rauch feuer roh", modell: "base" } });
+  });
+
+  it("nimmt den Rohtext einer getippten Eingabe nicht mit", () => {
+    const r = setzeTexteEin(
+      { ...basis, inhalt: "getippt [Aufnahme 1]", eingabe: { inhalt: { art: "text" } }, aufnahmen: [aufnahme(1, { text: "Rauch", rohtext: "rauch" })] },
+      opt,
+    );
+    expect(r.eingabe.inhalt).toEqual({ art: "sprache", rohtext: "rauch", modell: undefined });
+  });
+
+  it("setzt Aufnahmen für das Feld „An“ dort ein und lässt den Inhalt in Ruhe", () => {
+    const r = setzeTexteEin(
+      {
+        an: "[Aufnahme 1]",
+        inhalt: "Lage [Aufnahme 1]",
+        eingabe: { inhalt: { art: "text" } },
+        aufnahmen: [aufnahme(1, { feld: "an", text: "Einsatzleitung", rohtext: "einsatzleitung", modell: "base" })],
+      },
+      opt,
+    );
+    expect(r).toMatchObject({ an: "Einsatzleitung", inhalt: "Lage [Aufnahme 1]", eingesetzt: [1] });
+    expect(r.eingabe).toEqual({ inhalt: { art: "text" }, an: { art: "sprache", rohtext: "einsatzleitung", modell: "base" } });
+  });
+
+  it("verändert den übergebenen Eintrag nicht", () => {
+    const e = { ...basis, inhalt: "[Aufnahme 1]", eingabe: { inhalt: { art: "text" as const } }, aufnahmen: [aufnahme(1, { text: "Rauch" })] };
+    setzeTexteEin(e, opt);
+    expect(e.inhalt).toBe("[Aufnahme 1]");
+    expect(e.eingabe).toEqual({ inhalt: { art: "text" } });
+    expect(e.aufnahmen[0].eingesetzt).toBeUndefined();
+  });
+
+  it("räumt beim Anhängen Leerzeichen am Rand und doppelte Leerzeichen auf", () => {
+    const r = setzeTexteEin({ ...basis, inhalt: "  Lage  ruhig", aufnahmen: [aufnahme(1, { text: "Rauch" })] }, opt);
+    expect(r.inhalt).toBe("Lage ruhig Rauch");
+  });
+
+  it("räumt Doppelleerzeichen nur in geänderten Feldern auf", () => {
+    const r = setzeTexteEin({ an: "E  L  W", inhalt: "a  [Aufnahme 1]  b", eingabe: {}, aufnahmen: [aufnahme(1, { text: "" })] }, opt);
+    expect(r).toMatchObject({ an: "E  L  W", inhalt: "a b" });
+  });
+
   it("formuliert Hinweise und Rückmeldungen", () => {
     expect(hinweisNichtErkannt([1])).toBe("Aufnahme 1 nicht erkannt, bitte prüfen");
     expect(hinweisNichtErkannt([1, 3])).toBe("Aufnahmen 1 und 3 nicht erkannt, bitte prüfen");
@@ -422,6 +593,95 @@ describe("Entwurf öffnen", () => {
     expect(neu.eingabe.inhalt).toEqual({ art: "sprache", rohtext: "roh Rauch", modell: "fake" });
     expect(await leseEintrag(e.sende_id)).toEqual(neu);
     expect(api.sende).not.toHaveBeenCalled();
+  });
+
+  it("erkennt die Aufnahmen mit der Sende-ID des Eintrags, mit Feld und Spur jeder Aufnahme", async () => {
+    const e = await schreibeEintrag(
+      eintrag({
+        zustand: "entwurf",
+        an: "[Aufnahme 2]",
+        inhalt: "[Aufnahme 1]",
+        aufnahmen: [aufnahme(1), aufnahme(2, { feld: "an", spur: "gefiltert" })],
+      }),
+    );
+    const { umg, api } = fakeUmgebung({ transcribe: vi.fn().mockResolvedValueOnce(erkennung("Rauch")).mockResolvedValueOnce(erkennung("ELW")) });
+    const { eintrag: neu } = await erkenneAufnahmenImEntwurf(e, umg);
+    expect(api.transcribe.mock.calls).toEqual([
+      [e.aufnahmen[0].blob, "inhalt", "roh", e.sende_id],
+      [e.aufnahmen[1].blob, "an", "gefiltert", e.sende_id],
+    ]);
+    expect(neu).toMatchObject({ an: "ELW", inhalt: "Rauch" });
+    expect(neu.eingabe).toEqual({
+      an: { art: "sprache", rohtext: "roh ELW", modell: "fake" },
+      inhalt: { art: "sprache", rohtext: "roh Rauch", modell: "fake" },
+    });
+  });
+
+  it("gibt einen Hinweis, wenn nur eine von zwei Aufnahmen leer blieb, und setzt die andere ein", async () => {
+    const e = await schreibeEintrag(
+      eintrag({ zustand: "entwurf", inhalt: "[Aufnahme 1] [Aufnahme 2]", aufnahmen: [aufnahme(1), aufnahme(2)] }),
+    );
+    const { umg } = fakeUmgebung({ transcribe: vi.fn().mockResolvedValueOnce(erkennung("Rauch")).mockResolvedValueOnce(erkennung("  ")) });
+    const { eintrag: neu, fehler } = await erkenneAufnahmenImEntwurf(e, umg);
+    expect(fehler).toBeUndefined();
+    expect(neu).toMatchObject({
+      zustand: "entwurf",
+      inhalt: "Rauch [Aufnahme 2]",
+      hinweis: "Aufnahme 2 nicht erkannt, bitte prüfen",
+      aufnahmen: [{ nr: 1, eingesetzt: true }, { nr: 2, text: "  " }],
+    });
+    expect(neu.aufnahmen[1].eingesetzt).toBeUndefined();
+    expect(await leseEintrag(e.sende_id)).toEqual(neu);
+  });
+
+  it("nennt im Hinweis alle Aufnahmen, die leer blieben", async () => {
+    const e = await schreibeEintrag(
+      eintrag({ zustand: "entwurf", inhalt: "[Aufnahme 1] [Aufnahme 2]", aufnahmen: [aufnahme(1), aufnahme(2)] }),
+    );
+    const { umg } = fakeUmgebung({ transcribe: vi.fn(async () => erkennung("")) });
+    const { eintrag: neu } = await erkenneAufnahmenImEntwurf(e, umg);
+    expect(neu).toMatchObject({ inhalt: "[Aufnahme 1] [Aufnahme 2]", hinweis: "Aufnahmen 1 und 2 nicht erkannt, bitte prüfen" });
+  });
+
+  it("gibt keinen Hinweis und behält einen alten, wenn alles erkannt ist", async () => {
+    const e = await schreibeEintrag(
+      eintrag({ zustand: "entwurf", inhalt: "[Aufnahme 1]", hinweis: "vom letzten Mal", aufnahmen: [aufnahme(1)] }),
+    );
+    const { umg } = fakeUmgebung({ transcribe: vi.fn(async () => erkennung("Rauch")) });
+    const { eintrag: neu } = await erkenneAufnahmenImEntwurf(e, umg);
+    expect(neu).toMatchObject({ inhalt: "Rauch", hinweis: "vom letzten Mal" });
+  });
+
+  it("behält bei einem Abbruch, was schon erkannt ist, im Puffer", async () => {
+    const e = await schreibeEintrag(
+      eintrag({ zustand: "entwurf", inhalt: "[Aufnahme 1] [Aufnahme 2]", aufnahmen: [aufnahme(1), aufnahme(2)] }),
+    );
+    const { umg } = fakeUmgebung({
+      transcribe: vi.fn().mockResolvedValueOnce(erkennung("Rauch", "auf-1")).mockRejectedValueOnce(new ApiError(503, "Erkennung aus")),
+    });
+    const { eintrag: neu, fehler } = await erkenneAufnahmenImEntwurf(e, umg);
+    expect(fehler).toMatchObject({ status: 503 });
+    // Der Text steht noch nicht im Feld, aber die Erkennung ist gemerkt und wird beim nächsten Mal nicht wiederholt.
+    expect(neu).toMatchObject({ inhalt: "[Aufnahme 1] [Aufnahme 2]", aufnahmen: [{ text: "Rauch", aufnahme_id: "auf-1" }, {}] });
+    expect(neu.aufnahmen[1].text).toBeUndefined();
+    expect(await leseEintrag(e.sende_id)).toEqual(neu);
+  });
+
+  it("hört auf, wenn der Eintrag währenddessen aus dem Puffer verschwindet", async () => {
+    const e = await schreibeEintrag(
+      eintrag({ zustand: "entwurf", inhalt: "[Aufnahme 1] [Aufnahme 2]", aufnahmen: [aufnahme(1), aufnahme(2)] }),
+    );
+    const { umg, api } = fakeUmgebung({
+      transcribe: vi.fn(async () => {
+        await loescheEintrag(e.sende_id); // z. B. in einem anderen Tab gesendet
+        return erkennung("Rauch");
+      }),
+    });
+    const { eintrag: neu, fehler } = await erkenneAufnahmenImEntwurf(e, umg);
+    expect(fehler).toBeUndefined();
+    expect(api.transcribe).toHaveBeenCalledOnce();
+    expect(neu).toEqual(e);
+    expect(await leseEintrag(e.sende_id)).toBeUndefined();
   });
 
   it("setzt den Text nicht ein zweites Mal ein, wenn der Melder ihn danach löscht", async () => {
@@ -575,6 +835,63 @@ describe("useWarteschlange", () => {
       await vi.waitFor(() => expect(health).toHaveBeenCalledTimes(2));
       await vi.waitFor(() => expect(verbunden.value).toBe(false));
       w.stoppe();
+    });
+
+    it("prüft nicht, wenn die Seite in den Hintergrund geht", async () => {
+      vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+      const { umg, api } = mitUmgebung();
+      const w = useWarteschlange(umg);
+      w.starte();
+      await vi.waitFor(() => expect(api.health).toHaveBeenCalledOnce());
+      await w.pruefeVerbindung();
+      vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+      document.dispatchEvent(new Event("visibilitychange"));
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(api.health).toHaveBeenCalledOnce();
+      w.stoppe();
+    });
+
+    it("reagiert nach `stoppe` auch nicht mehr auf das Sichtbarwerden", async () => {
+      vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+      const { umg, api } = mitUmgebung();
+      const w = useWarteschlange(umg);
+      w.starte();
+      await vi.waitFor(() => expect(api.health).toHaveBeenCalledOnce());
+      await w.pruefeVerbindung();
+      w.stoppe();
+      vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+      document.dispatchEvent(new Event("visibilitychange"));
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(api.health).toHaveBeenCalledOnce();
+    });
+
+    it("hinterlässt nach zweimal `starte` und einmal `stoppe` keine Auslöser", async () => {
+      vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+      const { umg, api } = mitUmgebung();
+      const w = useWarteschlange(umg);
+      w.starte();
+      w.starte();
+      await vi.waitFor(() => expect(api.health).toHaveBeenCalledOnce());
+      await w.pruefeVerbindung();
+      w.stoppe();
+      w.stoppe(); // zweimal schadet nicht
+      window.dispatchEvent(new Event("online"));
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(api.health).toHaveBeenCalledOnce();
+    });
+
+    it("hört auf, wenn die Komponente verschwindet", async () => {
+      vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+      const { umg, api } = mitUmgebung();
+      const scope = effectScope();
+      const w = scope.run(() => useWarteschlange(umg))!;
+      w.starte();
+      await vi.waitFor(() => expect(api.health).toHaveBeenCalledOnce());
+      await w.pruefeVerbindung();
+      scope.stop();
+      window.dispatchEvent(new Event("online"));
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(api.health).toHaveBeenCalledOnce();
     });
 
     it("startet nur einmal", async () => {

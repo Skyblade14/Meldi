@@ -56,6 +56,16 @@ def test_anmeldungen_nur_fuer_elw_und_ohne_abgemeldete(app, elw, melder, beobach
     assert {a["name"] for a in elw.get("/api/auth/anmeldungen").json()} == {"ELW", "Beobachter"}
 
 
+def test_anmeldungen_ohne_abgelaufene_und_neueste_zuerst(elw, melder, beobachter):
+    assert [a["name"] for a in elw.get("/api/auth/anmeldungen").json()] == ["Beobachter", "Melder 1", "ELW"]
+    with new_session() as db:
+        db.query(Anmeldung).filter(Anmeldung.funktion == "EA Brand").update(
+            {Anmeldung.gueltig_bis: datetime.now(UTC) - timedelta(minutes=1)}
+        )
+        db.commit()
+    assert [a["name"] for a in elw.get("/api/auth/anmeldungen").json()] == ["Beobachter", "ELW"]
+
+
 def test_stt_fehler_ergibt_503(melder, stt):
     async def kaputt(audio, hint):
         raise RuntimeError("Modell fehlt")

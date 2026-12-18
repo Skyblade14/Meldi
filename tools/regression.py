@@ -4,6 +4,10 @@
     python tools/regression.py schnell   pytest, Vitest, vue-tsc
     python tools/regression.py voll      zusätzlich Frontend-Build und UI-Tests
     python tools/regression.py whisper   zusätzlich echtes Whisper-Modell
+    python tools/regression.py mutation  schnell und Mutationstests (nur Linux/WSL, dauert länger)
+
+Jede Stufe enthält den Test-Schutz (tools/testschutz.py): Er schlägt fehl, wenn gegenüber origin/main
+ein Test fehlt, weniger prüft oder neu übersprungen wird. Freigabe nur mit MELDI_TESTS_ENTFERNEN_OK=1.
 
 UI-Tests einmalig einrichten: cd backend && uv sync --all-groups && uv run --group ui playwright install chromium webkit
 """
@@ -26,6 +30,7 @@ UI_ARGUMENTE = [
 ]
 
 SCHNELL = [
+    ("Test-Schutz", ROOT, [sys.executable, str(ROOT / "tools" / "testschutz.py")], {}),
     ("Backend (pytest)", BACKEND, ["uv", "run", "pytest", "-q"], {}),
     ("Frontend (Vitest)", FRONTEND, ["npm", "test"], {}),
     ("Typen (vue-tsc)", FRONTEND, ["npm", "run", "typecheck"], {}),
@@ -36,7 +41,13 @@ UI = [("UI-Tests (Playwright)", BACKEND, ["uv", "run", "--group", "ui", "pytest"
 WHISPER = [
     ("Spracherkennung (Whisper)", BACKEND, ["uv", "run", "pytest", "-q", "-m", "slow"], {"MELDI_TEST_WHISPER": "1"}),
 ]
-STUFEN = {"schnell": SCHNELL, "voll": BUILD + SCHNELL + UI, "whisper": BUILD + SCHNELL + UI + WHISPER}
+MUTATION = [("Mutationstests", ROOT, [sys.executable, str(ROOT / "tools" / "mutation.py")], {})]
+STUFEN = {
+    "schnell": SCHNELL,
+    "voll": BUILD + SCHNELL + UI,
+    "whisper": BUILD + SCHNELL + UI + WHISPER,
+    "mutation": SCHNELL + MUTATION,
+}
 
 
 def main() -> int:

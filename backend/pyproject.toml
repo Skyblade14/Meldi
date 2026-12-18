@@ -25,6 +25,7 @@ dev = [
     "httpx>=0.28",
     "pytest-cov>=7.1.0",
     "pytest-timeout>=2.4.0",
+    "mutmut>=3.10.0",
 ]
 bench = [
     "jiwer>=3.0",
@@ -58,3 +59,33 @@ markers = [
 ]
 # Die UI-Tests brauchen Browser und ein gebautes Frontend. Ein -m auf der Kommandozeile überschreibt das.
 addopts = '-m "not ui"'
+
+# Mutationstests (tools/mutation.py): Prüfen, ob die Tests eine kaputte Stelle im Kern bemerken würden.
+# mutmut braucht os.fork, läuft also nur unter Linux oder WSL. Arbeitsordner mutants/ ist gitignored.
+[tool.mutmut]
+source_paths = ["app/"]
+only_mutate = [
+    "app/services/message_service.py",
+    "app/services/zugang_service.py",
+    "app/services/auth_service.py",
+    "app/api/deps.py",
+    "app/stt/postprocess.py",
+]
+# Nur Tests, die den Kern berühren. Andere lesen Dateien außerhalb von backend/, die im Arbeitsordner fehlen.
+pytest_add_cli_args_test_selection = [
+    "tests/test_api.py",
+    "tests/test_rechte.py",
+    "tests/test_zugang.py",
+    "tests/test_postprocess.py",
+    "tests/test_ablage.py",
+    "tests/test_foto.py",
+]
+also_copy = ["alembic/", "alembic.ini"]
+# Wortlaut von Log- und Fehlermeldungen nicht mutieren: Solche Mutanten überleben fast immer und verdecken die
+# wichtigen. Ganze Zeilen fallen weg, deshalb nur Zeilen, auf denen sonst nichts Prüfbares steht.
+do_not_mutate_patterns = [
+    '\blog\.(debug|info|warning|error|exception)\(',
+    'status\.HTTP_\w+, "',
+    'raise LoginError\("',
+]
+pytest_add_cli_args = ["-p", "no:cacheprovider", "-q"]

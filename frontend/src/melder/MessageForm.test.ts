@@ -841,6 +841,41 @@ describe("Liste „Nicht übermittelt“", () => {
     expect(api.sende).toHaveBeenCalledOnce();
   });
 
+  it.each([400, 413, 422])(
+    "behält einen geöffneten Eintrag im Puffer, wenn der ELW ihn ablehnt (%i), und sendet ihn beim nächsten Tipp mit derselben Sende-ID",
+    async (status) => {
+      vi.mocked(api.sende).mockRejectedValueOnce(new ApiError(status, "Inhalt zu lang"));
+      await schreibeEintrag(eintrag("a"));
+      const w = await formular();
+      await knopf(w, "Öffnen").trigger("click");
+      await vi.waitFor(() => expect(wert(w, "#inhalt")).toBe("Aus dem Funkloch"));
+      await w.get("form").trigger("submit");
+      await flushPromises();
+      expect(w.get("p.fehler").text()).toBe("Nicht übermittelt: Inhalt zu lang. Bitte erneut senden.");
+      expect(wert(w, "#an")).toBe("Einsatzleitung");
+      expect(wert(w, "#inhalt")).toBe("Aus dem Funkloch");
+      expect(w.find("[data-testid=meldung]").exists()).toBe(false); // nicht als „gespeichert, später senden“
+      expect(w.find(".ok").exists()).toBe(false);
+      // Der Eintrag bleibt, wie er war, und wird nicht gelöscht.
+      expect(await alleEintraege()).toEqual([
+        expect.objectContaining({
+          sende_id: "a",
+          zustand: "entwurf",
+          an: "Einsatzleitung",
+          inhalt: "Aus dem Funkloch",
+          erfasst_at: "2026-12-17T11:00:00Z",
+          abgesendet_at: "2026-12-17T11:05:00Z",
+        }),
+      ]);
+
+      await w.get("form").trigger("submit");
+      await flushPromises();
+      expect(vi.mocked(api.sende).mock.calls.map((c) => c[0].sende_id)).toEqual(["a", "a"]);
+      expect(w.get(".ok").text()).toContain("übermittelt");
+      await puffer(0);
+    },
+  );
+
   it("weist darauf hin, wenn der ELW die Nachricht schon mit anderem Text hat", async () => {
     vi.mocked(api.sende).mockResolvedValue({ ...OK, lfd_nr: 7, an: "Einsatzleitung", inhalt: "Alter Text" });
     await schreibeEintrag(eintrag("a"));
@@ -943,6 +978,42 @@ describe("Uploads und Absenden gehören zusammen", () => {
     expect(w.find(".fehler").exists()).toBe(false);
     expect(w.get(".ok").text()).toContain("Nachricht Nr. 1 übermittelt");
     await puffer(0);
+  });
+
+  it("zeigt nach dem Absenden, wie viele Anhänge nicht angekommen sind", async () => {
+    // Online erkannt: Das Audio liegt nicht auf dem Handy, der ELW kennt die Aufnahme nach einem Neustart nicht mehr.
+    vi.mocked(api.sende)
+      .mockRejectedValueOnce(new ApiError(409, "Anhänge nicht auf dem ELW", ["a1"]))
+      .mockImplementationOnce(async (n) => ({ ...(await antwortOK(n)), lfd_nr: 4, fehlende_anhaenge: 1 }));
+    const w = await formular();
+    await w.get("#an").setValue("ELW");
+    mikrofone(w)[1].vm.$emit("result", ergebnis("Rauch im Keller"));
+    await flushPromises();
+    await w.get("form").trigger("submit");
+    await flushPromises();
+    expect(vi.mocked(api.sende).mock.calls.map((c) => [c[0].anhaenge, c[0].anhaenge_streng])).toEqual([
+      [["a1"], true],
+      [["a1"], undefined],
+    ]);
+    const ok = w.get(".ok");
+    expect(ok.text()).toContain("Nachricht Nr. 4 übermittelt");
+    expect(ok.get(".fehler").text()).toBe(
+      "1 Aufnahme(n) bzw. Foto(s) sind nicht angekommen. Fotos bitte in einer neuen Nachricht erneut senden.",
+    );
+    await puffer(0);
+  });
+
+  it("zeigt keinen Hinweis auf fehlende Anhänge, wenn alle angekommen sind", async () => {
+    vi.mocked(api.sende).mockImplementation(async (n) => ({ ...(await antwortOK(n)), fehlende_anhaenge: 0 }));
+    const w = await formular();
+    await w.get("#an").setValue("ELW");
+    mikrofone(w)[1].vm.$emit("result", ergebnis("Rauch im Keller"));
+    await flushPromises();
+    await w.get("form").trigger("submit");
+    await flushPromises();
+    expect(w.get(".ok").text()).toContain("übermittelt");
+    expect(w.get(".ok").text()).not.toContain("nicht angekommen");
+    expect(w.find(".ok .fehler").exists()).toBe(false);
   });
 
   it("übernimmt neue Upload-IDs auch nach einem Fehler: Ein erneutes Absenden lädt das Foto nicht noch einmal hoch", async () => {
