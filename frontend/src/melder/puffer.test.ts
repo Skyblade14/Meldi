@@ -90,10 +90,10 @@ describe("Einträge", () => {
     await expect(loescheEintrag("a")).resolves.toBeUndefined();
   });
 
-  it("sortiert die ältesten zuerst, nach Absenden, sonst nach Erfassung", async () => {
-    await schreibeEintrag(eintrag("spaet", { erfasst_at: "2026-12-17T10:00:00Z", abgesendet_at: "2026-12-17T11:30:00Z" }));
-    await schreibeEintrag(eintrag("frueh", { erfasst_at: "2026-12-17T10:30:00Z", abgesendet_at: "2026-12-17T10:31:00Z" }));
-    await schreibeEintrag(eintrag("entwurf", { zustand: "entwurf", erfasst_at: "2026-12-17T11:00:00Z" }));
+  it("sortiert die ältesten zuerst, nach der Aufnahme und nicht nach dem Absenden", async () => {
+    await schreibeEintrag(eintrag("spaet", { erfasst_at: "2026-12-17T11:00:00Z", abgesendet_at: "2026-12-17T11:01:00Z" }));
+    await schreibeEintrag(eintrag("frueh", { erfasst_at: "2026-12-17T10:00:00Z", abgesendet_at: "2026-12-17T11:30:00Z" }));
+    await schreibeEintrag(eintrag("entwurf", { zustand: "entwurf", erfasst_at: "2026-12-17T10:30:00Z" }));
     expect((await alleEintraege()).map((e) => e.sende_id)).toEqual(["frueh", "entwurf", "spaet"]);
   });
 

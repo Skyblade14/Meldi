@@ -32,24 +32,33 @@ describe("Anzeige", () => {
   it("zeigt einen Entwurf mit Zeit, Empfänger und Anzahl der Anhänge", () => {
     const a = { nr: 1, feld: "inhalt" as const, blob, spur: "roh" };
     const f = { blob };
-    const w = liste([eintrag("a", { zustand: "entwurf", aufnahmen: [a], fotos: [f, f] })]);
+    const w = liste([eintrag("a", { zustand: "entwurf", abgesendet_at: undefined, aufnahmen: [a], fotos: [f, f] })]);
     expect(zeilen(w)[0].attributes("data-zustand")).toBe("entwurf");
-    expect(zeilen(w)[0].text()).toContain("Entwurf · 14:32:00 · an Einsatzleitung · 1 Aufnahme, 2 Fotos");
+    expect(zeilen(w)[0].text()).toContain("Entwurf · aufgenommen 14:32:00 · an Einsatzleitung · 1 Aufnahme, 2 Fotos");
     expect(knopf(w, "Öffnen")).toBeTruthy();
     expect(knopf(w, "Löschen")).toBeTruthy();
-    expect(w.findAll("button").some((b) => b.text() === "Jetzt senden")).toBe(false);
   });
 
-  it("zeigt einen wartenden Eintrag mit der Zeit des Absendens und „Jetzt senden“", () => {
+  it("zeigt einen nicht angekommenen Eintrag mit der Zeit der Aufnahme, nicht des Absendens", () => {
     const w = liste([eintrag("a")]);
-    expect(zeilen(w)[0].text()).toContain("Wartet · abgesendet 14:35:00 · an Einsatzleitung");
-    expect(knopf(w, "Jetzt senden")).toBeTruthy();
+    expect(zeilen(w)[0].text()).toContain("Nicht gesendet · aufgenommen 14:32:00 · an Einsatzleitung");
+    expect(zeilen(w)[0].text()).not.toContain("14:35:00");
+  });
+
+  it("zeigt einen Entwurf, der schon abgesendet werden sollte, ebenso als nicht gesendet", () => {
+    const w = liste([eintrag("a", { zustand: "entwurf" })]);
+    expect(zeilen(w)[0].text()).toContain("Nicht gesendet · aufgenommen 14:32:00 · an Einsatzleitung");
+  });
+
+  it("erklärt, wie gesendet wird, und bietet kein „Jetzt senden“ an", () => {
+    const w = liste([eintrag("a"), eintrag("b", { zustand: "entwurf" }), eintrag("c", { zustand: "fehler", fehler: "x" })]);
+    expect(w.text()).toContain("Zum Senden öffnen, prüfen und absenden.");
+    expect(w.findAll("button").some((b) => b.text() === "Jetzt senden")).toBe(false);
   });
 
   it("zeigt bei einem Fehler die Meldung des Servers", () => {
     const w = liste([eintrag("a", { zustand: "fehler", fehler: "Empfänger fehlt" })]);
-    expect(zeilen(w)[0].text()).toContain("Nicht angenommen: Empfänger fehlt");
-    expect(w.findAll("button").some((b) => b.text() === "Jetzt senden")).toBe(false);
+    expect(zeilen(w)[0].text()).toContain("Nicht angenommen: Empfänger fehlt · aufgenommen 14:32:00");
   });
 
   it("zeigt den Hinweis eines Entwurfs", () => {
@@ -59,13 +68,16 @@ describe("Anzeige", () => {
 });
 
 describe("Aktionen", () => {
-  it("meldet Öffnen und Jetzt senden mit dem Eintrag", async () => {
-    const e = eintrag("a");
-    const w = liste([e, eintrag("b")]);
+  it("meldet Öffnen mit dem Eintrag", async () => {
+    const w = liste([eintrag("a"), eintrag("b")]);
     await knopf(w, "Öffnen", 1).trigger("click");
-    await knopf(w, "Jetzt senden", 0).trigger("click");
     expect(w.emitted("oeffnen")![0][0]).toMatchObject({ sende_id: "b" });
-    expect(w.emitted("senden")![0][0]).toBe(e);
+  });
+
+  it("sperrt Öffnen mit Grund, solange das Formular belegt ist", async () => {
+    const w = mount(NichtUebermittelt, { props: { eintraege: [eintrag("a")], sperre: "Foto wird noch hochgeladen." } });
+    expect(knopf(w, "Öffnen").attributes("disabled")).toBeDefined();
+    expect(w.get("[data-testid=oeffnen-gesperrt]").text()).toContain("Foto wird noch hochgeladen.");
   });
 
   it("löscht erst nach der Rückfrage", async () => {

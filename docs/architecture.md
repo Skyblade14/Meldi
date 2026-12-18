@@ -111,7 +111,7 @@ Vue 3 + TypeScript, mit Vite gebaut. Getrennte Einstiegspunkte (`/` mit drei Kac
 | Ordner | Inhalt |
 |---|---|
 | `start/` | `App.vue` (Startseite mit den Kacheln Melder, ELW, Beobachter) |
-| `melder/` | `App.vue` (Anmeldung/Abmeldung, Leiste „Keine Verbindung“, Aufräumen des Puffers), `MessageForm.vue` (Formular, Entwurf, Empfänger-Vorschläge, gesendete Nachrichten), `puffer.ts` (Offline-Puffer, einzige Stelle mit IndexedDB), `useWarteschlange.ts` (Verbindungszustand, Nachreichen), `NichtUebermittelt.vue` (Liste der Einträge im Puffer), `Rueckfrage.vue` (Rückfragen), `WeitererMelder.vue` (Melder-QR im Vollbild), `sw.ts` und `sw-logik.ts` (Service Worker, Start ohne Verbindung; die Dateiliste kommt aus `frontend/build/swPlugin.ts`) |
+| `melder/` | `App.vue` (Anmeldung/Abmeldung, Leiste „Keine Verbindung“, Aufräumen des Puffers), `MessageForm.vue` (Formular, Entwurf, Empfänger-Vorschläge, gesendete Nachrichten), `puffer.ts` (Offline-Puffer, einzige Stelle mit IndexedDB), `useWarteschlange.ts` (Verbindungszustand, `sendeNachricht`, Erkennung im Formular), `NichtUebermittelt.vue` (Liste der Einträge im Puffer), `Rueckfrage.vue` (Rückfragen), `WeitererMelder.vue` (Melder-QR im Vollbild), `sw.ts` und `sw-logik.ts` (Service Worker, Start ohne Verbindung; die Dateiliste kommt aus `frontend/build/swPlugin.ts`) |
 | `elw/` | Desktop. `App.vue` (Anmeldung), `Eingang.vue` (Tabelle mit Filter, Detail rechts, Status setzen, Link „Nachricht erfassen“ → `/melder/`), `Anmeldungen.vue` (wer gerade angemeldet ist), `Zugang.vue` (drei QR-Codes, Code ersetzen) |
 | `beobachter/` | Handy, nur lesen. `App.vue` (Anmeldung für Beobachter und ELW), `Lage.vue` (Kartenliste mit Filter, Detail im Vollbild, Zurück-Taste) |
 | `shared/` | `useEingang.ts` (Nachrichtenliste live, Filter und Suche im Browser), `useLiveFeed.ts` (WebSocket mit Reconnect), `NachrichtDetail.vue` (Detail, Fotos, Aufnahmen, Protokoll, Status-Buttons), `FilterLeiste.vue`, `api.ts` (fetch-Client), `types.ts`, `useRecorder.ts` (MediaRecorder, Pegel, Stille-Stopp), `RecordButton.vue` (ohne Verbindung nur aufnehmen, nicht erkennen), `LoginForm.vue` (ohne Code nur der Hinweis auf den QR-Code), `zugang.ts` (Code aus dem Fragment, nur im Arbeitsspeicher), `format.ts`, `style.css` (Farbvariablen, Dark Mode) |
@@ -229,36 +229,51 @@ nur in IndexedDB (`melder/puffer.ts`, Datenbank `meldi-melder`, Klartext):
 
 - **Entwurf:** Das offene Formular wird 500 ms nach jeder Änderung und bei `pagehide` als Eintrag gespeichert, auch
   Fotos und Aufnahmen. Nach der Bestätigung durch den ELW wird er gelöscht.
-- **Absenden ohne Verbindung:** Der Eintrag wird „wartet“, das Formular ist frei. Oben steht „Keine Verbindung zum
-  ELW, Nachrichten werden gesammelt“. Aufnahmen für „Inhalt“ liegen als Audio im Eintrag, im Text steht der Platzhalter
-  `[Aufnahme 1]`. „An“ lässt sich ohne Verbindung nicht sprechen, dafür gibt es Knöpfe mit den Funktionen des Einsatzes
-  (aus dem Puffer) und das Tippen.
-- **Nachreichen** (`useWarteschlange.ts`): bei `online`, `offline`, Sichtbarwerden der Seite, beim Start und alle 15 s
-  über `GET /api/health`. Ein Tab sendet gleichzeitig (Web Locks). Je Eintrag, der älteste zuerst:
+- **Absenden ohne Verbindung:** Der Eintrag wird als Entwurf mit `abgesendet_at` gespeichert (in der Liste „Nicht
+  gesendet“), das Formular ist frei. Oben steht „Keine Verbindung zum
+  ELW, Nachrichten werden auf dem Handy gespeichert“. Aufnahmen für „Inhalt“ liegen als Audio im Eintrag, im Text steht
+  der Platzhalter `[Aufnahme 1]`. „An“ lässt sich ohne Verbindung nicht sprechen, dafür gibt es Knöpfe mit den
+  Funktionen des Einsatzes (aus dem Puffer) und das Tippen. Ein Entwurf mit `abgesendet_at` heißt: „Absenden“ getippt,
+  aber nicht angekommen. Bewusst kein Zustand „wartet“: Eine ältere Version der Seite, die noch in einem Tab offen ist,
+  sendet „wartet“ von selbst, einen Entwurf nie. „wartet“ aus der Vorversion wird weiter als „Nicht gesendet“ angezeigt.
+- **Nie automatisch senden:** Eine Nachricht verlässt das Handy nur, wenn der Melder im Formular „Absenden“ tippt und
+  alle Texte erkannt im Formular stehen, damit er sie gesehen hat. `useWarteschlange.ts` prüft nur die Verbindung (bei
+  `online`, `offline`, Sichtbarwerden der Seite, beim Start und alle 15 s über `GET /api/health`) und steuert damit die
+  Leiste „Keine Verbindung“. Einträge aus der Liste „Nicht übermittelt“ (`NichtUebermittelt.vue`, Öffnen und Löschen,
+  kein „Jetzt senden“) werden geöffnet: Sie ersetzen das Formular (das vorherige wird als Entwurf gesichert), mit
+  Verbindung werden Aufnahmen erkannt (`erkenneAufnahmenImEntwurf`, Texte an die Stelle der Platzhalter, ohne
+  `geprueft: false`) und Fotos hochgeladen. Kommt die Verbindung zurück, während ein Formular unerkannte Aufnahmen
+  enthält, werden sie dort ebenfalls erkannt, nicht gesendet. Währenddessen sind Felder, Aufnahmeknöpfe und
+  Empfängerknöpfe gesperrt, damit nichts überschrieben wird. „Absenden“ mit Verbindung (`MessageForm.vue`):
 
   ```
-  Aufnahmen ohne Text → POST /speech/transcribe      Text und aufnahme_id im Eintrag merken
-  Fotos ohne foto_id  → POST /uploads/foto           foto_id im Eintrag merken
-  Platzhalter durch Texte ersetzen, geprueft = false bei erkannten Feldern
-  POST /messages  {…, abgesendet_at, uhr_handy, sende_id, anhaenge_streng}
-    201 oder 200 → Eintrag löschen (nur, wenn er noch „wartet“)
-    409          → fehlende Uploads (IDs in `fehlende`): Foto neu hochladen, Aufnahme neu erkennen (nur die ID
-                   übernehmen, der Text bleibt), erneut senden. Nach zwei Runden ohne `anhaenge_streng`
-    4xx          → Zustand „fehler“ mit der Meldung des Servers, nicht wiederholen
-    401          → anhalten, Login (der Puffer bleibt)
-    Status 0     → anhalten, später erneut
+  Platzhalter gelöscht        → Aufnahme ohne Text, deren `[Aufnahme n]` nicht mehr im Feld steht: verwerfen (der Melder hat getippt)
+  Verbindung unterbrochen?    → einmal `GET /api/health`, erst danach speichern oder senden (die Prüfung kann 15 s hinterherhinken)
+  Aufnahmen ohne Text im Feld → erkennen, Hinweis „Text erkannt, bitte prüfen und erneut absenden“, nichts senden
+  leere Aufnahmen             → Platzhalter beim Absenden entfernen; sind An oder Inhalt leer: Fehler, nichts senden
+  sendeNachricht():           Fotos ohne foto_id → POST /uploads/foto
+                              POST /messages  {…, erfasst_at, abgesendet_at, uhr_handy, sende_id, anhaenge_streng}
+    201 oder 200 → Bestätigung, Eintrag löschen. 200 mit anderem Text: Hinweis „Bereits als Nr. X übermittelt“
+    409          → fehlende Uploads (IDs in `fehlende`): Foto neu hochladen, Aufnahme neu hochladen (nur die ID
+                   übernehmen, der Text bleibt), erneut senden, im selben Tipp. Nach zwei Runden ohne `anhaenge_streng`
+    Status 0     → als nicht gesendet speichern (Entwurf mit `abgesendet_at`), mit allem, was schon erkannt oder hochgeladen ist
+    401          → Login, der Text bleibt
+    sonst 4xx/5xx → Fehler am Formular, Text bleibt
   ```
 
   Die Sende-ID bleibt über alle Versuche gleich. Der Server erkennt Doppelte je Einsatz und Person, auch über eine
   neue Anmeldung hinweg. Uploads tragen dieselbe Sende-ID (Formularfeld `sende_id`), damit das Absenden eines
-  Formulars nicht die Uploads eines anderen löscht. Fällt die Spracherkennung im ELW aus (5xx), bleibt der Eintrag
-  „wartet“ und zeigt einen Hinweis. Ein Eintrag, den die Warteschlange gerade sendet, lässt sich nicht öffnen oder
-  löschen. Abmelden ohne Verbindung hinterlässt die Marke `abgemeldet` im Store `sitzung` (ohne Person): Sobald das
-  ELW erreichbar ist, beendet das Handy die Serversitzung. Entwürfe gehen nie von selbst raus, ihre Aufnahmen werden erkannt, wenn der Melder sie
-  öffnet. Ergibt eine Aufnahme keinen Text, wird der Eintrag zum Entwurf mit Hinweis.
+  Formulars nicht die Uploads eines anderen löscht. Abmelden ohne Verbindung hinterlässt die Marke `abgemeldet` im Store
+  `sitzung` (ohne Person): Sobald das ELW erreichbar ist, beendet das Handy die Serversitzung.
+- **Zeitstempel:** `erfasst_at` ist die Handy-Zeit der ersten Aufnahme oder Eingabe (bei Sprache beim Druck auf das
+  Mikrofon) und bleibt über Speichern, Öffnen und erneutes Absenden gleich. Ein Mikrofondruck ohne Ergebnis oder ein
+  wieder geleertes Formular beginnt keine Meldung: `erfasst_at` und `abgesendet_at` werden verworfen. `abgesendet_at` ist der erste Tipp auf
+  „Absenden“, der zu einem Versuch führte. Die Liste „Nicht übermittelt“ und „Gesendet“ zeigen die Aufnahmezeit, bei
+  „Gesendet“ nachgereichter Nachrichten dahinter den Eingang. ELW und Beobachter zeigen weiter den Eingang
+  (`eingang_at`, Serverzeit).
 - **Löschen:** nach Bestätigung durch den Server, durch den Melder, beim Abmelden (mit Rückfrage, dann ist auch die
   gespeicherte Anmeldung weg), bei einem anderen Einsatz (`einsatz_uid`, mit Hinweis) und nach 48 h ohne Änderung.
-  Einträge einer anderen Person im selben Einsatz werden nie still unter fremdem Namen gesendet: Die App fragt, ob sie
+  Einträge einer anderen Person im selben Einsatz werden nie unter fremdem Namen gesendet: Die App fragt, ob sie
   neu anmelden oder löschen soll.
 - **Start ohne Verbindung:** Der Service Worker (`melder/sw.ts`, Entscheidungen in `sw-logik.ts`) hält die gebauten
   Dateien der Melder-Seite im Cache `meldi-melder-<Build>` vor. Die Dateiliste schreibt `frontend/build/swPlugin.ts`
@@ -272,10 +287,10 @@ nur in IndexedDB (`melder/puffer.ts`, Datenbank `meldi-melder`, Klartext):
 - **Anmeldung ohne Verbindung** (`App.vue`, `shared/useSitzung.ts`): Scheitert `GET /api/auth/me` beim Start ohne Antwort
   (Status 0, nach 5 s) und liegt im Puffer eine Anmeldung (jünger als 48 h), gilt sie als Offline-Anmeldung. Die
   Kopfzeile zeigt „Offline · EA Brand · Max Muster“, Formular und Liste „Nicht übermittelt“ gehen, Absenden wird
-  „wartet“. Gesendet wird noch nichts, auch Rückfragen zu Einträgen anderer Personen folgen erst später. Kommt der ELW
-  wieder (`verbunden`), fragt die App `GET /api/auth/me` erneut: Gültig, dann geht es normal weiter und die Warteschlange
-  sendet. 401, dann erscheint der Login wie bei jeder abgelaufenen Sitzung, der Puffer bleibt, und nach der
-  Neuanmeldung derselben Person gehen die Einträge raus. Da der Zugangscode nie gespeichert wird und ein Neuladen ihn
+  als nicht gesendet gespeichert. Rückfragen zu Einträgen anderer Personen folgen erst später. Kommt der ELW
+  wieder (`verbunden`), fragt die App `GET /api/auth/me` erneut: Gültig, dann geht es normal weiter. 401, dann
+  erscheint der Login wie bei jeder abgelaufenen Sitzung, der Puffer bleibt, und nach der Neuanmeldung derselben Person
+  stehen die Einträge wieder in der Liste. Da der Zugangscode nie gespeichert wird und ein Neuladen ihn
   aus dem Speicher der Seite nimmt, muss dafür der QR-Code neu gescannt werden. Ohne Anmeldung im Puffer (nie
   angemeldet, schon abgemeldet, älter als 48 h) zeigt die Seite „Keine Verbindung zum ELW. Seite neu laden, sobald das
   ELW-WLAN erreichbar ist.“
@@ -304,7 +319,7 @@ sind `GET /zertifikat` und `GET /zertifikat/meldi-root.crt` ohne Anmeldung (Root
 | `POST /auth/logout` | alle | Session serverseitig beenden |
 | `POST /speech/transcribe` | melder, elw | Audio + `field` (`an`/`inhalt`) → Text, Rohtext, Zeiten, Empfänger-Vorschläge |
 | `POST /uploads/foto` | melder, elw | Foto (+ optional `gps_lat`, `gps_lon`, `aufgenommen_at`, `sende_id`) vorläufig ablegen → `foto_id` |
-| `POST /messages` | melder, elw | Nachricht anlegen (`201`), `anhaenge` = IDs vorläufig abgelegter Aufnahmen/Fotos. Bekannte `sende_id` (je Einsatz und Person) → `200` mit der vorhandenen Nachricht. Mit `anhaenge_streng` und einem fehlenden Anhang wird nichts angelegt: `409` mit `detail` und `fehlende` (IDs). Zusätzlich `abgesendet_at` (Handy-Uhr beim Absenden), `uhr_handy` (Handy-Uhr beim Versand) und je Feld `eingabe.<feld>.geprueft = false` für Text, den der Melder nicht gesehen hat. Die Antwort nennt `abgesendet_at`, `uhr_abweichung_s` und `nachgereicht` |
+| `POST /messages` | melder, elw | Nachricht anlegen (`201`), `anhaenge` = IDs vorläufig abgelegter Aufnahmen/Fotos. Bekannte `sende_id` (je Einsatz und Person) → `200` mit der vorhandenen Nachricht. Mit `anhaenge_streng` und einem fehlenden Anhang wird nichts angelegt: `409` mit `detail` und `fehlende` (IDs). Zusätzlich `abgesendet_at` (Handy-Uhr beim Absenden), `uhr_handy` (Handy-Uhr beim Versand) und je Feld `eingabe.<feld>.geprueft = false` für Text, den der Melder nicht gesehen hat (die Melder-Seite setzt es nicht mehr, sie sendet erst nach der Prüfung durch den Melder). Die Antwort nennt `abgesendet_at`, `uhr_abweichung_s` und `nachgereicht` |
 | `GET /messages` | alle | ELW und Beobachter: alle des Einsatzes · Melder: nur eigene der aktuellen Anmeldung. `?nur_eigene=true`: für alle nur die eigenen (Melder-Ansicht) |
 | `GET /messages/{id}` | elw, beobachter | Einzelne Nachricht |
 | `GET /messages/{id}/audit` | elw, beobachter | Änderungsprotokoll, mit Name |
@@ -433,8 +448,8 @@ Betriebliche Empfehlungen (BitLocker, Firewall, Löschfristen): [betrieb.md](bet
 
 - Spracherkennung nicht verfügbar (Modell fehlt, Fehler) → `503`, UI zeigt „bitte tippen“. **Tippen geht immer.**
 - Modell lädt im Hintergrund beim Start; Ladefehler werden geloggt, der Server bleibt erreichbar.
-- Senden fehlgeschlagen (Netz weg) → die Nachricht wartet im Offline-Puffer des Handys und geht nach der Rückkehr raus
-  (4.4).
+- Senden fehlgeschlagen (Netz weg) → die Nachricht wartet im Offline-Puffer des Handys, der Melder öffnet sie nach der
+  Rückkehr, prüft sie und sendet selbst (4.4).
 - Abgelaufene Session → Melder landet auf der Anmeldung.
 
 ### 8.4 Konfiguration
@@ -637,7 +652,7 @@ Ablauf beim Start eines Einsatzes:
 | Risiko | Auswirkung | Maßnahme |
 |---|---|---|
 | Fachbegriffe/Dialekt schlecht erkannt | Melder müssen mehr tippen | Echte Aufnahmen sammeln, Vokabular erweitern, ggf. Fine-Tuning |
-| ELW-Rechner langsamer als gemessen | Wartezeit > 5 s | Auf Zielhardware messen (≥ 8 Threads); Warteschlange im UI sichtbar |
+| ELW-Rechner langsamer als gemessen | Wartezeit > 5 s | Auf Zielhardware messen (≥ 8 Threads); Auslastung der Spracherkennung auf der Statusseite sichtbar |
 | Ähnlich klingende Empfänger (Einsatzleitwagen ↔ Einsatzleiter) | Falscher Empfänger übernommen | Melder sieht Ergebnis vor dem Senden; Sprachregelung „ELW“; ggf. höhere Schwelle |
 | HTTPS mit Privathandys | Ohne vertrautes Zertifikat kein Mikrofon | Let's Encrypt über deSEC (E15). Schlägt das Holen fehl, Rückfall auf die lokale CA mit roter Meldung im Startfenster |
 | Zertifikat oder Name verfällt | Startet der ELW-Rechner lange nicht mit Internet, läuft das Zertifikat ab (Let's Encrypt verkürzt bis 2028 auf 45 Tage), und deSEC löscht den Namen nach sechs Monaten ohne Änderung | Erneuerung bei jedem Start ab 30 Tagen Rest, gelbe Hinweise im Startfenster, Warnmail von deSEC an ein gelesenes Funktionspostfach |

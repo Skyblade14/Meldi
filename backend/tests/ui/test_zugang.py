@@ -94,7 +94,9 @@ def test_melder_holt_weiteren_melder_dazu(melder_seite, waechter):
     waechter.erwarte_puffer()  # der Entwurf im Formular bleibt im Puffer
     inhalt = melder_seite.get_by_label("Inhalt", exact=True)
     inhalt.fill("Bleibt stehen")
-    melder_seite.get_by_role("button", name="Weiteren Melder hinzufügen").click()
+    knopf = melder_seite.locator("header").get_by_role("button", name="Zugang", exact=True)
+    expect(knopf).to_be_visible()
+    knopf.click()
     dialog = melder_seite.get_by_role("dialog", name="Weiteren Melder hinzufügen")
     expect(dialog.get_by_role("img")).to_be_visible()
     qr_geladen(melder_seite, ".vollbild img")
@@ -105,7 +107,7 @@ def test_melder_holt_weiteren_melder_dazu(melder_seite, waechter):
 
 
 def test_beobachter_gibt_keinen_code_weiter(beobachter_seite):
-    expect(beobachter_seite.get_by_role("button", name="Weiteren Melder hinzufügen")).to_have_count(0)
+    expect(beobachter_seite.get_by_role("button", name="Zugang", exact=True)).to_have_count(0)
     assert beobachter_seite.request.get("/api/zugang/melder/qr.svg").status == 403
 
 

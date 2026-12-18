@@ -114,8 +114,8 @@ Grau bedeutet: Der Server antwortet nicht, das Panel zeigt die letzten Werte.
 - **Spracherkennung gelb (Warteschlange, Antwortzeit):** Es sprechen viele gleichzeitig, oder der Rechner ist
   ausgelastet. Andere Programme schließen.
 - **Einsatzablage rot:** NAS prüfen: Kabel, Strom, Laufwerk verbunden? Nach dem Beheben „Jetzt prüfen“. Ist das letzte
-  Absenden fehlgeschlagen, kann eine Nachricht fehlen: Die Melder senden erneut, die Warteschlange auf dem Handy
-  übernimmt das. Bleibt die NAS aus, einen neuen Einsatz in einem lokalen Ordner öffnen (siehe
+  Absenden fehlgeschlagen, kann eine Nachricht fehlen: Die Melder senden erneut, nicht übermittelte Nachrichten stehen
+  in der Liste auf dem Handy. Bleibt die NAS aus, einen neuen Einsatz in einem lokalen Ordner öffnen (siehe
   [Einsatz starten](#einsatz-starten)). Die Meldung „letztes Absenden“ verschwindet mit dem nächsten erfolgreichen
   Absenden oder Statuswechsel.
 - **Platz knapp (NAS oder Rechner):** Platz schaffen. Auf der NAS alte Einsätze verschieben, auf dem Rechner alte
@@ -129,7 +129,7 @@ auf dem Handy. Wer die Seite neu lädt, ohne angemeldet zu sein, scannt neu.
 
 | Code | Erlaubt | Wo zu sehen |
 |---|---|---|
-| Melder | Melder-Ansicht | Startfenster, ELW-Ansicht unter „Zugang“, jedes angemeldete Melder-Handy unter „Weiteren Melder hinzufügen“ |
+| Melder | Melder-Ansicht | Startfenster, ELW-Ansicht unter „Zugang“, jedes angemeldete Melder-Handy unter „Zugang“ (oben rechts) |
 | Beobachter | Beobachter-Ansicht (liest alle Nachrichten) | nur ELW-Ansicht unter „Zugang“ |
 | ELW | alle drei Ansichten | nur ELW-Ansicht unter „Zugang“ und über „Im Browser öffnen“ im Startfenster |
 
@@ -355,10 +355,12 @@ Die Grenzen von deSEC für Änderungen (u.a. 15 je Minute, 100 je Stunde) spiele
 
 - Die Melder-Seite einmal im ELW-WLAN öffnen und einmal neu laden, **nicht im privaten Tab**: Der Browser räumt dort die
   gesammelten Nachrichten weg und merkt sich die Seite nicht. Danach öffnet sie sich auch ohne Verbindung zum ELW.
-- Ohne Verbindung zum ELW sammelt das Handy die Nachrichten (Leiste „Keine Verbindung zum ELW“) und schickt sie, sobald
-  das ELW wieder erreichbar ist. Die Seite lässt sich ohne Verbindung neu laden, oben steht dann „Offline“ vor der
+- Ohne Verbindung zum ELW speichert das Handy die Nachrichten (Leiste „Keine Verbindung zum ELW“). Es schickt sie nie
+  von selbst: Sobald das ELW wieder erreichbar ist, unter „Nicht übermittelt“ **öffnen, den Text prüfen und
+  „Absenden“ tippen**. Aufnahmen werden beim Öffnen erkannt, der Text steht dann im Feld. Als Zeit der Meldung gilt, wann
+  sie aufgenommen wurde. Die Seite lässt sich ohne Verbindung neu laden, oben steht dann „Offline“ vor der
   Funktion. Läuft die Anmeldung ab, den QR-Code neu scannen: Die
-  gesammelten Nachrichten bleiben erhalten und gehen nach der Anmeldung als dieselbe Person raus.
+  gespeicherten Nachrichten bleiben erhalten und stehen nach der Anmeldung als dieselbe Person wieder in der Liste.
 - Nach einem Update von Meldi lädt das Handy die neue Version, sobald der ELW-Rechner erreichbar ist (beim nächsten
   Öffnen oder Neuladen der Seite).
 - Vor dem Abmelden die Nachrichten senden. Wer sich mit offenen Einträgen abmeldet, löscht sie (die App fragt vorher).

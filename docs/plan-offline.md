@@ -1,5 +1,9 @@
 # Umsetzungsplan: Offline-Puffer für Melder
 
+> **Überholt in einem Punkt:** Das automatische Nachreichen (Abschnitt 2.3, „Jetzt senden“) gibt es nicht mehr. Der Melder
+> öffnet nicht übermittelte Einträge von Hand, prüft den erkannten Text und tippt selbst auf „Absenden“. Als Zeit der
+> Meldung gilt `erfasst_at`. Der Rest dieses Plans ist der historische Stand. Aktuell: `docs/architecture.md`, Abschnitt 4.4.
+
 Stand: 17.12.2026 · Für die Umsetzung in einer neuen Session. Vorher `CLAUDE.md` lesen. Dieser Plan ändert die Regel
 „Keine sensiblen Daten auf dem Handy“ (Abschnitt 4), alle anderen Regeln gelten unverändert.
 
