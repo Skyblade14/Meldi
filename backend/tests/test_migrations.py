@@ -1,16 +1,18 @@
 """Migrationen gegen eine Datenbank mit echten Daten – leere Datenbanken verdecken Fehler (Fremdschlüssel)."""
 
+import json
+
 import pytest
 from alembic import command
 from alembic.autogenerate import compare_metadata
 from alembic.migration import MigrationContext
-from sqlalchemy import text
+from sqlalchemy import select, text
 from sqlalchemy.exc import DBAPIError, IntegrityError
 
 from app.config import get_settings
 from app.db import Base, get_engine, init_engine, new_session
 from app.migrations import alembic_config
-from app.models import AuditEvent
+from app.models import AuditEvent, Nachricht, Status
 
 DATEN_0001 = [
     "INSERT INTO einsatz (id, bezeichnung, beginn, naechste_lfd_nr) VALUES (1, 'Alt', '2026-11-01 10:00:00', 2)",
@@ -160,3 +162,33 @@ def test_audit_ist_append_only(audit_id, sql):
         conn.execute(text(sql), {"id": audit_id})
     with new_session() as db:
         assert db.get(AuditEvent, audit_id).funktion == "EA Brand"
+
+
+def test_0008_gesichtet_wird_neu_mit_audit(db_0001):
+    command.upgrade(alembic_config(), "0007")
+    with get_engine().begin() as conn:
+        conn.execute(text("INSERT INTO user (id, name) VALUES (2, 'Erika ELW')"))
+        conn.execute(text("UPDATE nachricht SET status = 'gesichtet' WHERE id = 1"))
+        conn.execute(text(
+            "INSERT INTO audit_event (nachricht_id, user_id, funktion, aktion, zeitpunkt, aenderungen) VALUES "
+            "(1, 2, 'ELW', 'status', '2026-11-01 10:06:00', '{\"status\": {\"alt\": \"neu\", \"neu\": \"gesichtet\"}}')"
+        ))
+        conn.execute(text(_nachricht_sql(2, 1, 1, 2, "zweite")))
+        conn.execute(text("UPDATE nachricht SET status = 'erledigt' WHERE id = 2"))
+
+    command.upgrade(alembic_config(), "0008")
+    with get_engine().connect() as conn:
+        assert conn.execute(text("SELECT id, status FROM nachricht ORDER BY id")).all() == [(1, "neu"), (2, "erledigt")]
+        neu = conn.execute(text(
+            "SELECT nachricht_id, user_id, funktion, aktion, aenderungen FROM audit_event ORDER BY id DESC LIMIT 1"
+        )).one()
+        assert conn.execute(text("SELECT count(*) FROM audit_event")).scalar_one() == 3
+    assert neu[:4] == (1, 2, "Meldi-Update", "status")
+    assert json.loads(neu[4]) == {"status": {"alt": "gesichtet", "neu": "neu"}}
+    with new_session() as db:  # liest sich mit dem Enum ohne „gesichtet“
+        assert [n.status for n in db.scalars(select(Nachricht).order_by(Nachricht.id))] == [Status.NEU, Status.ERLEDIGT]
+        assert db.get(AuditEvent, 3).zeitpunkt.tzinfo is not None
+
+    command.downgrade(alembic_config(), "0007")
+    with get_engine().connect() as conn:
+        assert conn.execute(text("SELECT count(*) FROM audit_event")).scalar_one() == 3

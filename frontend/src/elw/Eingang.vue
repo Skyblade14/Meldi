@@ -164,7 +164,7 @@ const anzahlFotos = (n: Nachricht) => n.anhaenge.filter((a) => a.art === "foto")
         <button class="secondary" @click="auswahlId = null">Schließen</button>
       </header>
       <p v-if="statusFehler" class="fehler">{{ statusFehler }}</p>
-      <NachrichtDetail :nachricht="auswahl" darf-status :status-laeuft="statusLaeuft" @status="setzeStatus" />
+      <NachrichtDetail :nachricht="auswahl" darf-status kopier-knoepfe :status-laeuft="statusLaeuft" @status="setzeStatus" />
     </aside>
   </div>
 </template>

@@ -14,11 +14,7 @@ defineEmits<{ zuruecksetzen: [] }>();
 
 /** Auf dem Handy eingeklappt, am Desktop immer sichtbar (siehe CSS). */
 const offen = ref(false);
-const statusWahl: { wert: StatusFilter; label: string }[] = [
-  { wert: "alle", label: "alle" },
-  { wert: "offen", label: "offen" },
-  ...STATUS.map((s) => ({ wert: s, label: s })),
-];
+const statusWahl: StatusFilter[] = ["alle", ...STATUS];
 const anzahlAktiv = computed(
   () => [props.filter.status !== "alle", props.filter.von, props.filter.an, props.filter.ab, props.filter.bis].filter(Boolean).length,
 );
@@ -36,13 +32,12 @@ const anzahlAktiv = computed(
       <div class="chips" role="group" aria-label="Status">
         <button
           v-for="s in statusWahl"
-          :key="s.wert"
+          :key="s"
           type="button"
-          :class="['chip', { aktiv: filter.status === s.wert }]"
-          :title="s.wert === 'offen' ? 'neu und gesichtet' : undefined"
-          @click="filter.status = s.wert"
+          :class="['chip', { aktiv: filter.status === s }]"
+          @click="filter.status = s"
         >
-          {{ s.label }}
+          {{ s }}
         </button>
       </div>
       <label>

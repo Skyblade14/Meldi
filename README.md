@@ -38,7 +38,7 @@ Einsatzleitsoftware zuständig.
 | | Für wen | Was man sieht und tut |
 |---|---|---|
 | **Melder** | Handy | Nachricht per Sprache erfassen: An, Inhalt, Fotos. Weitere Melder per QR-Code vom eigenen Bildschirm einladen. |
-| **ELW** | Rechner im ELW | Eingang aller Nachrichten mit Status *neu → gesichtet → erledigt*, Filter, Suche, Protokoll, Übernahme nach EDP Web. |
+| **ELW** | Rechner im ELW | Eingang aller Nachrichten mit Status *neu → erledigt*, Filter, Suche, Protokoll, Übernahme nach EDP Web per Kopierknopf je Feld. |
 | **Beobachter** | Handy | Alle Nachrichten live mitlesen und durchsuchen, ohne etwas zu ändern. |
 
 ## Ihre Daten bleiben im Einsatz

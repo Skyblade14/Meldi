@@ -1,5 +1,5 @@
 export type Rolle = "melder" | "elw" | "beobachter";
-export type Status = "neu" | "gesichtet" | "erledigt";
+export type Status = "neu" | "erledigt";
 export type Feld = "an" | "inhalt";
 
 export interface Me {
