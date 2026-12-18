@@ -42,7 +42,7 @@ Die Funktionen sind gebaut und automatisch getestet, aber noch nicht auf den Zie
 - Oberflächen im Browser anklicken
 - „Im Browser öffnen“: Behält `webbrowser.open` unter Windows das Fragment `#z=…`? Sonst landet man ohne ELW-Code
   auf dem Hinweis „Bitte den QR-Code im ELW scannen“
-- Melder-QR im Startfenster: Größe und Lesbarkeit vom Bildschirm mit verschiedenen Handys
+- QR-Codes unter „Zugang“ in der ELW-Ansicht: Lesbarkeit vom Bildschirm und vom Ausdruck mit verschiedenen Handys
 - Markieren und Kopieren nach EDP Web mit Edge, vor allem Fotos per Rechtsklick → „Bild kopieren“
 
 **Handys** (Android bestanden: HTTPS mit lokaler CA über `deploy/start-lan-test.sh`):

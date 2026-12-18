@@ -28,22 +28,13 @@ CA_SCHLUESSEL = ("root.key", "intermediate.key")
 
 NICHT_EINGERICHTET = "deSEC nicht eingerichtet, siehe Betriebsanleitung"
 ERKLAERUNG = {
-    "lokal": "Handys brauchen einmalig das Meldi-Zertifikat (QR-Code nach dem Start).",
+    "lokal": "Handys brauchen einmalig das Meldi-Zertifikat (QR-Code in der ELW-Ansicht unter »Zugang«).",
     "desec": "Handys ohne Installation. Braucht Internet oder einen DNS-Eintrag im ELW-Router.",
 }
 HOST_UNBRAUCHBAR = "Handys erreichen diese Adresse nicht. MELDI_HOST setzen."
-QR_MELDER_TITEL = "Melder"
-QR_MELDER_TITEL_NUMMER = "2. Melder"  # neben dem Zertifikat-QR
-QR_MELDER_PLATZHALTER = "QR-Code folgt,\nsobald der Server läuft"
-QR_MELDER_TEXT = (
-    "Melder scannen den Code mit der Kamera und melden sich an. Weitere Melder gibt ein angemeldeter Melder über "
-    "»Weiteren Melder hinzufügen« weiter.\n\nBeobachter- und ELW-Code gibt es in der ELW-Ansicht unter »Zugang«. "
-    "Codes nicht per Messenger verschicken."
-)
-QR_ZERTIFIKAT_TITEL = "1. Zertifikat (einmal je Handy)"
-QR_ZERTIFIKAT_PLATZHALTER = "Zertifikat wird erzeugt..."
-QR_ZERTIFIKAT_TEXT = (
-    "Einmal je Handy: Code scannen, Zertifikat laden und installieren. Danach den Melder-Code scannen."
+QR_HINWEIS = (
+    "QR-Codes für die Handys (Melder, Beobachter, ELW und das Zertifikat) gibt es in der ELW-Ansicht unter "
+    "»Zugang«, dort auch zum Drucken. Codes nicht per Messenger verschicken."
 )
 
 
@@ -267,27 +258,3 @@ def caddy_zeile(
     if art is Verbindung.DESEC and not zertifikat_aktiv:
         return CaddyZeile("läuft, lokale CA statt deSEC", gelb=True)
     return CaddyZeile(f"läuft, {art.titel}")
-
-
-def zertifikat_link(host: str) -> str:
-    return f"http://{host}/zertifikat"
-
-
-@dataclass(frozen=True)
-class QrAnsicht:
-    link: str | None  # None: noch kein Code
-    platzhalter: str
-    text: str
-
-
-def melder_qr_ansicht(melder_link: str | None) -> QrAnsicht:
-    return QrAnsicht(melder_link, QR_MELDER_PLATZHALTER, QR_MELDER_TEXT)
-
-
-def zertifikat_qr_ansicht(host: str, root_crt: Path) -> QrAnsicht:
-    """Der Code für das Root-Zertifikat der lokalen CA, dazu der Fingerabdruck zum Vergleich auf dem Handy."""
-    voll = fingerabdruck(root_crt)
-    if voll is None:  # Caddy startet gerade
-        return QrAnsicht(None, QR_ZERTIFIKAT_PLATZHALTER, QR_ZERTIFIKAT_TEXT)
-    text = f"{QR_ZERTIFIKAT_TEXT}\n\nFingerabdruck zum Vergleich mit der Seite:\n{fingerabdruck_kurz(voll)}"
-    return QrAnsicht(zertifikat_link(host), "", text)

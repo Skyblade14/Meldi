@@ -5,6 +5,9 @@ Abschnitt mit Version und Datum.
 
 ## Unveröffentlicht
 
+- Alle QR-Codes an einer Stelle: Die ELW-Ansicht zeigt unter „Zugang“ jetzt auch den Code für das Zertifikat (nur mit
+  der lokalen Zertifizierungsstelle), und jeder Code lässt sich mit „Drucken“ einzeln ausdrucken. Das Startfenster
+  zeigt keine QR-Codes mehr und verweist auf „Zugang“.
 - Meldi hat ein Logo: die Wortmarke „meldi“ mit sendendem i-Punkt. Das „i“ ist das Icon im Browser-Tab aller
   Seiten. Die README richtet sich jetzt an Feuerwehren, die Entwicklung steht in `docs/entwicklung.md`.
 - HTTPS ohne Zertifikat auf den Handys: Mit einer `zertifikat.json` im Datenordner holt das Startfenster über deSEC

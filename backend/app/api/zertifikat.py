@@ -63,7 +63,7 @@ SEITE = """<!doctype html>
   <li>Zurück in den Einstellungen: Secret Settings, „Use third party CA certificates“ einschalten.</li>
 </ol>
 
-<p class="hinweis">Zum Vergleich: Der Fingerabdruck muss mit dem im Startfenster am ELW-Rechner übereinstimmen.</p>
+<p class="hinweis">Zum Vergleich: Der Fingerabdruck muss mit dem auf dem ausgedruckten Code bzw. in der ELW-Ansicht unter „Zugang“ übereinstimmen.</p>
 <p>Danach: Zurück zum QR-Code des Melders, scannen und anmelden.</p>
 </body>
 </html>

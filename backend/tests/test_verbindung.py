@@ -394,23 +394,6 @@ def test_caddy_zeile_nennt_die_verbindungsart():
     assert v.caddy_zeile(Verbindung.LOKAL, False, None, "abgestürzt (Code 1), Log: c.log").text.startswith("abgestürzt")
 
 
-def test_qr_ansichten_melder_und_zertifikat(tmp_path):
-    root = tmp_path / "root.crt"
-    melder = v.melder_qr_ansicht("https://192.168.8.10/melder/#z=m")
-    assert melder.link == "https://192.168.8.10/melder/#z=m" and melder.text == v.QR_MELDER_TEXT
-    assert v.melder_qr_ansicht(None).link is None
-
-    wartet = v.zertifikat_qr_ansicht("192.168.8.10", root)  # Caddy startet noch
-    assert wartet.link is None and wartet.platzhalter == "Zertifikat wird erzeugt..."
-
-    root.write_bytes(_root_pem())
-    zertifikat = v.zertifikat_qr_ansicht("192.168.8.10", root)
-    assert zertifikat.link == "http://192.168.8.10/zertifikat"
-    kurz = v.fingerabdruck_kurz(v.fingerabdruck(root))
-    assert kurz in zertifikat.text and "Einmal je Handy" in zertifikat.text
-    assert "#z=" not in zertifikat.link  # nie ein Zugangscode im Zertifikat-QR
-
-
 # --- Caddyfiles (nur mit caddy im PATH, die CI hat es nicht) ---
 
 

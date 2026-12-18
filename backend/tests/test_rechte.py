@@ -48,6 +48,8 @@ MATRIX: dict[tuple[str, str], set[str]] = {
     ("GET", "/api/zugang"): MELDEN,
     ("GET", "/api/zugang/{rolle}/qr.svg"): MELDEN,  # mit rolle=melder, die übrigen Codes zeigt nur das ELW
     ("POST", "/api/zugang/{rolle}/ersetzen"): ELW,
+    ("GET", "/api/zugang/zertifikat"): ELW,  # zum Ausdrucken, die Handys laden das Zertifikat über /zertifikat
+    ("GET", "/api/zugang/zertifikat/qr.svg"): ELW,
 }
 # Passen nicht ins Rollenschema: nur mit dem Token des Startfensters, sonst 404 (test_zugang.py).
 NUR_STARTER = {("GET", "/api/zugang/starter")}

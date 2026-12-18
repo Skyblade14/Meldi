@@ -7,7 +7,7 @@
 # Lokale Zertifizierungsstelle („tls internal“): Ihr Root-Zertifikat liegt unter
 #   $MELDI_CADDY_DIR/pki/authorities/local/root.crt
 # und bleibt damit über Updates, Benutzer und Startarten gleich. Es muss einmalig auf jedem Handy installiert
-# werden: Das Startfenster zeigt dafür einen QR-Code, der auf /zertifikat zeigt (siehe docs/betrieb.md).
+# werden: Die ELW-Ansicht zeigt dafür unter „Zugang“ einen QR-Code, der auf /zertifikat zeigt (siehe docs/betrieb.md).
 # Der ELW-Rechner selbst braucht es nicht, er geht über http://localhost:8000.
 #
 # Mit einem echten Zertifikat (deSEC und lego, `zertifikat.json` im Datenordner) startet das Startfenster Caddy

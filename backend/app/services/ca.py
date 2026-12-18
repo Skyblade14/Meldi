@@ -3,6 +3,7 @@
 import hashlib
 from dataclasses import dataclass
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from cryptography import x509
 from cryptography.hazmat.primitives import serialization
@@ -43,3 +44,12 @@ def lade_root(ca_root: str) -> RootZertifikat:
     except (OSError, ValueError) as fehler:
         raise KeinZertifikat("Zertifikat noch nicht erzeugt.") from fehler
     return RootZertifikat(daten=daten, fingerabdruck=fingerabdruck_von(zertifikat))
+
+
+def anleitung_link(basis: str) -> str:
+    """Die Seite mit dem Root-Zertifikat, per HTTP: Vor der Installation vertraut das Handy dem HTTPS noch nicht.
+
+    Ohne Port, denn Caddy gibt `/zertifikat` nur auf Port 80 frei (`deploy/Caddyfile`).
+    """
+    host = urlsplit(basis).hostname or ""
+    return f"http://{f'[{host}]' if ':' in host else host}/zertifikat"
