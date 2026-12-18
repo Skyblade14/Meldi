@@ -7,9 +7,13 @@ Gliederung angelehnt an arc42. Verwandte Dokumente:
 
 ## 1. Ziel und Rahmenbedingungen
 
-Meldi ersetzt den papiergebundenen **Vierfachvordruck** für Nachrichten zwischen Einsatzabschnitten und
-Einsatzleitwagen (ELW). Melder erfassen Nachrichten auf dem Smartphone – vorrangig **per Sprache** –, das
-ELW-Personal sieht sie sofort.
+Meldi bringt Nachrichten von der Einsatzstelle in den Einsatzleitwagen (ELW). Melder erfassen sie auf dem
+Smartphone – vorrangig **per Sprache** –, das ELW-Personal sieht sie sofort und überträgt sie in die
+Einsatzleitsoftware (EDP Web).
+
+**Abgrenzung:** Meldi ersetzt nur den Weg „Melder schreibt auf Papier und läuft zum ELW“. Stabsarbeit und der
+Vierfachvordruck in voller Ausbaustufe (Sichtung, Verteilung an Sachgebiete, Einsatztagebuch, Lage) sind kein Ziel.
+Das leistet die Einsatzleitsoftware. Neue Funktionen in diese Richtung werden nicht geplant.
 
 | Anforderung | Umsetzung |
 |---|---|
@@ -369,7 +373,7 @@ einsatz 1───* funktion
 | `audit_event` | `nachricht_id`, `user_id`, `funktion`, `aktion`, `zeitpunkt`, `aenderungen` (JSON alt/neu) | **Append-only**, wird nie geändert oder gelöscht. |
 
 Enums: `status` = `neu` · `gesichtet` · `erledigt`. Das ELW setzt ihn per Klick, jeder Wechsel steht mit
-Name im `audit_event` (ersetzt den Sichtvermerk des Vordrucks).
+Name im `audit_event`. Er ordnet nur den Eingang im ELW, eine Sichtung im Sinne der Stabsarbeit ist er nicht.
 
 Schema-Änderungen nur per **Alembic-Migration** (`backend/alembic/versions/`); sie laufen beim App-Start
 automatisch (`upgrade_database()`).
@@ -503,7 +507,7 @@ zusätzlich zur Datenbank als Ordner abgelegt (`services/ablage.py`):
 <MELDI_ABLAGE_DIR>/2026-11-07_1432_Übung_E3/
   einsatz.json
   0007_EA-Brand/
-    nachricht.txt      wie der Vordruck: Nr., Von, An, Zeiten, Inhalt, Rohtext, Anhänge
+    nachricht.txt      zum Lesen: Nr., Von, An, Zeiten, Inhalt, Rohtext, Anhänge
     nachricht.json     vollständig, inkl. SHA-256 der Anhänge
     protokoll.jsonl    Audit, append-only (eine Zeile je Ereignis)
     an_1.webm  inhalt_1.webm  inhalt_2.webm  foto_1.jpg
@@ -637,7 +641,7 @@ Ablauf beim Start eines Einsatzes:
 | E7 | **Caddy** als TLS-Proxy | Eine Datei, lokale CA eingebaut, nimmt ein Zertifikat auch als Datei (E15), läuft unter Windows | nginx (Zertifikatsverwaltung manuell), TLS in uvicorn |
 | E8 | **Vue 3 ohne UI-Framework** | Kleine Bundles für Handys, keine externen Ressourcen, wenig Abhängigkeiten | React/Komponentenbibliotheken |
 | E9 | **Serverzeit maßgeblich**, Handyzeit informativ | Handyuhren weichen ab; eine Zeitquelle für die Dokumentation | Handyzeit als Erfassungszeit |
-| E10 | **Audit append-only** statt Überschreiben | Nachvollziehbarkeit wie beim Vordruck (Durchschläge) | Nur „zuletzt geändert“ |
+| E10 | **Audit append-only** statt Überschreiben | Nachvollziehbarkeit: jede Änderung mit alt/neu und Name | Nur „zuletzt geändert“ |
 | E11 | **Offline-Puffer nur auf der Melder-Seite, in IndexedDB im Klartext** | Im Funkloch geht sonst eine Meldung verloren. Der Puffer ist klein und kurzlebig (Löschen nach Bestätigung, beim Abmelden, bei anderem Einsatz, nach 48 h), die Bildschirmsperre schützt ihn | Kein Puffer (Meldungen gehen im Funkloch verloren), Puffer verschlüsselt (Schlüssel des Einsatzes, siehe [plan-offline.md](plan-offline.md)) |
 | E12 | **Datenbank lokal, Ablage auf der NAS** | SQLite im WAL-Modus braucht ein lokales Laufwerk; die lesbare Einsatzakte gehört auf die NAS | Datenbank auf der NAS |
 | E13 | **Ablage ohne Puffer** | Die NAS steht per Kabel neben dem Rechner; bei Ausfall wird ein lokaler Einsatz geöffnet | Erst lokal sichern, dann auf die NAS übertragen |

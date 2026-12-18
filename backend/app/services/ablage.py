@@ -5,7 +5,7 @@ Aufbau (Wurzel = `MELDI_ABLAGE_DIR`, wird beim Serverstart festgelegt):
     <wurzel>/2026-11-07_1432_Übung_E3/
         einsatz.json
         0007_EA-Brand/
-            nachricht.txt     wie der Vordruck, zum Lesen
+            nachricht.txt     zum Lesen
             nachricht.json    vollständig, inkl. Prüfsummen der Anhänge
             protokoll.jsonl   Audit, append-only
             an_1.webm  inhalt_1.webm  foto_1.jpg
@@ -75,7 +75,7 @@ def ordnername(text: str, max_len: int = 40) -> str:
 
 
 def lokal(dt: datetime) -> datetime:
-    """Zeitzone des ELW-Rechners – so liest man die Zeiten auch im Vordruck."""
+    """Zeitzone des ELW-Rechners – die Uhrzeit, wie man sie im Einsatz abliest."""
     return dt.astimezone()
 
 

@@ -14,7 +14,7 @@
 
 ## Warum Meldi?
 
-Im Einsatz schreiben Melder ihre Nachrichten auf den Vierfachvordruck, laufen damit zum ELW, und dort wird alles noch
+Im Einsatz schreiben Melder ihre Nachrichten auf Papier, laufen damit zum ELW, und dort wird alles noch
 einmal abgetippt. Das kostet Zeit, und Handschrift im Regen ist schwer zu lesen.
 
 Mit Meldi spricht der Melder die Nachricht ins **eigene Smartphone**. Meldi schreibt sie mit, und sie erscheint
@@ -29,6 +29,9 @@ Mit Meldi spricht der Melder die Nachricht ins **eigene Smartphone**. Meldi schr
    Jedes Feld lässt sich auch tippen oder korrigieren.
 4. **Im ELW mitlesen.** Neue Nachrichten erscheinen live. Das ELW-Personal sichtet sie, hakt sie ab und überträgt
    Text und Fotos mit wenigen Klicks nach EDP Web.
+
+Meldi kümmert sich nur um diesen Weg von der Einsatzstelle ins ELW. Für Stabsarbeit, Einsatztagebuch und Lage bleibt die
+Einsatzleitsoftware zuständig.
 
 ## Drei Ansichten
 
