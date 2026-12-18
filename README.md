@@ -99,6 +99,11 @@ Die ausführliche Anleitung mit Update, Rückweg zur vorigen Version, NAS und Ze
 | [Roadmap](ROADMAP.md) | Was als Nächstes kommt |
 | [Entwicklung](docs/entwicklung.md) | Für alle, die am Code mitarbeiten wollen |
 
+## Mitmachen
+
+⭐ Gefällt dir Meldi? Ein Stern auf GitHub hilft anderen Feuerwehren, THW-Ortsverbänden und Rettungsdiensten, es zu
+finden. Fragen, Ideen und Fehlerberichte gern als [Issue](https://github.com/Skyblade14/Meldi/issues).
+
 ## Lizenz
 
 Meldi ist freie Software unter der [GNU Affero General Public License v3.0](LICENSE).
