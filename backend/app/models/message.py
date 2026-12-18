@@ -9,7 +9,6 @@ from app.db import Base, UTCDateTime, str_enum, utcnow
 
 class Status(enum.StrEnum):
     NEU = "neu"
-    GESICHTET = "gesichtet"
     ERLEDIGT = "erledigt"
 
 

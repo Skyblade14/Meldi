@@ -39,11 +39,11 @@ describe("Zeitraum", () => {
 describe("Status", () => {
   it.each([
     ["alle", "erledigt", true],
-    ["offen", "neu", true],
-    ["offen", "gesichtet", true],
-    ["offen", "erledigt", false],
-    ["gesichtet", "gesichtet", true],
-    ["gesichtet", "neu", false],
+    ["alle", "neu", true],
+    ["neu", "neu", true],
+    ["neu", "erledigt", false],
+    ["erledigt", "erledigt", true],
+    ["erledigt", "neu", false],
   ] as const)("Filter %s bei Nachricht %s: %s", (status, nStatus, erwartet) => {
     expect(trifft({ status }, { status: nStatus })).toBe(erwartet);
   });

@@ -308,7 +308,7 @@ Alle Endpunkte unter `/api`. OpenAPI-Dokumentation: `/api/docs`. Authentifizieru
 | `GET /messages/{id}` | elw, beobachter | Einzelne Nachricht |
 | `GET /messages/{id}/audit` | elw, beobachter | Änderungsprotokoll, mit Name |
 | `GET /messages/{id}/anhaenge/{anhang_id}` | elw, beobachter | Datei eines Anhangs aus der Einsatzablage |
-| `PUT /messages/{id}/status` | elw | `{status}` = `neu` / `gesichtet` / `erledigt`. Mit Audit, gleicher Status ändert nichts |
+| `PUT /messages/{id}/status` | elw | `{status}` = `neu` / `erledigt`. Mit Audit, gleicher Status ändert nichts |
 | `WS /ws/elw` | elw, beobachter | Ereignisse `nachricht.neu` und `nachricht.geaendert`, jeweils `{"type": …, "nachricht": …}` |
 | `GET /technik` | elw | Technik im Blick (Spracherkennung, Einsatzablage, Rechner, Live-Verbindungen, Version) mit Ampelstufe und Meldungen. Die Stufen bewertet der Server (`services/technik.py`), die ELW-Ansicht fragt alle 15 s ab. `?frisch=1` erzwingt eine neue Prüfung der Einsatzablage, sonst gilt ein Ergebnis 10 s. Die Prüfung läuft in einem Thread, eine hängende NAS blockiert den Server nicht |
 | `GET /zugang` | elw, melder | Links, die die Rolle weitergeben darf (ELW alle drei, Melder nur `melder`): `{rolle, link, erstellt_at}` |
@@ -352,8 +352,9 @@ einsatz 1───* funktion
 | `anhang` | `nachricht_id`, `art` (`audio`/`foto`), `feld`, `dateiname`, `mime`, `groesse`, `sha256`, `hochgeladen_at`, `meta` (JSON) | Die Datei liegt in der Einsatzablage (Abschnitt 8.6). `meta`: bei Audio Rohtext, Modell, Dauer; bei Fotos Abmessungen, ggf. GPS und Aufnahmezeit. |
 | `audit_event` | `nachricht_id`, `user_id`, `funktion`, `aktion`, `zeitpunkt`, `aenderungen` (JSON alt/neu) | **Append-only**, wird nie geändert oder gelöscht. |
 
-Enums: `status` = `neu` · `gesichtet` · `erledigt`. Das ELW setzt ihn per Klick, jeder Wechsel steht mit
-Name im `audit_event` (ersetzt den Sichtvermerk des Vordrucks).
+Enums: `status` = `neu` · `erledigt`. Das ELW setzt ihn per Klick, jeder Wechsel steht mit
+Name im `audit_event` (ersetzt den Sichtvermerk des Vordrucks). Einen Zwischenstatus „gesichtet“ gab es bis
+Migration 0008, sie setzt solche Nachrichten mit Audit-Eintrag (Funktion `Meldi-Update`) zurück auf `neu`.
 
 Schema-Änderungen nur per **Alembic-Migration** (`backend/alembic/versions/`); sie laufen beim App-Start
 automatisch (`upgrade_database()`).

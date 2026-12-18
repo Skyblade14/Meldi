@@ -305,7 +305,7 @@ def test_status_antwort_behaelt_anhaenge(melder, elw, stt):
 
 def test_status_behaelt_hinweis_auf_fehlende_anhaenge(melder, elw):
     nid = melder.post("/api/messages", json=nachricht(anhaenge=["0" * 32])).json()["id"]
-    elw.put(f"/api/messages/{nid}/status", json={"status": "gesichtet"})
+    elw.put(f"/api/messages/{nid}/status", json={"status": "erledigt"})
     n_ordner = einsatz_ordner() / "0001_EA-Brand"
     assert json.loads((n_ordner / "nachricht.json").read_text(encoding="utf-8"))["fehlende_anhaenge"] == 1
     assert "1 Anhang/Anhänge kamen nicht an" in (n_ordner / "nachricht.txt").read_text(encoding="utf-8")
@@ -340,7 +340,7 @@ def test_vorlaeufige_uploads_liegen_nicht_in_der_ablage(melder, stt):
 def test_neuaufbau_nach_geloeschtem_ordner(melder, elw, stt, monkeypatch, tmp_path):
     aufnahme = sprich(melder, stt, "Feuer")
     nid = melder.post("/api/messages", json=nachricht(anhaenge=[aufnahme])).json()["id"]
-    assert elw.put(f"/api/messages/{nid}/status", json={"status": "gesichtet"}).status_code == 200
+    assert elw.put(f"/api/messages/{nid}/status", json={"status": "erledigt"}).status_code == 200
 
     # Neuer Ordner: wie „In neuem Ordner fortsetzen“ im Startfenster
     monkeypatch.setenv("MELDI_ABLAGE_DIR", str(tmp_path / "neu"))
@@ -352,16 +352,16 @@ def test_neuaufbau_nach_geloeschtem_ordner(melder, elw, stt, monkeypatch, tmp_pa
 
     n_ordner = get_settings().ablage_root / einsatz.ablage_ordner / "0001_EA-Brand"
     daten = json.loads((n_ordner / "nachricht.json").read_text(encoding="utf-8"))
-    assert daten["status"] == "gesichtet" and len(daten["fehlende_dateien"]) == 1
+    assert daten["status"] == "erledigt" and len(daten["fehlende_dateien"]) == 1
     assert "fehlen im Ordner" in (n_ordner / "nachricht.txt").read_text(encoding="utf-8")
     zeilen = [json.loads(z) for z in (n_ordner / "protokoll.jsonl").read_text(encoding="utf-8").splitlines()]
     assert [z["aktion"] for z in zeilen] == ["erstellt", "status", "ablage_neu_aufgebaut"]
 
     # Nummerierung läuft weiter, Status lässt sich weiter setzen
     assert melder.post("/api/messages", json=nachricht()).json()["lfd_nr"] == 2
-    assert elw.put(f"/api/messages/{nid}/status", json={"status": "erledigt"}).status_code == 200
+    assert elw.put(f"/api/messages/{nid}/status", json={"status": "neu"}).status_code == 200
     daten = json.loads((n_ordner / "nachricht.json").read_text(encoding="utf-8"))
-    assert daten["status"] == "erledigt" and len(daten["fehlende_dateien"]) == 1
+    assert daten["status"] == "neu" and len(daten["fehlende_dateien"]) == 1
 
 
 # --- Mehrere Formulare je Anmeldung (Offline-Puffer) ---------------------------------------------------------

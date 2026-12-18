@@ -411,7 +411,7 @@ def test_fehler_beim_absenden_ist_rot_bis_zum_naechsten_erfolg(viel_platz, melde
 
 def test_statuswechsel_zaehlt_als_erfolg(melder, elw):
     nid = melder.post("/api/messages", json={"an": "ELW", "inhalt": "Lage"}).json()["id"]
-    assert elw.put(f"/api/messages/{nid}/status", json={"status": "gesichtet"}).status_code == 200
+    assert elw.put(f"/api/messages/{nid}/status", json={"status": "erledigt"}).status_code == 200
     assert elw.get("/api/technik").json()["ablage"]["letzter_erfolg_at"] is not None
 
 
