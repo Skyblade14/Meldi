@@ -91,7 +91,6 @@ Die ausführliche Anleitung mit Update, Rückweg zur vorigen Version, NAS und Ze
 | | |
 |---|---|
 | [Betrieb und Installation](docs/betrieb.md) | Einrichtung, Einsatz starten, Zugang, NAS, Zertifikat, Datenschutz im Betrieb |
-| [Anleitung für Tester](docs/tester-anleitung.md) | In zehn Minuten mit dem Handy beim Testen dabei |
 | [Änderungen](CHANGELOG.md) | Was sich mit jeder Version geändert hat |
 | [Roadmap](ROADMAP.md) | Was als Nächstes kommt |
 | [Entwicklung](docs/entwicklung.md) | Für alle, die am Code mitarbeiten wollen |
