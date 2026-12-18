@@ -18,7 +18,7 @@ MIN_PRAEFIX = {4: 8, 6: 32}  # weitere Netze glaubten die Kopfzeilen praktisch j
 
 ADRESSE_FEHLT = (
     "Ohne Vorbau fehlt die öffentliche Adresse. In einstellungen.json im Datenordner den Schlüssel »adresse« setzen, "
-    "z. B. https://meldi.beispiel.org. Bis dahin gibt es keine QR-Codes."
+    "z. B. https://meldi.beispiel.org. Bis dahin zeigen die QR-Codes auf diesen Rechner."
 )
 ADRESSE_HTTP = (
     "Die Adresse beginnt mit http://. Handys bekommen darüber keine Sitzung (das Cookie gilt nur über HTTPS), die "
@@ -27,7 +27,9 @@ ADRESSE_HTTP = (
 BROWSER_OHNE_SITZUNG = (
     "»Im Browser öffnen« geht ohne Adresse nach {ziel}. Darüber gibt es keine Sitzung (das Cookie gilt nur über HTTPS)."
 )
-QR_FEHLT = "QR-Codes gibt es erst, wenn die Adresse eingestellt ist (siehe gelber Hinweis)."
+QR_FEHLT = (
+    "Die QR-Codes unter »Zugang« funktionieren auf Handys erst, wenn die Adresse eingestellt ist (siehe gelber Hinweis)."
+)
 
 
 class ProxyFehler(ValueError):

@@ -165,7 +165,7 @@ def test_adresse_mit_gueltigem_port_wird_angenommen(tmp_path):
 def test_ohne_adresse_gibt_es_einen_hinweis_und_keine_qr_codes():
     proxy = EigenerProxy()
     assert proxy.hinweise == [px.ADRESSE_FEHLT] and proxy.zeile[1] is True
-    assert "keine QR-Codes" in px.ADRESSE_FEHLT and "QR" in px.QR_FEHLT
+    assert "QR-Codes" in px.ADRESSE_FEHLT and "QR" in px.QR_FEHLT
 
 
 @pytest.mark.parametrize(
