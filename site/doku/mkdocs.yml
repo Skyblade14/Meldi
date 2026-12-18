@@ -10,6 +10,7 @@ strict: true
 nav:
   - Übersicht: index.md
   - Betrieb und Installation: betrieb.md
+  - Eigener Reverse Proxy: eigener-proxy.md
   - Änderungen: aenderungen.md
   - Zur Projektseite: https://skyblade14.github.io/Meldi/
 

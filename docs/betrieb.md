@@ -35,7 +35,7 @@ müssen nicht vorhanden sein.
 | `C:\Meldi\data\` | Datenbanken, Modelle, Logs, Sicherungen. `data\` meint unten immer diesen Ordner |
 | `C:\Meldi\data\zertifikat.json`, `data\zertifikat\` | Nur mit Zertifikat über deSEC: Einstellungen mit Token, Konto und Zertifikat von lego |
 | `C:\Meldi\data\caddy\` | Lokale Zertifizierungsstelle von Caddy samt **privatem Schlüssel** (siehe [Variante A](#variante-a-lokale-zertifizierungsstelle)) |
-| `C:\Meldi\data\einstellungen.json` | Zuletzt gewählte Verbindungsart im Startfenster |
+| `C:\Meldi\data\einstellungen.json` | Zuletzt gewählte Verbindungsart im Startfenster. Nur ohne Caddy (eigener Reverse Proxy) zusätzlich `adresse` (öffentliche Adresse für die QR-Codes), `lauschadresse` (Vorgabe `127.0.0.1`), `port` (Vorgabe `8000`) und `proxy_adressen` (Liste, Vorgabe `["127.0.0.1"]`, nie `*`). Mit Caddy werden diese vier ignoriert. Ohne Vorbau läuft Meldi nur, wenn weder `deploy\bin\caddy.exe` noch ein `caddy` im `PATH` liegt, siehe Seite „Eigener Reverse Proxy“ in der Nutzerdoku |
 | `C:\Meldi\python\`, `C:\Meldi\uv-cache\` | Python und Paket-Zwischenspeicher, lassen sich neu herunterladen |
 
 **Modell ohne Internet:** Den Ordner `data\models\` eines anderen Rechners vor der Installation nach `C:\Meldi\data\models\`

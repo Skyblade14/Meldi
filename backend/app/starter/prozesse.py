@@ -19,9 +19,11 @@ from urllib.parse import urljoin, urlsplit
 
 from app.config import BACKEND_DIR, PROJECT_DIR
 from app.starter import job, zertifikat
+from app.starter import proxy as proxy_modul
 from app.starter import verbindung as verb
 from app.starter.job import Job
 from app.starter.ordner import Startauftrag
+from app.starter.proxy import EigenerProxy
 from app.starter.verbindung import Verbindung
 
 log = logging.getLogger("meldi.starter")
@@ -162,12 +164,15 @@ class Dienste:
         zertifikat: zertifikat.Stand | None = None,
         verbindung: Verbindung = Verbindung.LOKAL,
         ca_root: Path | None = None,
+        proxy: EigenerProxy | None = None,
     ) -> None:
         self.server = Kind(server, log_dir)
         self.caddy = Kind(caddy, log_dir) if caddy is not None else None
         self.host = host
         self.token = token  # holt beim Server die Links mit den Zugangscodes ab
-        self.caddy_fehler: str | None = None if caddy is not None else "Caddy nicht gefunden"
+        self.proxy = proxy  # gesetzt, wenn Meldi ohne unseren Vorbau hinter einem eigenen Proxy läuft
+        # Mit eigenem Proxy ist ein fehlender Caddy gewollt und kein Fehler.
+        self.caddy_fehler: str | None = None if caddy is not None or proxy is not None else "Caddy nicht gefunden"
         self.zertifikat = zertifikat  # None ohne zertifikat.json oder bei Verbindungsart lokal
         self.verbindung = verbindung
         self.ca_root = ca_root  # Root-Zertifikat der lokalen CA, None solange das deSEC-Zertifikat im Betrieb ist
@@ -184,7 +189,11 @@ class Dienste:
     @property
     def adresse(self) -> str:
         # Der Server lauscht nur auf Loopback. Ohne Caddy ist er nur am ELW-Rechner direkt erreichbar.
-        return f"https://{self.host}/" if self.caddy_laeuft else LOKALE_ADRESSE
+        if self.caddy_laeuft:
+            return f"https://{self.host}/"
+        if self.proxy is not None and self.proxy.adresse:
+            return f"{self.proxy.adresse}/"
+        return LOKALE_ADRESSE if self.proxy is None else self.proxy.lokale_adresse
 
     @property
     def abgestuerzt(self) -> bool:
@@ -301,10 +310,17 @@ def server_umgebung(
     return umgebung
 
 
-def server_kommando() -> list[str]:
+def server_kommando(proxy: EigenerProxy | None = None) -> list[str]:
+    """Mit unserem Vorbau immer `127.0.0.1:8000`. Nur mit eigenem Proxy gelten dessen Einstellungen.
+
+    `--forwarded-allow-ips` steht ausdrücklich da: Nur diesen Absendern glaubt uvicorn `X-Forwarded-Proto` und
+    `X-Forwarded-For`, sonst könnte jeder im Netz die Links auf `https://` umbiegen oder seine Adresse fälschen.
+    """
+    proxy = proxy or EigenerProxy()
     return [
         python_fuer_kindprozess(), "-m", "uvicorn", "--factory", "app.main:create_app",
-        "--host", "127.0.0.1", "--port", "8000",
+        "--host", proxy.lauschadresse, "--port", str(proxy.port),
+        "--forwarded-allow-ips", ",".join(proxy.proxy_adressen),
     ]
 
 
@@ -350,17 +366,34 @@ def adresse_fuer(host: str, mit_caddy: bool) -> str:
     return f"https://{host}/" if mit_caddy else LOKALE_ADRESSE
 
 
-def oeffnen_ziel(elw_link: str | None) -> str:
-    """Wohin „Im Browser öffnen“ geht: immer über localhost, auch wenn Caddy läuft.
+def server_url(proxy: EigenerProxy | None = None) -> str:
+    """Wo das Startfenster den Server abfragt, ohne Schrägstrich am Ende."""
+    return HEALTH_URL.removesuffix("/api/health") if proxy is None else proxy.server_url
+
+
+def lokale_adresse(proxy: EigenerProxy | None = None) -> str:
+    return LOKALE_ADRESSE if proxy is None else proxy.lokale_adresse
+
+
+def oeffnen_ziel(elw_link: str | None, basis: str = LOKALE_ADRESSE) -> str:
+    """Wohin „Im Browser öffnen“ geht: über `basis`, meist localhost, auch wenn Caddy läuft.
 
     `localhost` gilt im Browser als sicherer Kontext, der ELW-Rechner braucht so kein Zertifikat. Pfad und Code kommen
     aus dem ELW-Link, bis dahin die Startseite.
     """
     if elw_link is None:
-        return LOKALE_ADRESSE
+        return basis
     link = urlsplit(elw_link)
-    ziel = urljoin(LOKALE_ADRESSE, link.path)
+    ziel = urljoin(basis, link.path)
     return f"{ziel}#{link.fragment}" if link.fragment else ziel
+
+
+def eigener_proxy(data_dir: Path) -> EigenerProxy | None:
+    """Die Einstellungen für den Betrieb ohne Vorbau, None mit Caddy. Wirft `ProxyFehler` bei einem unbrauchbaren Wert.
+
+    Das Startfenster ruft das vor allem anderen auf, damit ein Fehler vor dem Anlegen des Einsatzes erscheint.
+    """
+    return None if caddy_kommando(CADDYFILE) else proxy_modul.lade(data_dir)
 
 
 def dienste_fuer(
@@ -379,27 +412,38 @@ def dienste_fuer(
     `verbindung` ist die gewählte Art, ohne Angabe die gespeicherte bzw. die Vorgabe. Bei „lokal“ läuft nie lego.
     """
     log_dir = data_dir / "logs"
-    art = verb.wirksam(data_dir, verbindung)
+    # Ohne Caddy läuft Meldi hinter einem eigenen Proxy: Dann gelten dessen Einstellungen (ProxyFehler bei einem
+    # unbrauchbaren Wert, der Start bricht mit der Meldung ab), und es gibt weder lego noch eine lokale CA.
+    proxy = eigener_proxy(data_dir)
+    art = Verbindung.LOKAL if proxy is not None else verb.wirksam(data_dir, verbindung)
     stand = None  # bei „lokal“ weder lego noch DNS-Prüfung
     if art is Verbindung.DESEC:
         stand = zertifikat.beim_start(data_dir, log_dir, melde=melde, programm=lego, abbruch=abbruch)
     zertifikat_aktiv = stand is not None and stand.aktiv
-    verb.uebernimm_alte_ca(data_dir)  # vor dem ersten Start von Caddy, fängt Fehler selbst ab
+    if proxy is None:
+        verb.uebernimm_alte_ca(data_dir)  # vor dem ersten Start von Caddy, fängt Fehler selbst ab
     # Im Zertifikat-Betrieb immer der erste Name, auch gegen ein gesetztes MELDI_HOST: Das Zertifikat gilt nur für
     # seine Namen, ein anderer Host in den QR-Links endete auf den Handys in einer Zertifikatswarnung.
-    host = stand.host if stand is not None and zertifikat_aktiv else meldi_host()
-    kommando = caddy_kommando(CADDYFILE_ZERTIFIKAT if zertifikat_aktiv else CADDYFILE)
+    if proxy is not None:
+        host = (urlsplit(proxy.adresse).hostname if proxy.adresse else None) or meldi_host()
+    else:
+        host = stand.host if stand is not None and zertifikat_aktiv else meldi_host()
+    kommando = None if proxy is not None else caddy_kommando(CADDYFILE_ZERTIFIKAT if zertifikat_aktiv else CADDYFILE)
     # Solange das deSEC-Zertifikat nicht im Betrieb ist, liefert der Server das Root der lokalen CA unter /zertifikat.
-    ca_root = None if zertifikat_aktiv else verb.ca_root(data_dir)
+    ca_root = None if zertifikat_aktiv or proxy is not None else verb.ca_root(data_dir)
     # Je Start neu und nur für den Server, nie in os.environ: Caddy und andere Kindprozesse sollen es nicht sehen.
     token = secrets.token_urlsafe(32)
-    umgebung = server_umgebung(
-        data_dir, auftrag, token=token, adresse=adresse_fuer(host, kommando is not None), ca_root=ca_root
-    )
-    server = Befehl("server", server_kommando(), umgebung, BACKEND_DIR)
+    if proxy is not None:
+        # Fehlt die Adresse, bleibt es bei der lokalen: Die Links der QR-Codes taugen dann nur am ELW-Rechner.
+        adresse = proxy.adresse or proxy.lokale_adresse
+    else:
+        adresse = adresse_fuer(host, kommando is not None)
+    umgebung = server_umgebung(data_dir, auftrag, token=token, adresse=adresse, ca_root=ca_root)
+    server = Befehl("server", server_kommando(proxy), umgebung, BACKEND_DIR)
     caddy = Befehl("caddy", kommando, caddy_umgebung(host, data_dir, stand), PROJECT_DIR) if kommando else None
     return Dienste(
-        server, caddy, log_dir, host, token, stand if stand is not None and stand.konfiguriert else None, art, ca_root
+        server, caddy, log_dir, host, token, stand if stand is not None and stand.konfiguriert else None, art, ca_root,
+        proxy,
     )
 
 

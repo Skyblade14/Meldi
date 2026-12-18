@@ -565,3 +565,62 @@ def test_zertifikat_pfadanhaenge_liefern_den_schluessel_nie(app, ca_root, url):
         r = c.get(url)
     assert r.status_code == 404
     assert b"PRIVATE KEY" not in r.content
+
+
+# --- Proxy-Header: Meldi hinter einem Reverse Proxy ---
+
+
+def _wie_im_betrieb(app, absender: str, proxy=None) -> TestClient:
+    """Die App so verpackt, wie uvicorn sie mit dem Server-Kommando des Startfensters ausliefert, mit der Adresse des
+    Absenders. So prüft der Test das echte Verhalten und nicht eine nachgebaute Middleware."""
+    import uvicorn
+
+    from app.starter import prozesse
+
+    kommando = prozesse.server_kommando(proxy)
+    erlaubt = kommando[kommando.index("--forwarded-allow-ips") + 1]
+    konfig = uvicorn.Config(app, forwarded_allow_ips=erlaubt, log_config=None)
+    konfig.load()
+    return TestClient(konfig.loaded_app, client=(absender, 50000))
+
+
+def _elw_links(client: TestClient, **kopfzeilen) -> list[str]:
+    assert client.post("/api/auth/login", json=login_daten("ELW", "elw", "ELW")).status_code == 200
+    r = client.get("/api/zugang", headers=kopfzeilen)
+    assert r.status_code == 200
+    return [z["link"] for z in r.json()]
+
+
+def test_proxy_von_loopback_setzt_die_links_auf_https(app):
+    with _wie_im_betrieb(app, "127.0.0.1") as c:
+        links = _elw_links(c, **{"X-Forwarded-Proto": "https", "X-Forwarded-For": "192.168.8.50"})
+        assert links and all(link.startswith("https://testserver/") for link in links)
+
+
+def test_proxy_header_von_fremder_adresse_bewirken_nichts(app):
+    with _wie_im_betrieb(app, "192.168.8.50") as c:
+        links = _elw_links(c, **{"X-Forwarded-Proto": "https", "X-Forwarded-For": "127.0.0.1"})
+        assert links and all(link.startswith("http://testserver/") for link in links)
+
+
+def test_ohne_proxy_header_bleibt_es_bei_http(app):
+    with _wie_im_betrieb(app, "127.0.0.1") as c:
+        assert all(link.startswith("http://testserver/") for link in _elw_links(c))
+
+
+def test_proxy_in_einem_konfigurierten_netz_wird_geglaubt_auch_mit_host_bits(app, tmp_path):
+    """„192.168.8.2/24“ liest uvicorn streng nicht. Meldi gibt das Netz deshalb normalisiert weiter, sonst glaubte es
+    keinem Proxy mehr und die Links blieben still bei http://."""
+    import json
+
+    from app.starter import proxy as proxy_modul
+
+    (tmp_path / "einstellungen.json").write_text(json.dumps({"proxy_adressen": ["192.168.8.2/24"]}), encoding="utf-8")
+    eigener = proxy_modul.lade(tmp_path)
+    kopf = {"X-Forwarded-Proto": "https"}
+    with _wie_im_betrieb(app, "192.168.8.77", eigener) as c:  # im Netz des Proxys
+        assert all(link.startswith("https://") for link in _elw_links(c, **kopf))
+    with _wie_im_betrieb(app, "10.0.0.5", eigener) as c:  # außerhalb
+        assert all(link.startswith("http://") for link in _elw_links(c, **kopf))
+    with _wie_im_betrieb(app, "127.0.0.1", eigener) as c:  # Loopback gilt nur, wenn es in der Liste steht
+        assert all(link.startswith("http://") for link in _elw_links(c, **kopf))

@@ -29,6 +29,7 @@ LANDINGPAGE = [
 SEITEN = {
     "site/doku/start.md": "index.md",
     "docs/betrieb.md": "betrieb.md",
+    "site/doku/eigener-proxy.md": "eigener-proxy.md",
     "CHANGELOG.md": "aenderungen.md",
 }
 
