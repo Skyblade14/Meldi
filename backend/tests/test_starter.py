@@ -1,3 +1,4 @@
+import ast
 import json
 import os
 import re
@@ -16,6 +17,7 @@ from types import SimpleNamespace
 import pytest
 
 from app.config import PROJECT_DIR
+from app.starter import farben
 from app.starter import ordner as o
 from app.starter import prozesse as p
 from app.starter import verbindung as v
@@ -591,7 +593,7 @@ def test_betriebsansicht_zeigt_adresse_datenpfad_und_schrift(tmp_path, monkeypat
 
         kinder = ansicht.rahmen.winfo_children()
         felder = [kind.get() for kind in kinder if isinstance(kind, ctk.CTkEntry)]
-        assert felder[:2] == ["https://192.168.8.10/", str(ablage)]
+        assert felder[0] == str(ablage)
         assert kinder[0].cget("font").cget("family") == ctk.ThemeManager.theme["CTkFont"]["family"]
 
         geoeffnet: list[str] = []
@@ -602,16 +604,16 @@ def test_betriebsansicht_zeigt_adresse_datenpfad_und_schrift(tmp_path, monkeypat
 
         ansicht._zugang = {"melder": "https://192.168.8.10/melder/#z=m", "elw": "https://192.168.8.10/elw/#z=e"}
         ansicht._aktualisiere()
-        assert ansicht.qr.cget("image") is not None and ansicht.qr.cget("text") == ""
+        assert ansicht.melder_qr.bild.cget("image") is not None and ansicht.melder_qr.bild.cget("text") == ""
         oeffnen.invoke()
         assert geoeffnet[-1] == "http://localhost:8000/elw/#z=e"  # auch wenn Caddy läuft
         assert ansicht.caddy_var.get() == "läuft, Lokal"
-        assert ansicht.qr_knopf.winfo_manager() == ""  # ohne lokale CA kein Zertifikat-QR
+        assert ansicht.zertifikat_qr is None  # ohne lokale CA kein Zertifikat-QR
+        assert not [k for k in kinder if isinstance(k, ctk.CTkEntry) and "192.168.8.10" in k.get()]  # keine Adresse
 
-        ansicht.dienste.caddy_laeuft = False  # Handys erreichen die Adresse nicht
+        ansicht.dienste.caddy_laeuft = False
         ansicht.dienste.adresse = "http://localhost:8000/"
         ansicht._aktualisiere()
-        assert ansicht.adresse_var.get() == "nicht erreichbar, Caddy läuft nicht"
         oeffnen.invoke()
         assert geoeffnet[-1] == "http://localhost:8000/elw/#z=e"
     finally:
@@ -971,7 +973,7 @@ def test_ohne_brauchbares_zertifikat_holt_lego_es_vor_dem_start(tmp_path, fake_l
     _einstellungen(tmp_path, namen=[NAME, MOBIL])
     gemeldet: list[str] = []
     stand = z.beim_start(tmp_path, tmp_path / "logs", melde=gemeldet.append, programm=fake_lego.kommando)
-    assert stand.aktiv and stand.erneuerung.erfolgreich and gemeldet == ["Zertifikat wird geholt…"]
+    assert stand.aktiv and stand.erneuerung.erfolgreich and gemeldet == ["Zertifikat wird geholt..."]
     assert stand.zertifikat.namen == {NAME, MOBIL}
     assert not stand.erneuern_noetig()
     (aufruf,) = fake_lego.aufrufe
@@ -1364,7 +1366,7 @@ def test_betriebsansicht_zeigt_ladefehler_des_modells(tmp_path):
         ansicht.zeige_betrieb()
         ansicht._wird_beendet = True
         for health, erwartet in [
-            ({"ok": True, "stt_bereit": False, "stt_fehler": False}, "Modell lädt…"),
+            ({"ok": True, "stt_bereit": False, "stt_fehler": False}, "Modell lädt..."),
             ({"ok": True, "stt_bereit": False, "stt_fehler": True}, "Modell konnte nicht geladen werden, Log: server.log"),
             ({"ok": True, "stt_bereit": True, "stt_fehler": False}, "bereit"),
             ({"ok": True, "stt_bereit": True, "stt_fehler": True}, "bereit"),  # bereit hat Vorrang
@@ -1381,9 +1383,9 @@ def test_startansicht_ohne_zertifikat_starten_und_schliessen(tmp_path):
     try:
         ansicht.hinweis_var.set("Neuer Einsatz.")
         ansicht._startet = True
-        ansicht._fortschritt = "Zertifikat wird geholt…"
+        ansicht._fortschritt = "Zertifikat wird geholt..."
         ansicht._zeige_fortschritt()
-        assert ansicht.hinweis_var.get() == "Zertifikat wird geholt…"
+        assert ansicht.hinweis_var.get() == "Zertifikat wird geholt..."
         assert ansicht.ohne_zertifikat_knopf.winfo_manager() == "grid"
         ansicht.ohne_zertifikat_knopf.invoke()
         assert ansicht._start_abbruch.is_set()
@@ -1480,17 +1482,21 @@ def _betrieb(tmp_path, **felder):
     return root, ansicht
 
 
-def test_zertifikat_qr_wechselt_mit_dem_melder_qr(tmp_path):
+def test_beide_qr_codes_stehen_nebeneinander(tmp_path):
+    import customtkinter as ctk
+
     root, ansicht = _betrieb(tmp_path)
     try:
         ansicht._aktualisiere()
-        assert ansicht.qr_knopf.winfo_manager() == "pack" and ansicht.qr_knopf.cget("text") == "QR: Zertifikat"
-        assert ansicht._qr_link == "https://192.168.8.10/melder/#z=m"
-        assert ansicht.qr_text.cget("text") == v.QR_MELDER_TEXT
+        melder, zertifikat = ansicht.melder_qr, ansicht.zertifikat_qr
+        assert melder.link == "https://192.168.8.10/melder/#z=m" and melder.text.cget("text") == v.QR_MELDER_TEXT
+        assert melder.rahmen.winfo_manager() == "pack" and zertifikat.rahmen.winfo_manager() == "pack"
+        assert zertifikat.rahmen.pack_info()["side"] == melder.rahmen.pack_info()["side"] == "left"
+        assert zertifikat.rahmen.master.pack_slaves() == [zertifikat.rahmen, melder.rahmen]  # erst Zertifikat, dann Melder
+        assert not any(isinstance(k, ctk.CTkButton) and "QR" in k.cget("text") for k in ansicht.rahmen.winfo_children())
 
-        ansicht.qr_knopf.invoke()  # Caddy hat root.crt noch nicht angelegt
-        assert ansicht.qr_knopf.cget("text") == "QR: Melder"
-        assert ansicht._qr_link is None and ansicht.qr.cget("text") == "Zertifikat wird erzeugt…"
+        # Caddy hat root.crt noch nicht angelegt
+        assert zertifikat.link is None and zertifikat.bild.cget("text") == "Zertifikat wird erzeugt..."
 
         crt, _ = z.zertifikat_pfade(tmp_path)
         _zertifikat(tmp_path)
@@ -1498,13 +1504,24 @@ def test_zertifikat_qr_wechselt_mit_dem_melder_qr(tmp_path):
         wurzel.parent.mkdir(parents=True)
         wurzel.write_bytes(crt.read_bytes())
         ansicht._aktualisiere()  # im Takt
-        assert ansicht._qr_link == "http://192.168.8.10/zertifikat" and ansicht.qr.cget("text") == ""
+        assert zertifikat.link == "http://192.168.8.10/zertifikat" and zertifikat.bild.cget("text") == ""
         kurz = v.fingerabdruck_kurz(v.fingerabdruck(wurzel))
-        assert kurz in ansicht.qr_text.cget("text") and "Einmal je Handy" in ansicht.qr_text.cget("text")
+        assert kurz in zertifikat.text.cget("text") and "Einmal je Handy" in zertifikat.text.cget("text")
+        assert melder.link == "https://192.168.8.10/melder/#z=m"  # der Melder-Code bleibt, wie er war
+    finally:
+        root.destroy()
 
-        ansicht.qr_knopf.invoke()
-        assert ansicht._qr_link == "https://192.168.8.10/melder/#z=m" and ansicht.qr_text.cget("text") == v.QR_MELDER_TEXT
-        assert ansicht.qr_knopf.cget("text") == "QR: Zertifikat"
+
+def test_qr_bild_wird_nur_bei_neuem_link_gebaut(tmp_path):
+    root, ansicht = _betrieb(tmp_path)
+    try:
+        ansicht._aktualisiere()
+        bild = ansicht.melder_qr._bild
+        ansicht._aktualisiere()
+        assert ansicht.melder_qr._bild is bild
+        ansicht._zugang = {"melder": "https://192.168.8.10/melder/#z=neu", "elw": "https://192.168.8.10/elw/#z=e"}
+        ansicht._aktualisiere()
+        assert ansicht.melder_qr._bild is not bild and ansicht.melder_qr.link.endswith("#z=neu")
     finally:
         root.destroy()
 
@@ -1515,9 +1532,11 @@ def test_bei_desec_gibt_es_keinen_zertifikat_qr(tmp_path):
         zertifikat=_stand(tmp_path, _zertifikat(tmp_path, tage=60)),
     )
     try:
-        assert ansicht.qr_knopf.winfo_manager() == ""
+        assert ansicht.zertifikat_qr is None
         ansicht._aktualisiere()
         assert ansicht.caddy_var.get() == "läuft, deSEC"
+        assert ansicht.melder_qr.link == "https://192.168.8.10/melder/#z=m"  # nur der Melder-Code, ohne Nummer
+        assert ansicht.melder_qr.rahmen.winfo_children()[0].cget("text") == v.QR_MELDER_TITEL
     finally:
         root.destroy()
 
@@ -1528,7 +1547,7 @@ def test_rueckfall_auf_die_lokale_ca_ist_gelb_und_hat_den_zertifikat_qr(tmp_path
     try:
         ansicht._aktualisiere()
         assert ansicht.caddy_var.get() == "läuft, lokale CA statt deSEC"
-        assert ansicht.qr_knopf.winfo_manager() == "pack"
+        assert ansicht.zertifikat_qr is not None
         gelb = ansicht._caddy_feld.cget("text_color")
         ansicht.dienste.verbindung = Verbindung.LOKAL
         ansicht._aktualisiere()
@@ -1548,3 +1567,38 @@ def test_betriebsansicht_warnt_bei_unbrauchbarem_host(tmp_path, host):
         assert ansicht.warnung.cget("text") == ""
     finally:
         root.destroy()
+
+
+# --- Schrift des Startfensters -----------------------------------------------------------------------------------
+
+
+def _text_konstanten(datei: Path):
+    """Alle Textkonstanten einer Datei außer den Docstrings: (Zeile, Text)."""
+    baum = ast.parse(datei.read_text(encoding="utf-8"))
+    docstrings = set()
+    for knoten in ast.walk(baum):
+        if isinstance(knoten, ast.Module | ast.ClassDef | ast.FunctionDef | ast.AsyncFunctionDef):
+            ersterstatement = knoten.body[0] if knoten.body else None
+            if isinstance(ersterstatement, ast.Expr) and isinstance(ersterstatement.value, ast.Constant):
+                docstrings.add(id(ersterstatement.value))
+    for knoten in ast.walk(baum):
+        if isinstance(knoten, ast.Constant) and isinstance(knoten.value, str) and id(knoten) not in docstrings:
+            yield knoten.lineno, knoten.value
+
+
+def test_texte_des_startfensters_nur_latin1():
+    """Tk ohne Xft (uv-Python unter Linux) zeigt jedes Zeichen über U+00FF als Müll, etwa „ “ – … statt »«, - und ..."""
+    funde = [
+        f"{datei.name}:{zeile}: {zeichen!r} (U+{ord(zeichen):04X})"
+        for datei in sorted((PROJECT_DIR / "backend" / "app" / "starter").glob("*.py"))
+        for zeile, text in _text_konstanten(datei)
+        for zeichen in sorted({z for z in text if ord(z) > 0xFF})
+    ]
+    assert not funde, "Zeichen über U+00FF im Startfenster:\n" + "\n".join(funde)
+
+
+def test_darstellbar_ersetzt_zeichen_ueber_latin1():
+    assert farben.darstellbar("Brand – „Halle“ …") == "Brand - »Halle« ..."
+    assert farben.darstellbar("it’s ‚a‘ — Übung ß") == "it's ,a' - Übung ß"
+    assert farben.darstellbar("ｆｕｌｌ ✓ 火") == "full ? ?"  # Rest über Zerlegung, sonst ein Fragezeichen
+    assert farben.darstellbar("Brandübung") == "Brandübung"

@@ -360,7 +360,7 @@ def test_fingerabdruck_fehlende_und_kaputte_datei(tmp_path):
 
 def test_fingerabdruck_kurz():
     voll = ":".join(f"{b:02X}" for b in range(32))
-    assert v.fingerabdruck_kurz(voll) == "00:01:02:03:…:1C:1D:1E:1F"
+    assert v.fingerabdruck_kurz(voll) == "00:01:02:03:...:1C:1D:1E:1F"
     assert v.fingerabdruck_kurz("AB:CD") == "AB:CD"
 
 
@@ -384,11 +384,6 @@ def test_keine_warnung_bei_brauchbarem_host(host):
     assert v.host_warnung(host) is None
 
 
-def test_adresse_ohne_caddy_ist_nicht_erreichbar():
-    assert v.adresse_text(True, "https://192.168.8.10/") == "https://192.168.8.10/"
-    assert v.adresse_text(False, "http://localhost:8000/") == "nicht erreichbar, Caddy läuft nicht"
-
-
 def test_caddy_zeile_nennt_die_verbindungsart():
     assert v.caddy_zeile(Verbindung.LOKAL, False, None, None) == v.CaddyZeile("läuft, Lokal")
     assert v.caddy_zeile(Verbindung.DESEC, True, None, None) == v.CaddyZeile("läuft, deSEC")
@@ -399,17 +394,17 @@ def test_caddy_zeile_nennt_die_verbindungsart():
     assert v.caddy_zeile(Verbindung.LOKAL, False, None, "abgestürzt (Code 1), Log: c.log").text.startswith("abgestürzt")
 
 
-def test_qr_ansicht_melder_und_zertifikat(tmp_path):
+def test_qr_ansichten_melder_und_zertifikat(tmp_path):
     root = tmp_path / "root.crt"
-    melder = v.qr_ansicht(False, "https://192.168.8.10/melder/#z=m", "192.168.8.10", root)
+    melder = v.melder_qr_ansicht("https://192.168.8.10/melder/#z=m")
     assert melder.link == "https://192.168.8.10/melder/#z=m" and melder.text == v.QR_MELDER_TEXT
-    assert v.qr_ansicht(False, None, "192.168.8.10", None).link is None
+    assert v.melder_qr_ansicht(None).link is None
 
-    wartet = v.qr_ansicht(True, "https://192.168.8.10/melder/#z=m", "192.168.8.10", root)  # Caddy startet noch
-    assert wartet.link is None and wartet.platzhalter == "Zertifikat wird erzeugt…"
+    wartet = v.zertifikat_qr_ansicht("192.168.8.10", root)  # Caddy startet noch
+    assert wartet.link is None and wartet.platzhalter == "Zertifikat wird erzeugt..."
 
     root.write_bytes(_root_pem())
-    zertifikat = v.qr_ansicht(True, "https://192.168.8.10/melder/#z=m", "192.168.8.10", root)
+    zertifikat = v.zertifikat_qr_ansicht("192.168.8.10", root)
     assert zertifikat.link == "http://192.168.8.10/zertifikat"
     kurz = v.fingerabdruck_kurz(v.fingerabdruck(root))
     assert kurz in zertifikat.text and "Einmal je Handy" in zertifikat.text

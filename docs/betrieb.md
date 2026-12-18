@@ -189,7 +189,7 @@ ein, der ELW-Rechner braucht es nicht.
 
 **Root-Zertifikat aufs Handy (einmal je Gerät):**
 
-1. Im Startfenster unter dem QR-Code „QR: Zertifikat“ wählen und den Code mit dem Handy scannen. Er öffnet per HTTP
+1. Im Startfenster den linken QR-Code „1. Zertifikat“ mit dem Handy scannen (daneben steht „2. Melder“). Er öffnet per HTTP
    die Seite `http://<Adresse>/zertifikat` mit Anleitung und Fingerabdruck. Der Fingerabdruck muss mit dem im
    Startfenster übereinstimmen.
 2. „Zertifikat laden“ und installieren:
@@ -199,7 +199,7 @@ ein, der ELW-Rechner braucht es nicht.
      Info → Zertifikatsvertrauenseinstellungen* das Vertrauen aktivieren.
    - **Firefox unter Android** nutzt die Zertifikate des Systems nur mit *Einstellungen → Über Firefox* (fünfmal auf
      das Logo tippen) → *Secret Settings → Use third party CA certificates*. Einfacher: Chrome verwenden.
-3. Mit „QR: Melder“ zurück und den Melder-Code scannen. Die Seite öffnet ohne Warnung.
+3. Den rechten QR-Code „2. Melder“ scannen. Die Seite öffnet ohne Warnung.
 
 Per HTTP sind nur diese Seite und die Datei erreichbar, alles andere leitet Caddy auf HTTPS um.
 

@@ -95,7 +95,8 @@ setzen.“ Heute steht dann stillschweigend `localhost` in den QR-Codes.
 
 - `fenster._browser_oeffnen` öffnet immer `prozesse.LOKALE_ADRESSE` mit Pfad und Fragment aus dem ELW-Link, auch wenn
   Caddy läuft.
-- Das Feld „Adresse“ heißt „Adresse (Handys)“ und zeigt weiter `dienste.adresse`. Läuft Caddy nicht: „nicht erreichbar,
+- (Nach dem Handtest entfernt: Die Adresszeile gibt es nicht mehr, der Knopf „Im Browser öffnen“ steht neben dem Titel.)
+  Das Feld „Adresse“ heißt „Adresse (Handys)“ und zeigt weiter `dienste.adresse`. Läuft Caddy nicht: „nicht erreichbar,
   Caddy läuft nicht“ statt `http://localhost:8000/`, denn die Handys können diese Adresse nie öffnen.
 - `deploy/Caddyfile` und `deploy/Caddyfile.zertifikat`: Die Blöcke für `https://localhost` entfallen. Wo nötig,
   bleibt `default_sni` auf `MELDI_HOST`.
@@ -178,7 +179,8 @@ Syntax mit `caddy adapt` geprüft. `Caddyfile.zertifikat` bekommt diesen Block n
 
 ### 4.3 Startfenster
 
-- In der Betriebsansicht im lokalen Modus ein Knopf **„QR: Zertifikat“** unter dem QR-Code. Er wechselt zwischen dem
+- (Nach dem Handtest geändert: Beide QR-Codes stehen nebeneinander, links „1. Zertifikat“, rechts „2. Melder“, ohne Umschalter.)
+  In der Betriebsansicht im lokalen Modus ein Knopf **„QR: Zertifikat“** unter dem QR-Code. Er wechselt zwischen dem
   Melder-QR und dem Zertifikat-QR (`http://<host>/zertifikat`), Beschriftung dann „QR: Melder“.
 - Text neben dem Zertifikat-QR: „Einmal je Handy: Code scannen, Zertifikat laden und installieren. Danach den
   Melder-Code scannen.“ und der Fingerabdruck in Kurzform (erste und letzte vier Bytes) zum Vergleich mit der Seite.

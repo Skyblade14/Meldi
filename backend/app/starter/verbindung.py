@@ -32,14 +32,16 @@ ERKLAERUNG = {
     "desec": "Handys ohne Installation. Braucht Internet oder einen DNS-Eintrag im ELW-Router.",
 }
 HOST_UNBRAUCHBAR = "Handys erreichen diese Adresse nicht. MELDI_HOST setzen."
+QR_MELDER_TITEL = "Melder"
+QR_MELDER_TITEL_NUMMER = "2. Melder"  # neben dem Zertifikat-QR
 QR_MELDER_PLATZHALTER = "QR-Code folgt,\nsobald der Server läuft"
 QR_MELDER_TEXT = (
-    "Melder scannen diesen Code mit der Kamera des Handys und melden sich an. Wer angemeldet ist, kann "
-    "ihn mit „Weiteren Melder hinzufügen“ vom eigenen Handy aus weitergeben.\n\nBeobachter- und ELW-Code "
-    "sowie „Code ersetzen“ gibt es in der ELW-Ansicht unter „Zugang“. Den Code nicht per Messenger "
-    "verschicken."
+    "Melder scannen den Code mit der Kamera und melden sich an. Weitere Melder gibt ein angemeldeter Melder über "
+    "»Weiteren Melder hinzufügen« weiter.\n\nBeobachter- und ELW-Code gibt es in der ELW-Ansicht unter »Zugang«. "
+    "Codes nicht per Messenger verschicken."
 )
-QR_ZERTIFIKAT_PLATZHALTER = "Zertifikat wird erzeugt…"
+QR_ZERTIFIKAT_TITEL = "1. Zertifikat (einmal je Handy)"
+QR_ZERTIFIKAT_PLATZHALTER = "Zertifikat wird erzeugt..."
 QR_ZERTIFIKAT_TEXT = (
     "Einmal je Handy: Code scannen, Zertifikat laden und installieren. Danach den Melder-Code scannen."
 )
@@ -235,7 +237,7 @@ def fingerabdruck(root_crt: Path) -> str | None:
 def fingerabdruck_kurz(voll: str) -> str:
     """Erste und letzte vier Bytes, genug zum Vergleich mit der Seite auf dem Handy."""
     teile = voll.split(":")
-    return voll if len(teile) <= 8 else f"{':'.join(teile[:4])}:…:{':'.join(teile[-4:])}"
+    return voll if len(teile) <= 8 else f"{':'.join(teile[:4])}:...:{':'.join(teile[-4:])}"
 
 
 # --- Anzeige im Startfenster ------------------------------------------------------------------------------------
@@ -246,11 +248,6 @@ def host_warnung(host: str) -> str | None:
     if host == "localhost" or host.startswith("127."):
         return HOST_UNBRAUCHBAR
     return None
-
-
-def adresse_text(caddy_laeuft: bool, adresse: str) -> str:
-    """Die Adresse für die Handys. Ohne Caddy können sie keine öffnen, `http://localhost:8000/` hilft ihnen nicht."""
-    return adresse if caddy_laeuft else "nicht erreichbar, Caddy läuft nicht"
 
 
 @dataclass(frozen=True)
@@ -283,10 +280,12 @@ class QrAnsicht:
     text: str
 
 
-def qr_ansicht(zertifikat_qr: bool, melder_link: str | None, host: str, root_crt: Path | None) -> QrAnsicht:
-    """Was neben dem QR-Code steht und was er enthält, je nach dem, ob der Zertifikat-QR gewählt ist."""
-    if not zertifikat_qr or root_crt is None:
-        return QrAnsicht(melder_link, QR_MELDER_PLATZHALTER, QR_MELDER_TEXT)
+def melder_qr_ansicht(melder_link: str | None) -> QrAnsicht:
+    return QrAnsicht(melder_link, QR_MELDER_PLATZHALTER, QR_MELDER_TEXT)
+
+
+def zertifikat_qr_ansicht(host: str, root_crt: Path) -> QrAnsicht:
+    """Der Code für das Root-Zertifikat der lokalen CA, dazu der Fingerabdruck zum Vergleich auf dem Handy."""
     voll = fingerabdruck(root_crt)
     if voll is None:  # Caddy startet gerade
         return QrAnsicht(None, QR_ZERTIFIKAT_PLATZHALTER, QR_ZERTIFIKAT_TEXT)
