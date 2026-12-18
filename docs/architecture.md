@@ -7,9 +7,13 @@ Gliederung angelehnt an arc42. Verwandte Dokumente:
 
 ## 1. Ziel und Rahmenbedingungen
 
-Meldi ersetzt den papiergebundenen **Vierfachvordruck** für Nachrichten zwischen Einsatzabschnitten und
-Einsatzleitwagen (ELW). Melder erfassen Nachrichten auf dem Smartphone – vorrangig **per Sprache** –, das
-ELW-Personal sieht sie sofort.
+Meldi bringt Nachrichten von der Einsatzstelle in den Einsatzleitwagen (ELW). Melder erfassen sie auf dem
+Smartphone – vorrangig **per Sprache** –, das ELW-Personal sieht sie sofort und überträgt sie in die
+Einsatzleitsoftware (EDP Web).
+
+**Abgrenzung:** Meldi ersetzt nur den Weg „Melder schreibt auf Papier und läuft zum ELW“. Stabsarbeit und der
+Vierfachvordruck in voller Ausbaustufe (Sichtung, Verteilung an Sachgebiete, Einsatztagebuch, Lage) sind kein Ziel.
+Das leistet die Einsatzleitsoftware. Neue Funktionen in diese Richtung werden nicht geplant.
 
 | Anforderung | Umsetzung |
 |---|---|
@@ -89,12 +93,12 @@ Handys einen Namen bei deSEC allerdings nur über einen lokalen DNS-Eintrag im R
 
 | Modul | Verantwortung | Wichtige Dateien |
 |---|---|---|
-| `api/` | Ein-/Ausgabe: Request-Validierung, Rechteprüfung, Umwandlung in Schemas. **Keine Fachlogik.** | `deps.py` (Session aus Cookie, Rollen: `ElwAnmeldung`, `LeseAnmeldung`, `MeldeAnmeldung`, Prüfung des Zugangscodes), `auth.py`, `messages.py`, `speech.py`, `technik.py`, `uploads.py`, `ws.py`, `zugang.py` (Links und QR-Codes) |
-| `services/` | Fachlogik und Transaktionen | `auth_service.py` (Login, Sessions), `zugang_service.py` (Zugangscodes, Ersetzen, Fehlversuche), `message_service.py` (lfd. Nr., Audit, Anhänge), `ablage.py` (Einsatzablage im Dateisystem), `foto.py` (Fotos prüfen, neu kodieren, GPS in EXIF), `notifier.py` (WebSocket-Verteilung), `technik.py` (Zustand der Technik und Ampelstufen, Prüfung der Einsatzablage im Thread), `seed.py` (Standard-Funktionen) |
+| `api/` | Ein-/Ausgabe: Request-Validierung, Rechteprüfung, Umwandlung in Schemas. **Keine Fachlogik.** | `deps.py` (Session aus Cookie, Rollen: `ElwAnmeldung`, `LeseAnmeldung`, `MeldeAnmeldung`, Prüfung des Zugangscodes), `auth.py`, `messages.py`, `speech.py`, `technik.py`, `uploads.py`, `ws.py`, `zugang.py` (Links und QR-Codes), `zertifikat.py` (Root-Zertifikat der lokalen CA für die Handys, außerhalb von `/api`) |
+| `services/` | Fachlogik und Transaktionen | `auth_service.py` (Login, Sessions), `zugang_service.py` (Zugangscodes, Ersetzen, Fehlversuche), `message_service.py` (lfd. Nr., Audit, Anhänge), `ablage.py` (Einsatzablage im Dateisystem), `foto.py` (Fotos prüfen, neu kodieren, GPS in EXIF), `notifier.py` (WebSocket-Verteilung), `technik.py` (Zustand der Technik und Ampelstufen, Prüfung der Einsatzablage im Thread), `ca.py` (Root-Zertifikat und Fingerabdruck der lokalen CA), `seed.py` (Standard-Funktionen) |
 | `stt/` | Spracherkennung hinter einer Schnittstelle, unabhängig von Web und Datenbank | `base.py` (`SpeechToText`-Protokoll, `Transcript`), `whisper.py` (Engine, Audio-Dekodierung), `vocabulary.py` (Prompts), `postprocess.py` (Filter, Empfänger-Zuordnung) |
 | `models/` | Datenbankmodelle | `einsatz.py`, `user.py`, `zugang.py`, `message.py`, `anhang.py`, `audit.py` |
 | `schemas/` | Pydantic-Modelle der API (Ein-/Ausgabe) | `auth.py`, `zugang.py`, `message.py`, `speech.py`, `technik.py` |
-| `starter/` | Startfenster (CustomTkinter): Einsatzordner wählen, Server und Caddy als Kindprozesse, Zertifikat über lego, Melder-QR-Code, Bestätigung beim Schließen. Kennt weder FastAPI noch die Datenbankmodelle | `ordner.py`, `prozesse.py`, `zertifikat.py` (ohne Oberfläche), `fenster.py`, `farben.py` |
+| `starter/` | Startfenster (CustomTkinter): Einsatzordner wählen, Server und Caddy als Kindprozesse, Verbindungsart (lokal oder deSEC), Zertifikat über lego, Melder- und Zertifikat-QR-Code, Bestätigung beim Schließen. Kennt weder FastAPI noch die Datenbankmodelle | `ordner.py`, `prozesse.py`, `verbindung.py`, `zertifikat.py` (ohne Oberfläche), `fenster.py`, `farben.py` |
 | Querschnitt | Konfiguration, DB-Setup, App-Fabrik, CLI | `config.py`, `db.py`, `main.py` (`create_app`), `migrations.py`, `cli.py` |
 
 **Abhängigkeitsregel:** `api → services → models`; `api → stt`. `stt/` kennt weder FastAPI noch die Datenbank,
@@ -111,7 +115,7 @@ Vue 3 + TypeScript, mit Vite gebaut. Getrennte Einstiegspunkte (`/` mit drei Kac
 | Ordner | Inhalt |
 |---|---|
 | `start/` | `App.vue` (Startseite mit den Kacheln Melder, ELW, Beobachter) |
-| `melder/` | `App.vue` (Anmeldung/Abmeldung, Leiste „Keine Verbindung“, Aufräumen des Puffers), `MessageForm.vue` (Formular, Entwurf, Empfänger-Vorschläge, gesendete Nachrichten), `puffer.ts` (Offline-Puffer, einzige Stelle mit IndexedDB), `useWarteschlange.ts` (Verbindungszustand, Nachreichen), `NichtUebermittelt.vue` (Liste der Einträge im Puffer), `Rueckfrage.vue` (Rückfragen), `WeitererMelder.vue` (Melder-QR im Vollbild), `sw.ts` und `sw-logik.ts` (Service Worker, Start ohne Verbindung; die Dateiliste kommt aus `frontend/build/swPlugin.ts`) |
+| `melder/` | `App.vue` (Anmeldung/Abmeldung, Leiste „Keine Verbindung“, Aufräumen des Puffers), `MessageForm.vue` (Formular, Entwurf, Empfänger-Vorschläge, gesendete Nachrichten), `puffer.ts` (Offline-Puffer, einzige Stelle mit IndexedDB), `useWarteschlange.ts` (Verbindungszustand, `sendeNachricht`, Erkennung im Formular), `NichtUebermittelt.vue` (Liste der Einträge im Puffer), `Rueckfrage.vue` (Rückfragen), `WeitererMelder.vue` (Melder-QR im Vollbild), `sw.ts` und `sw-logik.ts` (Service Worker, Start ohne Verbindung; die Dateiliste kommt aus `frontend/build/swPlugin.ts`) |
 | `elw/` | Desktop. `App.vue` (Anmeldung), `Eingang.vue` (Tabelle mit Filter, Detail rechts, Status setzen, Link „Nachricht erfassen“ → `/melder/`), `Anmeldungen.vue` (wer gerade angemeldet ist), `Zugang.vue` (drei QR-Codes, Code ersetzen) |
 | `beobachter/` | Handy, nur lesen. `App.vue` (Anmeldung für Beobachter und ELW), `Lage.vue` (Kartenliste mit Filter, Detail im Vollbild, Zurück-Taste) |
 | `shared/` | `useEingang.ts` (Nachrichtenliste live, Filter und Suche im Browser), `useLiveFeed.ts` (WebSocket mit Reconnect), `NachrichtDetail.vue` (Detail, Fotos, Aufnahmen, Protokoll, Status-Buttons), `FilterLeiste.vue`, `api.ts` (fetch-Client), `types.ts`, `useRecorder.ts` (MediaRecorder, Pegel, Stille-Stopp), `RecordButton.vue` (ohne Verbindung nur aufnehmen, nicht erkennen), `LoginForm.vue` (ohne Code nur der Hinweis auf den QR-Code), `zugang.ts` (Code aus dem Fragment, nur im Arbeitsspeicher), `format.ts`, `style.css` (Farbvariablen, Dark Mode) |
@@ -123,7 +127,7 @@ Kein Router, kein State-Management-Framework – bewusst klein gehalten.
 | Pfad | Zweck |
 |---|---|
 | `tools/stt_bench/` | Benchmark der Spracherkennung: synthetische Testaufnahmen (`synth.py`, lokale Piper-TTS) und Auswertung (`run.py`: Fehlerrate, Fachbegriffe, Empfänger-Zuordnung, Tempo) |
-| `deploy/` | `Caddyfile` (lokale CA), `Caddyfile.zertifikat` (Zertifikat als Datei), Startskripte für die Entwicklung (`start-dev.ps1`, `start-dev.sh`) |
+| `deploy/` | `Caddyfile` (lokale CA in `data/caddy/`, per HTTP nur `/zertifikat`), `Caddyfile.zertifikat` (Zertifikat als Datei), Startskripte für die Entwicklung (`start-dev.ps1`, `start-dev.sh`) |
 
 ---
 
@@ -229,36 +233,51 @@ nur in IndexedDB (`melder/puffer.ts`, Datenbank `meldi-melder`, Klartext):
 
 - **Entwurf:** Das offene Formular wird 500 ms nach jeder Änderung und bei `pagehide` als Eintrag gespeichert, auch
   Fotos und Aufnahmen. Nach der Bestätigung durch den ELW wird er gelöscht.
-- **Absenden ohne Verbindung:** Der Eintrag wird „wartet“, das Formular ist frei. Oben steht „Keine Verbindung zum
-  ELW, Nachrichten werden gesammelt“. Aufnahmen für „Inhalt“ liegen als Audio im Eintrag, im Text steht der Platzhalter
-  `[Aufnahme 1]`. „An“ lässt sich ohne Verbindung nicht sprechen, dafür gibt es Knöpfe mit den Funktionen des Einsatzes
-  (aus dem Puffer) und das Tippen.
-- **Nachreichen** (`useWarteschlange.ts`): bei `online`, `offline`, Sichtbarwerden der Seite, beim Start und alle 15 s
-  über `GET /api/health`. Ein Tab sendet gleichzeitig (Web Locks). Je Eintrag, der älteste zuerst:
+- **Absenden ohne Verbindung:** Der Eintrag wird als Entwurf mit `abgesendet_at` gespeichert (in der Liste „Nicht
+  gesendet“), das Formular ist frei. Oben steht „Keine Verbindung zum
+  ELW, Nachrichten werden auf dem Handy gespeichert“. Aufnahmen für „Inhalt“ liegen als Audio im Eintrag, im Text steht
+  der Platzhalter `[Aufnahme 1]`. „An“ lässt sich ohne Verbindung nicht sprechen, dafür gibt es Knöpfe mit den
+  Funktionen des Einsatzes (aus dem Puffer) und das Tippen. Ein Entwurf mit `abgesendet_at` heißt: „Absenden“ getippt,
+  aber nicht angekommen. Bewusst kein Zustand „wartet“: Eine ältere Version der Seite, die noch in einem Tab offen ist,
+  sendet „wartet“ von selbst, einen Entwurf nie. „wartet“ aus der Vorversion wird weiter als „Nicht gesendet“ angezeigt.
+- **Nie automatisch senden:** Eine Nachricht verlässt das Handy nur, wenn der Melder im Formular „Absenden“ tippt und
+  alle Texte erkannt im Formular stehen, damit er sie gesehen hat. `useWarteschlange.ts` prüft nur die Verbindung (bei
+  `online`, `offline`, Sichtbarwerden der Seite, beim Start und alle 15 s über `GET /api/health`) und steuert damit die
+  Leiste „Keine Verbindung“. Einträge aus der Liste „Nicht übermittelt“ (`NichtUebermittelt.vue`, Öffnen und Löschen,
+  kein „Jetzt senden“) werden geöffnet: Sie ersetzen das Formular (das vorherige wird als Entwurf gesichert), mit
+  Verbindung werden Aufnahmen erkannt (`erkenneAufnahmenImEntwurf`, Texte an die Stelle der Platzhalter, ohne
+  `geprueft: false`) und Fotos hochgeladen. Kommt die Verbindung zurück, während ein Formular unerkannte Aufnahmen
+  enthält, werden sie dort ebenfalls erkannt, nicht gesendet. Währenddessen sind Felder, Aufnahmeknöpfe und
+  Empfängerknöpfe gesperrt, damit nichts überschrieben wird. „Absenden“ mit Verbindung (`MessageForm.vue`):
 
   ```
-  Aufnahmen ohne Text → POST /speech/transcribe      Text und aufnahme_id im Eintrag merken
-  Fotos ohne foto_id  → POST /uploads/foto           foto_id im Eintrag merken
-  Platzhalter durch Texte ersetzen, geprueft = false bei erkannten Feldern
-  POST /messages  {…, abgesendet_at, uhr_handy, sende_id, anhaenge_streng}
-    201 oder 200 → Eintrag löschen (nur, wenn er noch „wartet“)
-    409          → fehlende Uploads (IDs in `fehlende`): Foto neu hochladen, Aufnahme neu erkennen (nur die ID
-                   übernehmen, der Text bleibt), erneut senden. Nach zwei Runden ohne `anhaenge_streng`
-    4xx          → Zustand „fehler“ mit der Meldung des Servers, nicht wiederholen
-    401          → anhalten, Login (der Puffer bleibt)
-    Status 0     → anhalten, später erneut
+  Platzhalter gelöscht        → Aufnahme ohne Text, deren `[Aufnahme n]` nicht mehr im Feld steht: verwerfen (der Melder hat getippt)
+  Verbindung unterbrochen?    → einmal `GET /api/health`, erst danach speichern oder senden (die Prüfung kann 15 s hinterherhinken)
+  Aufnahmen ohne Text im Feld → erkennen, Hinweis „Text erkannt, bitte prüfen und erneut absenden“, nichts senden
+  leere Aufnahmen             → Platzhalter beim Absenden entfernen; sind An oder Inhalt leer: Fehler, nichts senden
+  sendeNachricht():           Fotos ohne foto_id → POST /uploads/foto
+                              POST /messages  {…, erfasst_at, abgesendet_at, uhr_handy, sende_id, anhaenge_streng}
+    201 oder 200 → Bestätigung, Eintrag löschen. 200 mit anderem Text: Hinweis „Bereits als Nr. X übermittelt“
+    409          → fehlende Uploads (IDs in `fehlende`): Foto neu hochladen, Aufnahme neu hochladen (nur die ID
+                   übernehmen, der Text bleibt), erneut senden, im selben Tipp. Nach zwei Runden ohne `anhaenge_streng`
+    Status 0     → als nicht gesendet speichern (Entwurf mit `abgesendet_at`), mit allem, was schon erkannt oder hochgeladen ist
+    401          → Login, der Text bleibt
+    sonst 4xx/5xx → Fehler am Formular, Text bleibt
   ```
 
   Die Sende-ID bleibt über alle Versuche gleich. Der Server erkennt Doppelte je Einsatz und Person, auch über eine
   neue Anmeldung hinweg. Uploads tragen dieselbe Sende-ID (Formularfeld `sende_id`), damit das Absenden eines
-  Formulars nicht die Uploads eines anderen löscht. Fällt die Spracherkennung im ELW aus (5xx), bleibt der Eintrag
-  „wartet“ und zeigt einen Hinweis. Ein Eintrag, den die Warteschlange gerade sendet, lässt sich nicht öffnen oder
-  löschen. Abmelden ohne Verbindung hinterlässt die Marke `abgemeldet` im Store `sitzung` (ohne Person): Sobald das
-  ELW erreichbar ist, beendet das Handy die Serversitzung. Entwürfe gehen nie von selbst raus, ihre Aufnahmen werden erkannt, wenn der Melder sie
-  öffnet. Ergibt eine Aufnahme keinen Text, wird der Eintrag zum Entwurf mit Hinweis.
+  Formulars nicht die Uploads eines anderen löscht. Abmelden ohne Verbindung hinterlässt die Marke `abgemeldet` im Store
+  `sitzung` (ohne Person): Sobald das ELW erreichbar ist, beendet das Handy die Serversitzung.
+- **Zeitstempel:** `erfasst_at` ist die Handy-Zeit der ersten Aufnahme oder Eingabe (bei Sprache beim Druck auf das
+  Mikrofon) und bleibt über Speichern, Öffnen und erneutes Absenden gleich. Ein Mikrofondruck ohne Ergebnis oder ein
+  wieder geleertes Formular beginnt keine Meldung: `erfasst_at` und `abgesendet_at` werden verworfen. `abgesendet_at` ist der erste Tipp auf
+  „Absenden“, der zu einem Versuch führte. Die Liste „Nicht übermittelt“ und „Gesendet“ zeigen die Aufnahmezeit, bei
+  „Gesendet“ nachgereichter Nachrichten dahinter den Eingang. ELW und Beobachter zeigen weiter den Eingang
+  (`eingang_at`, Serverzeit).
 - **Löschen:** nach Bestätigung durch den Server, durch den Melder, beim Abmelden (mit Rückfrage, dann ist auch die
   gespeicherte Anmeldung weg), bei einem anderen Einsatz (`einsatz_uid`, mit Hinweis) und nach 48 h ohne Änderung.
-  Einträge einer anderen Person im selben Einsatz werden nie still unter fremdem Namen gesendet: Die App fragt, ob sie
+  Einträge einer anderen Person im selben Einsatz werden nie unter fremdem Namen gesendet: Die App fragt, ob sie
   neu anmelden oder löschen soll.
 - **Start ohne Verbindung:** Der Service Worker (`melder/sw.ts`, Entscheidungen in `sw-logik.ts`) hält die gebauten
   Dateien der Melder-Seite im Cache `meldi-melder-<Build>` vor. Die Dateiliste schreibt `frontend/build/swPlugin.ts`
@@ -272,10 +291,10 @@ nur in IndexedDB (`melder/puffer.ts`, Datenbank `meldi-melder`, Klartext):
 - **Anmeldung ohne Verbindung** (`App.vue`, `shared/useSitzung.ts`): Scheitert `GET /api/auth/me` beim Start ohne Antwort
   (Status 0, nach 5 s) und liegt im Puffer eine Anmeldung (jünger als 48 h), gilt sie als Offline-Anmeldung. Die
   Kopfzeile zeigt „Offline · EA Brand · Max Muster“, Formular und Liste „Nicht übermittelt“ gehen, Absenden wird
-  „wartet“. Gesendet wird noch nichts, auch Rückfragen zu Einträgen anderer Personen folgen erst später. Kommt der ELW
-  wieder (`verbunden`), fragt die App `GET /api/auth/me` erneut: Gültig, dann geht es normal weiter und die Warteschlange
-  sendet. 401, dann erscheint der Login wie bei jeder abgelaufenen Sitzung, der Puffer bleibt, und nach der
-  Neuanmeldung derselben Person gehen die Einträge raus. Da der Zugangscode nie gespeichert wird und ein Neuladen ihn
+  als nicht gesendet gespeichert. Rückfragen zu Einträgen anderer Personen folgen erst später. Kommt der ELW
+  wieder (`verbunden`), fragt die App `GET /api/auth/me` erneut: Gültig, dann geht es normal weiter. 401, dann
+  erscheint der Login wie bei jeder abgelaufenen Sitzung, der Puffer bleibt, und nach der Neuanmeldung derselben Person
+  stehen die Einträge wieder in der Liste. Da der Zugangscode nie gespeichert wird und ein Neuladen ihn
   aus dem Speicher der Seite nimmt, muss dafür der QR-Code neu gescannt werden. Ohne Anmeldung im Puffer (nie
   angemeldet, schon abgemeldet, älter als 48 h) zeigt die Seite „Keine Verbindung zum ELW. Seite neu laden, sobald das
   ELW-WLAN erreichbar ist.“
@@ -291,7 +310,8 @@ nur in IndexedDB (`melder/puffer.ts`, Datenbank `meldi-melder`, Klartext):
 
 ## 5. Schnittstellen (HTTP-API)
 
-Alle Endpunkte unter `/api`. OpenAPI-Dokumentation: `/api/docs`. Authentifizierung über das Session-Cookie.
+Alle Endpunkte unter `/api`. OpenAPI-Dokumentation: `/api/docs`. Authentifizierung über das Session-Cookie. Einzige Ausnahme
+sind `GET /zertifikat` und `GET /zertifikat/meldi-root.crt` ohne Anmeldung (Root-Zertifikat der lokalen CA, siehe Abschnitt 9).
 
 | Methode & Pfad | Rolle | Zweck |
 |---|---|---|
@@ -303,7 +323,7 @@ Alle Endpunkte unter `/api`. OpenAPI-Dokumentation: `/api/docs`. Authentifizieru
 | `POST /auth/logout` | alle | Session serverseitig beenden |
 | `POST /speech/transcribe` | melder, elw | Audio + `field` (`an`/`inhalt`) → Text, Rohtext, Zeiten, Empfänger-Vorschläge |
 | `POST /uploads/foto` | melder, elw | Foto (+ optional `gps_lat`, `gps_lon`, `aufgenommen_at`, `sende_id`) vorläufig ablegen → `foto_id` |
-| `POST /messages` | melder, elw | Nachricht anlegen (`201`), `anhaenge` = IDs vorläufig abgelegter Aufnahmen/Fotos. Bekannte `sende_id` (je Einsatz und Person) → `200` mit der vorhandenen Nachricht. Mit `anhaenge_streng` und einem fehlenden Anhang wird nichts angelegt: `409` mit `detail` und `fehlende` (IDs). Zusätzlich `abgesendet_at` (Handy-Uhr beim Absenden), `uhr_handy` (Handy-Uhr beim Versand) und je Feld `eingabe.<feld>.geprueft = false` für Text, den der Melder nicht gesehen hat. Die Antwort nennt `abgesendet_at`, `uhr_abweichung_s` und `nachgereicht` |
+| `POST /messages` | melder, elw | Nachricht anlegen (`201`), `anhaenge` = IDs vorläufig abgelegter Aufnahmen/Fotos. Bekannte `sende_id` (je Einsatz und Person) → `200` mit der vorhandenen Nachricht. Mit `anhaenge_streng` und einem fehlenden Anhang wird nichts angelegt: `409` mit `detail` und `fehlende` (IDs). Zusätzlich `abgesendet_at` (Handy-Uhr beim Absenden), `uhr_handy` (Handy-Uhr beim Versand) und je Feld `eingabe.<feld>.geprueft = false` für Text, den der Melder nicht gesehen hat (die Melder-Seite setzt es nicht mehr, sie sendet erst nach der Prüfung durch den Melder). Die Antwort nennt `abgesendet_at`, `uhr_abweichung_s` und `nachgereicht` |
 | `GET /messages` | alle | ELW und Beobachter: alle des Einsatzes · Melder: nur eigene der aktuellen Anmeldung. `?nur_eigene=true`: für alle nur die eigenen (Melder-Ansicht) |
 | `GET /messages/{id}` | elw, beobachter | Einzelne Nachricht |
 | `GET /messages/{id}/audit` | elw, beobachter | Änderungsprotokoll, mit Name |
@@ -353,8 +373,9 @@ einsatz 1───* funktion
 | `audit_event` | `nachricht_id`, `user_id`, `funktion`, `aktion`, `zeitpunkt`, `aenderungen` (JSON alt/neu) | **Append-only**, wird nie geändert oder gelöscht. |
 
 Enums: `status` = `neu` · `erledigt`. Das ELW setzt ihn per Klick, jeder Wechsel steht mit
-Name im `audit_event` (ersetzt den Sichtvermerk des Vordrucks). Einen Zwischenstatus „gesichtet“ gab es bis
-Migration 0008, sie setzt solche Nachrichten mit Audit-Eintrag (Funktion `Meldi-Update`) zurück auf `neu`.
+Name im `audit_event`. Er ordnet nur den Eingang im ELW, eine Sichtung im Sinne der Stabsarbeit ist er nicht. Einen
+Zwischenstatus „gesichtet“ gab es bis Migration 0008, sie setzt solche Nachrichten mit Audit-Eintrag (Funktion
+`Meldi-Update`) zurück auf `neu`.
 
 Schema-Änderungen nur per **Alembic-Migration** (`backend/alembic/versions/`); sie laufen beim App-Start
 automatisch (`upgrade_database()`).
@@ -433,8 +454,8 @@ Betriebliche Empfehlungen (BitLocker, Firewall, Löschfristen): [betrieb.md](bet
 
 - Spracherkennung nicht verfügbar (Modell fehlt, Fehler) → `503`, UI zeigt „bitte tippen“. **Tippen geht immer.**
 - Modell lädt im Hintergrund beim Start; Ladefehler werden geloggt, der Server bleibt erreichbar.
-- Senden fehlgeschlagen (Netz weg) → die Nachricht wartet im Offline-Puffer des Handys und geht nach der Rückkehr raus
-  (4.4).
+- Senden fehlgeschlagen (Netz weg) → die Nachricht wartet im Offline-Puffer des Handys, der Melder öffnet sie nach der
+  Rückkehr, prüft sie und sendet selbst (4.4).
 - Abgelaufene Session → Melder landet auf der Anmeldung.
 
 ### 8.4 Konfiguration
@@ -488,7 +509,7 @@ zusätzlich zur Datenbank als Ordner abgelegt (`services/ablage.py`):
 <MELDI_ABLAGE_DIR>/2026-11-07_1432_Übung_E3/
   einsatz.json
   0007_EA-Brand/
-    nachricht.txt      wie der Vordruck: Nr., Von, An, Zeiten, Inhalt, Rohtext, Anhänge
+    nachricht.txt      zum Lesen: Nr., Von, An, Zeiten, Inhalt, Rohtext, Anhänge
     nachricht.json     vollständig, inkl. SHA-256 der Anhänge
     protokoll.jsonl    Audit, append-only (eine Zeile je Ereignis)
     an_1.webm  inhalt_1.webm  inhalt_2.webm  foto_1.jpg
@@ -549,32 +570,46 @@ zusätzlich zur Datenbank als Ordner abgelegt (`services/ablage.py`):
 │                    │   ├─ Kind: uvicorn 127.0.0.1:8000│
 │                    │   └─ Kind: lego (nur bei Bedarf) │
 │                    ├─ data/ (einsaetze/, models/,     │
-│                    │         zertifikat/)             │
+│                    │         caddy/, zertifikat/)     │
 │                    └─ Kabel ── NAS (Einsatzablage)    │
 └─────────────────────────────────────────────────────┘
          ┆ optional: WireGuard-VPN für Melder außer WLAN-Reichweite
 ```
 
-**HTTPS ist Pflicht**, weil Browser das Mikrofon nur in sicheren Kontexten freigeben (Ausnahme `localhost`).
+**HTTPS ist Pflicht**, weil Browser das Mikrofon nur in sicheren Kontexten freigeben (Ausnahme `localhost`). Der
+ELW-Rechner nutzt genau diese Ausnahme: „Im Browser öffnen“ geht immer auf `http://localhost:8000`, ohne Caddy und
+ohne Zertifikat. `Secure`-Cookies gelten dort auch ohne HTTPS. Die Links in den QR-Codes kommen weiter aus
+`MELDI_ADRESSE`, zeigen also auf die Adresse für die Handys.
 
 | Frage | Empfehlung | Details |
 |---|---|---|
 | Wie erreichen die Handys den ELW? | PoC: ELW-WLAN. Größere Einsatzstellen: WireGuard-VPN. **Kein offener Port** (Mobilfunk meist ohne feste/öffentliche IP; sonst Daten offen im Internet). | [betrieb.md](betrieb.md#netzwerk) |
-| Woher kommt das Zertifikat? | Betrieb mit Privathandys: `meldi.<name>.dedyn.io` + Let's Encrypt per DNS-Challenge über deSEC, geholt von `lego` (keine Installation auf den Handys, E15). Rückfall und Testgeräte: lokale CA (`tls internal`). | [betrieb.md](betrieb.md#https-zertifikat) |
+| Woher kommt das Zertifikat? | Wahl im Startfenster (`starter/verbindung.py`, gemerkt in `data/einstellungen.json`). „deSEC“: `meldi.<name>.dedyn.io` + Let's Encrypt per DNS-Challenge, geholt von `lego` (keine Installation auf den Handys, E15). „Lokal“ und Rückfall: lokale CA (`tls internal`) in `data/caddy/`, Root einmal je Handy über den Zertifikat-QR (E16). | [betrieb.md](betrieb.md#https-zertifikat) |
 
-**Zertifikat über deSEC** (`starter/zertifikat.py`, nur mit `zertifikat.json`):
+**Lokale CA** (`deploy/Caddyfile`, Verbindung „Lokal“ und Rückfall):
+
+- `storage file_system {$MELDI_CADDY_DIR}` (`data/caddy/`) in beiden Caddyfiles und `skip_install_trust`. Die CA
+  hängt so nicht am Benutzerprofil und bleibt über Updates und Benutzer gleich. Eine CA am alten Ort (`%AppData%\Caddy`,
+  `$XDG_DATA_HOME/caddy`, `~/.local/share/caddy`) übernimmt das Startfenster einmalig (`verbindung.uebernimm_alte_ca`, Marke in `data/einstellungen.json`, damit ein
+  gelöschtes `data/caddy/` eine neue CA bekommt).
+- Per HTTP leitet Caddy nur `/zertifikat*` an den Server, alles andere per `308` auf HTTPS. `GET /zertifikat` ist eine
+  Anleitung mit Fingerabdruck, `GET /zertifikat/meldi-root.crt` die Datei aus `MELDI_CA_ROOT`. Beide ohne Anmeldung, der
+  Server liest nur diese eine Datei. Ohne `MELDI_CA_ROOT` (deSEC aktiv) `404`.
+
+**Zertifikat über deSEC** (`starter/zertifikat.py`, Verbindung „deSEC“, nur mit `zertifikat.json`):
 
 | Datei | Inhalt |
 |---|---|
 | `deploy/bin/lego.exe` | lego v5.7.0 (MIT), offizielles Release mit Prüfsumme in `WERKZEUGE` (`tools/paket.py`), Lizenz unter `lizenzen/lego-LICENSE.txt` |
-| `deploy/Caddyfile.zertifikat` | Seite `https://{$MELDI_HOST}` mit `tls {$MELDI_TLS_CERT} {$MELDI_TLS_KEY}`, `https://localhost` weiter mit `tls internal`. Teil ab `encode` gleich wie in `deploy/Caddyfile` |
+| `deploy/Caddyfile.zertifikat` | Seite `https://{$MELDI_HOST}` mit `tls {$MELDI_TLS_CERT} {$MELDI_TLS_KEY}`. Teil ab `encode` gleich wie in `deploy/Caddyfile` |
 | `<MELDI_DATA_DIR>/zertifikat.json` | `namen` (der erste ist der WLAN-Name), `desec_token`, optional `email` und `server`. Von Hand angelegt, überlebt Updates |
 | `<MELDI_DATA_DIR>/zertifikat/` | von lego: `accounts/` (ACME-Konto), `certificates/meldi.crt` (mit Zwischenzertifikat) und `meldi.key` |
 | `<MELDI_DATA_DIR>/logs/lego.log` | Ausgabe von lego |
 
 Ablauf beim Start eines Einsatzes:
 
-- Ohne `zertifikat.json` wie bisher `deploy/Caddyfile`. Ist sie fehlerhaft, ebenso, mit roter Meldung.
+- Bei „Lokal“ läuft `zertifikat.beim_start` gar nicht. Ohne oder mit fehlerhafter `zertifikat.json` ist „deSEC“ nicht
+  wählbar.
 - `lego --log.format text run --accept-tos --path <data>/zertifikat --dns desec --cert.name meldi --domains <name> …
   [--email …] [--server …] --force-cert-domains --no-random-sleep --renew-days 30`, Token als `DESEC_TOKEN`.
   `--force-cert-domains` stellt bei geänderter Namensliste neu aus, ARI bleibt an.
@@ -608,12 +643,13 @@ Ablauf beim Start eines Einsatzes:
 | E7 | **Caddy** als TLS-Proxy | Eine Datei, lokale CA eingebaut, nimmt ein Zertifikat auch als Datei (E15), läuft unter Windows | nginx (Zertifikatsverwaltung manuell), TLS in uvicorn |
 | E8 | **Vue 3 ohne UI-Framework** | Kleine Bundles für Handys, keine externen Ressourcen, wenig Abhängigkeiten | React/Komponentenbibliotheken |
 | E9 | **Serverzeit maßgeblich**, Handyzeit informativ | Handyuhren weichen ab; eine Zeitquelle für die Dokumentation | Handyzeit als Erfassungszeit |
-| E10 | **Audit append-only** statt Überschreiben | Nachvollziehbarkeit wie beim Vordruck (Durchschläge) | Nur „zuletzt geändert“ |
+| E10 | **Audit append-only** statt Überschreiben | Nachvollziehbarkeit: jede Änderung mit alt/neu und Name | Nur „zuletzt geändert“ |
 | E11 | **Offline-Puffer nur auf der Melder-Seite, in IndexedDB im Klartext** | Im Funkloch geht sonst eine Meldung verloren. Der Puffer ist klein und kurzlebig (Löschen nach Bestätigung, beim Abmelden, bei anderem Einsatz, nach 48 h), die Bildschirmsperre schützt ihn | Kein Puffer (Meldungen gehen im Funkloch verloren), Puffer verschlüsselt (Schlüssel des Einsatzes, siehe [plan-offline.md](plan-offline.md)) |
 | E12 | **Datenbank lokal, Ablage auf der NAS** | SQLite im WAL-Modus braucht ein lokales Laufwerk; die lesbare Einsatzakte gehört auf die NAS | Datenbank auf der NAS |
 | E13 | **Ablage ohne Puffer** | Die NAS steht per Kabel neben dem Rechner; bei Ausfall wird ein lokaler Einsatz geöffnet | Erst lokal sichern, dann auf die NAS übertragen |
 | E14 | **Zugang per QR-Code je Einsatz und Rolle** | Nichts zu merken oder zu verwalten, Codes verfallen mit dem Einsatz, das ELW gibt sie aus und kann sie ersetzen. Funktioniert ohne Benutzerliste auch mit Kräften anderer Wehren | PIN je Benutzer (bis Phase 4, Benutzerverwaltung nötig), freie Rollenwahl ohne Prüfung (Phase 5) |
 | E15 | **lego mit Datei-Zertifikat** statt Caddy-Build mit DNS-Modul | Das offizielle Caddy-Release enthält kein deSEC-Modul. Ein eigenes Build mit `xcaddy` bräuchte Go und ließe sich nicht als offizielles Release mit fester Prüfsumme in `WERKZEUGE` halten. lego (Provider `desec`) kommt wie Caddy und uv als offizielles Release mit Prüfsumme ins Paket. Nur lego sieht den deSEC-Token. Preis: Caddy liest Datei-Zertifikate nur beim Start, nach einer Erneuerung startet das Startfenster Caddy neu | Caddy mit DNS-Modul (`xcaddy` oder Download mit Plugin von caddyserver.com), Challenge per `http-01`/`tls-alpn-01` (offener Port, im ELW-WLAN von außen nicht erreichbar) |
+| E16 | **Verbindungsart im Startfenster, ELW-Rechner über `localhost`** | Ohne Internet bleibt nur die lokale CA. Damit sie nicht lästig ist: CA im Datenordner statt im Benutzerprofil (sonst je Benutzer, Rechner oder Startart eine neue CA mit gleichem Namen, Firefox meldet dann `SEC_ERROR_BAD_SIGNATURE`), Root per QR-Code auf die Handys, der ELW-Rechner braucht über `localhost` gar keins | Reines HTTP für die Handys (kein Mikrofon, kein Service Worker, Klartext im WLAN), `https://localhost` am ELW-Rechner mit `hosts`-Eintrag |
 
 ---
 
@@ -622,7 +658,7 @@ Ablauf beim Start eines Einsatzes:
 | Risiko | Auswirkung | Maßnahme |
 |---|---|---|
 | Fachbegriffe/Dialekt schlecht erkannt | Melder müssen mehr tippen | Echte Aufnahmen sammeln, Vokabular erweitern, ggf. Fine-Tuning |
-| ELW-Rechner langsamer als gemessen | Wartezeit > 5 s | Auf Zielhardware messen (≥ 8 Threads); Warteschlange im UI sichtbar |
+| ELW-Rechner langsamer als gemessen | Wartezeit > 5 s | Auf Zielhardware messen (≥ 8 Threads); Auslastung der Spracherkennung auf der Statusseite sichtbar |
 | Ähnlich klingende Empfänger (Einsatzleitwagen ↔ Einsatzleiter) | Falscher Empfänger übernommen | Melder sieht Ergebnis vor dem Senden; Sprachregelung „ELW“; ggf. höhere Schwelle |
 | HTTPS mit Privathandys | Ohne vertrautes Zertifikat kein Mikrofon | Let's Encrypt über deSEC (E15). Schlägt das Holen fehl, Rückfall auf die lokale CA mit roter Meldung im Startfenster |
 | Zertifikat oder Name verfällt | Startet der ELW-Rechner lange nicht mit Internet, läuft das Zertifikat ab (Let's Encrypt verkürzt bis 2028 auf 45 Tage), und deSEC löscht den Namen nach sechs Monaten ohne Änderung | Erneuerung bei jedem Start ab 30 Tagen Rest, gelbe Hinweise im Startfenster, Warnmail von deSEC an ein gelesenes Funktionspostfach |

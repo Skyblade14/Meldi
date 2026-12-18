@@ -3,6 +3,10 @@
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 export MELDI_HOST="${MELDI_HOST:-localhost}"
+# Wie im Startfenster: Die CA von Caddy liegt im Datenordner, sonst legt Caddy sie im Benutzerprofil ab.
+# Der Server liefert ihr Root-Zertifikat unter /zertifikat aus.
+export MELDI_CADDY_DIR="${MELDI_CADDY_DIR:-$root/data/caddy}"
+export MELDI_CA_ROOT="${MELDI_CA_ROOT:-$MELDI_CADDY_DIR/pki/authorities/local/root.crt}"
 
 (cd "$root/frontend" && { [ -d node_modules ] || npm ci; } && npm run build)
 (cd "$root/backend" && uv sync && uv run meldi demo)

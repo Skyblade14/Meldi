@@ -1,8 +1,9 @@
 # CLAUDE.md
 
-Meldi ist eine Melder-Software für die Feuerwehr. Sie ersetzt den Vierfachvordruck. Melder erfassen Nachrichten
-per Sprache auf dem Smartphone, das ELW-Personal sieht sie live. Alles läuft selbstgehostet auf einem
-Windows-Office-PC im Einsatzleitwagen.
+Meldi ist eine Melder-Software für die Feuerwehr. Melder erfassen Nachrichten per Sprache auf dem Smartphone, das
+ELW-Personal sieht sie live und überträgt sie nach EDP Web. Alles läuft selbstgehostet auf einem Windows-Office-PC im
+Einsatzleitwagen. **Kein Ziel:** Stabsarbeit und der Vierfachvordruck in voller Ausbaustufe (Sichtung, Verteilung,
+Einsatztagebuch). Das übernimmt die Einsatzleitsoftware (Abgrenzung in `docs/architecture.md`, Abschnitt 1).
 
 Architektur: `docs/architecture.md` · Betrieb: `docs/betrieb.md` · Roadmap: `ROADMAP.md`
 
@@ -81,7 +82,7 @@ uv run python ../tools/stt_bench/run.py --threads 8 [--audio ../tools/stt_bench/
 - `backend/app/models/`: SQLAlchemy-Modelle. `backend/app/schemas/`: Pydantic-Modelle der API.
 - `frontend/src/start/` (Startseite mit drei Kacheln), `frontend/src/melder/` (Handy), `frontend/src/elw/` (ELW, Desktop), `frontend/src/beobachter/` (Handy, nur lesen),
   `frontend/src/shared/` (API, `useRecorder`, `RecordButton`, `useEingang`, `useSitzung`, `NachrichtDetail`, `zugang`),
-  `melder/puffer.ts` (einzige Stelle mit IndexedDB), `melder/useWarteschlange.ts` (Verbindung und Nachreichen),
+  `melder/puffer.ts` (einzige Stelle mit IndexedDB), `melder/useWarteschlange.ts` (Verbindung, `sendeNachricht`, Erkennung der Aufnahmen im Formular; sendet nie von selbst),
   `melder/NichtUebermittelt.vue` (Liste der Einträge im Puffer), `melder/sw.ts` (Service Worker, die Melder-Seite startet
   ohne Verbindung), `melder/sw-logik.ts` (seine Entscheidungen, testbar), `frontend/build/swPlugin.ts` (schreibt die
   Dateiliste des Builds in `dist/melder/sw.js`)
@@ -125,6 +126,7 @@ Abhängigkeitsrichtung: `api → services → models`, `api → stt`. `stt` darf
   `tests.yml` (URL und Prüfsumme) pflegt Dependabot nicht. TypeScript ab 7 ist gesperrt, weil vue-tsc damit nicht startet.
   `overrides` (`glob`, `minimatch`) in `frontend/package.json` schließen Sicherheitslücken in js-beautify (über
   `@vue/test-utils`). Entfernen, sobald js-beautify selbst glob ≥ 14.0.2 und minimatch ≥ 11.0.1 zieht.
+- **Startfenster nur Latin-1:** Texte im Startfenster (`backend/app/starter/`) enthalten nur Zeichen bis U+00FF, also »x« statt „x“, `-` statt –, `...` statt … (Tk ohne Xft unter Linux zeichnet alles darüber als Müll). Prüft `test_texte_des_startfensters_nur_latin1`, Texte von außen laufen durch `farben.darstellbar()`.
 - **Release-Paket:** `tools/paket.py` nimmt nur Dateien aus der Positivliste `VERSIONIERT` auf. Braucht die App zur Laufzeit
   eine neue Datei außerhalb von `backend/app/`, muss sie dort eingetragen werden. Die Versionen von Caddy, lego, uv und
   Python (`WERKZEUGE`, `PYTHON_VERSION`) pflegt Dependabot nicht. Meldi prüft nie selbst auf Updates (keine externen Requests).

@@ -317,7 +317,7 @@ _FREMD_RUECKFRAGE = "Der Ordner enthält bereits andere Dateien. Trotzdem für d
 
 def beschreibe_einsatz(einsatz: EinsatzInfo) -> str:
     beginn = f"{einsatz.beginn.astimezone():%d.%m.%Y %H:%M}" if einsatz.beginn else "unbekannt"
-    return f"„{einsatz.bezeichnung}“, begonnen {beginn}, {einsatz.nachrichten} Nachrichten"
+    return f"»{einsatz.bezeichnung}«, begonnen {beginn}, {einsatz.nachrichten} Nachrichten"
 
 
 def vorschlag(analyse: Analyse, umzug: EinsatzInfo | None) -> Vorschlag:

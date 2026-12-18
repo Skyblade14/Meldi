@@ -52,7 +52,7 @@ def _exif(gps: Gps | None, aufgenommen_at: datetime | None) -> Image.Exif:
             ExifTags.GPS.GPSLongitude: _dms(gps.lon),
         }
     if aufgenommen_at:
-        # EXIF kennt keine Zeitzone – Ortszeit des ELW-Rechners, wie im Vordruck.
+        # EXIF kennt keine Zeitzone – Ortszeit des ELW-Rechners.
         exif[ExifTags.IFD.Exif] = {ExifTags.Base.DateTimeOriginal: f"{aufgenommen_at.astimezone():%Y:%m:%d %H:%M:%S}"}
     return exif
 

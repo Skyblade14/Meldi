@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <!-- Wie die App selbst: nichts von fremden Servern laden. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'">
+  <meta name="referrer" content="no-referrer">
+  <title>Meldi – digitaler Meldeblock für Feuerwehr, THW und Rettungsdienst</title>
+  <meta name="description" content="Melder sprechen ihre Nachricht ins Smartphone, das ELW sieht sie sofort. Spracherkennung vor Ort, selbstgehostet, ohne Cloud. Freie Software für Feuerwehr, THW und Rettungsdienst.">
+  <link rel="canonical" href="https://skyblade14.github.io/Meldi/">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Meldi – digitaler Meldeblock für den Einsatzleitwagen">
+  <meta property="og:description" content="Sprechen statt schreiben. Live im ELW statt zu Fuß. Alles bleibt im Fahrzeug.">
+  <meta property="og:url" content="https://skyblade14.github.io/Meldi/">
+  <meta property="og:locale" content="de_DE">
+  <link rel="icon" href="meldi.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="kopf">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="meldi-dunkel.svg">
+      <img src="meldi.svg" alt="Meldi" width="300" height="116" class="logo">
+    </picture>
+    <h1>Der digitale Meldeblock für den Einsatzleitwagen</h1>
+    <p class="untertitel">Sprechen statt schreiben. Live im ELW statt zu Fuß. Alles bleibt im Fahrzeug.</p>
+    <div class="knoepfe">
+      <a class="knopf haupt" href="https://github.com/Skyblade14/Meldi/releases/latest">Aktuelle Version laden</a>
+      <a class="knopf" href="https://github.com/Skyblade14/Meldi">⭐ Auf GitHub ansehen</a>
+    </div>
+    <p class="hinweis">Freie Software unter AGPL-3.0 · Windows-Rechner im ELW · Handy mit Browser, keine App</p>
+  </header>
+
+  <main>
+    <section>
+      <h2>Warum Meldi?</h2>
+      <p>Im Einsatz schreiben Melder ihre Nachrichten auf Papier, laufen damit zum ELW, und dort wird alles noch einmal
+        abgetippt. Das kostet Zeit, und Handschrift im Regen ist schwer zu lesen.</p>
+      <p>Mit Meldi spricht der Melder die Nachricht ins <strong>eigene Smartphone</strong>. Meldi schreibt sie mit, und sie
+        erscheint <strong>sofort im ELW</strong>, mit Uhrzeit, Absender und laufender Nummer. Fotos von der Einsatzstelle
+        kommen gleich mit.</p>
+    </section>
+
+    <section>
+      <h2>So läuft ein Einsatz mit Meldi</h2>
+      <ol class="schritte">
+        <li><strong>ELW-Rechner starten.</strong> Ein Klick auf „Meldi“, Einsatzordner auf der NAS wählen, Einsatznamen
+          eintragen. Fertig.</li>
+        <li><strong>QR-Code scannen.</strong> Die Melder scannen den Code vom Bildschirm im ELW und tragen Name und Funktion
+          ein. Keine App, kein Konto, kein Passwort.</li>
+        <li><strong>Nachricht einsprechen.</strong> Mikrofon-Taste drücken, „An Einsatzleitung …“ sagen, Inhalt sprechen,
+          absenden. Jedes Feld lässt sich auch tippen oder korrigieren.</li>
+        <li><strong>Im ELW mitlesen.</strong> Neue Nachrichten erscheinen live. Das ELW-Personal sichtet sie, hakt sie ab und
+          überträgt Text und Fotos mit wenigen Klicks nach EDP Web.</li>
+      </ol>
+    </section>
+
+    <section>
+      <h2>Drei Ansichten</h2>
+      <div class="karten">
+        <div class="karte"><h3>📱 Melder</h3><p>Auf dem Handy: Nachricht per Sprache erfassen, mit Empfänger, Inhalt und
+          Fotos. Weitere Melder per QR-Code einladen.</p></div>
+        <div class="karte"><h3>🖥️ ELW</h3><p>Am Rechner im ELW: alle Nachrichten mit Status <em>neu → gesichtet →
+          erledigt</em>, Filter, Suche, Protokoll und Übernahme nach EDP Web.</p></div>
+        <div class="karte"><h3>👀 Beobachter</h3><p>Auf dem Handy: alle Nachrichten live mitlesen und durchsuchen, ohne etwas
+          zu ändern.</p></div>
+      </div>
+    </section>
+
+    <section>
+      <h2>Ihre Daten bleiben im Einsatz</h2>
+      <ul class="liste">
+        <li>🔒 <strong>Keine Cloud.</strong> Meldi läuft auf dem Rechner im ELW, die Ablage liegt auf der NAS daneben. Im
+          Einsatz braucht Meldi kein Internet.</li>
+        <li>🎙️ <strong>Spracherkennung vor Ort.</strong> Die Aufnahmen werden auf dem ELW-Rechner in Text umgewandelt, nicht
+          bei Google, Apple oder einem anderen Anbieter.</li>
+        <li>📵 <strong>Kaum etwas bleibt auf dem Handy.</strong> Nur Nachrichten, die gerade nicht übertragen werden können,
+          warten auf dem Gerät, höchstens 48 Stunden.</li>
+        <li>🎫 <strong>Zugang nur per QR-Code.</strong> Jeder Einsatz hat eigene Codes für Melder, Beobachter und ELW.</li>
+        <li>📜 <strong>Lückenlos nachvollziehbar.</strong> Jede Änderung an einer Nachricht wird protokolliert und lässt sich
+          nicht löschen.</li>
+      </ul>
+    </section>
+
+    <section>
+      <h2>Auch im Funkloch</h2>
+      <p>Reißt die Verbindung zum ELW ab, sammelt das Handy die Nachrichten und schickt sie von selbst, sobald es wieder
+        Verbindung hat. Gesprochenes wird als Aufnahme aufgehoben und erst im ELW in Text umgewandelt.</p>
+    </section>
+
+    <section>
+      <h2>Was man braucht</h2>
+      <ul class="liste">
+        <li><strong>Einen Windows-Rechner</strong> (Windows 10 oder 11, 64 Bit) im ELW. Ein normaler Büro-PC genügt, eine
+          Grafikkarte ist nicht nötig.</li>
+        <li><strong>Eine NAS</strong> im selben Netz für Aufnahmen, Fotos und Protokolle.</li>
+        <li><strong>WLAN im Fahrzeug</strong>, in das sich die Handys einbuchen.</li>
+        <li><strong>Smartphones</strong> mit aktuellem Browser (Chrome unter Android, Safari auf dem iPhone).</li>
+      </ul>
+      <p>Internet braucht nur die Installation, weil sie das Sprachmodell (rund 1,6 GB) herunterlädt.</p>
+    </section>
+
+    <section class="stand">
+      <h2>Stand</h2>
+      <p>Meldi ist in der <strong>Erprobung</strong>. Bitte nur für Übungen und Tests mit Übungsdaten verwenden. Was vor dem
+        ersten echten Einsatz noch fehlt, steht in der
+        <a href="https://github.com/Skyblade14/Meldi/blob/main/ROADMAP.md">Roadmap</a>.</p>
+    </section>
+
+    <section>
+      <h2>Mehr lesen</h2>
+      <ul class="links">
+        <li><a href="https://github.com/Skyblade14/Meldi/blob/main/docs/betrieb.md">Betrieb und Installation</a>: Einrichtung,
+          Einsatz starten, Zugang, NAS, Zertifikat</li>
+        <li><a href="https://github.com/Skyblade14/Meldi/blob/main/CHANGELOG.md">Änderungen</a>: was sich mit jeder Version
+          geändert hat</li>
+        <li><a href="https://github.com/Skyblade14/Meldi/blob/main/docs/entwicklung.md">Entwicklung</a>: für alle, die am Code
+          mitarbeiten wollen</li>
+        <li><a href="https://github.com/Skyblade14/Meldi/issues">Fragen, Ideen und Fehlerberichte</a> als Issue</li>
+      </ul>
+    </section>
+  </main>
+
+  <footer class="fuss">
+    <p>Meldi ist freie Software unter der
+      <a href="https://github.com/Skyblade14/Meldi/blob/main/LICENSE">GNU Affero General Public License v3.0</a>.
+      Diese Seite lädt nichts von fremden Servern und setzt keine Cookies.</p>
+  </footer>
+</body>
+</html>

@@ -40,6 +40,15 @@ describe("mit Verbindung", () => {
   });
 });
 
+describe("deaktiviert", () => {
+  it("startet keine Aufnahme, solange das Formular selbst Felder ändert", async () => {
+    const w = mount(RecordButton, { props: { feld: "inhalt", deaktiviert: true } });
+    expect(knopf(w).attributes("disabled")).toBeDefined();
+    await w.setProps({ deaktiviert: false });
+    expect(knopf(w).attributes("disabled")).toBeUndefined();
+  });
+});
+
 describe("offline", () => {
   it("meldet die Aufnahme statt sie zu erkennen", async () => {
     const w = mount(RecordButton, { props: { feld: "inhalt", offline: true } });

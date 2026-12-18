@@ -81,19 +81,24 @@ def test_gesendete_bleiben_nach_reload(melder_seite):
     expect(melder_seite.locator(".gesendet")).to_contain_text("Bleibt sichtbar")
 
 
-def test_netzfehler_beim_absenden_wird_nachgereicht(melder_seite, waechter):
-    """Ohne Antwort des ELW bleibt die Nachricht im Puffer und geht nach der Rückkehr raus (Näheres: test_offline.py)."""
+def test_netzfehler_beim_absenden_wird_gespeichert_und_von_hand_gesendet(melder_seite, waechter):
+    """Ohne Antwort des ELW bleibt die Nachricht im Puffer und geht nie von selbst raus (Näheres: test_offline.py)."""
     waechter.erlaube("ERR_FAILED")
     melder_seite.route("**/api/messages", lambda r: r.abort(), times=1)
     an, inhalt, absenden = felder(melder_seite)
     an.fill("ELW")
     inhalt.fill("Wichtige Meldung")
     absenden.click()
-    expect(melder_seite.get_by_test_id("meldung")).to_contain_text("Gespeichert, wird gesendet")
+    expect(melder_seite.get_by_test_id("meldung")).to_contain_text("Gespeichert. Sobald das ELW erreichbar ist")
     expect(inhalt).to_have_value("")
     assert anzahl() == 0
     melder_seite.evaluate("window.dispatchEvent(new Event('online'))")
-    expect(melder_seite.get_by_test_id("meldung")).to_contain_text("1 Nachricht nachgereicht (Nr. 1)")
+    expect(melder_seite.get_by_test_id("offline-leiste")).to_have_count(0)  # das ELW antwortet wieder
+    assert anzahl() == 0
+    melder_seite.get_by_test_id("puffer-eintrag").get_by_role("button", name="Öffnen").click()
+    expect(inhalt).to_have_value("Wichtige Meldung")
+    absenden.click()
+    expect(melder_seite.get_by_role("status")).to_contain_text("Nachricht Nr. 1 übermittelt")
     assert anzahl() == 1
 
 
@@ -130,11 +135,42 @@ def test_verlorene_antwort_ergibt_keine_dublette(melder_seite, waechter):
     an.fill("ELW")
     inhalt.fill("Einmal bitte")
     absenden.click()
-    expect(melder_seite.get_by_test_id("meldung")).to_contain_text("Gespeichert, wird gesendet")
+    expect(melder_seite.get_by_test_id("meldung")).to_contain_text("Gespeichert. Sobald das ELW erreichbar ist")
     assert anzahl() == 1
-    melder_seite.evaluate("window.dispatchEvent(new Event('online'))")  # zweiter Versuch mit derselben Sende-ID
-    expect(melder_seite.get_by_test_id("meldung")).to_contain_text("1 Nachricht nachgereicht (Nr. 1)")
+    melder_seite.evaluate("window.dispatchEvent(new Event('online'))")
+    expect(melder_seite.get_by_test_id("offline-leiste")).to_have_count(0)
+    melder_seite.get_by_test_id("puffer-eintrag").get_by_role("button", name="Öffnen").click()
+    absenden.click()  # zweiter Versuch mit derselben Sende-ID
+    expect(melder_seite.get_by_role("status")).to_contain_text("Nachricht Nr. 1 übermittelt")
+    expect(melder_seite.get_by_test_id("bestaetigung-hinweis")).to_have_count(0)
     assert anzahl() == 1
+
+
+def test_geaenderter_text_beim_zweiten_versuch_wird_nicht_still_verworfen(melder_seite, waechter):
+    """Der ELW hat den Text vom ersten Versuch: Der Melder erfährt, dass seine Änderung nicht mehr gilt."""
+    waechter.erlaube("ERR_FAILED")
+
+    def antwort_geht_verloren(route):
+        route.fetch()
+        route.abort()
+
+    melder_seite.route("**/api/messages", antwort_geht_verloren, times=1)
+    an, inhalt, absenden = felder(melder_seite)
+    an.fill("ELW")
+    inhalt.fill("Erster Text")
+    absenden.click()
+    expect(melder_seite.get_by_test_id("meldung")).to_contain_text("Gespeichert")
+    melder_seite.evaluate("window.dispatchEvent(new Event('online'))")
+    expect(melder_seite.get_by_test_id("offline-leiste")).to_have_count(0)
+    melder_seite.get_by_test_id("puffer-eintrag").get_by_role("button", name="Öffnen").click()
+    expect(inhalt).to_have_value("Erster Text")
+    inhalt.fill("Geänderter Text")
+    absenden.click()
+    expect(melder_seite.get_by_test_id("bestaetigung-hinweis")).to_have_text(
+        "Bereits als Nr. 1 übermittelt. Änderungen bitte als neue Nachricht senden."
+    )
+    with new_session() as db:
+        assert [n.inhalt for n in db.query(Nachricht).all()] == ["Erster Text"]
 
 
 SCHAD = '<img src=x onerror="window.__xss=1"><script>window.__xss=1</script>'

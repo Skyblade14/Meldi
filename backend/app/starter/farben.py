@@ -5,12 +5,32 @@ Jede Farbe ist ein Paar (hell, dunkel). Wie die Website folgt das Fenster der Sy
 
 import sys
 import tkinter as tk
+import unicodedata
 from tkinter import font as tkfont
 from tkinter import ttk
 
 import customtkinter as ctk
 
 Paar = tuple[str, str]
+
+# Als Zahlen statt Zeichen, damit der Test der Textkonstanten sie nicht trifft.
+_ERSATZ = {
+    0x201E: "\u00bb", 0x201C: "\u00ab", 0x201D: "\u00ab", 0x201A: ",", 0x2018: "'", 0x2019: "'",
+    0x2013: "-", 0x2014: "-", 0x2026: "...",
+}
+
+
+def darstellbar(text: str) -> str:
+    """Ersetzt Zeichen über U+00FF, die Tk ohne Xft (uv-Python unter Linux) als Müll zeichnet.
+
+    Gilt für Texte von außen, etwa den Namen eines Einsatzes oder Fehlermeldungen. Eigene Texte des Fensters bleiben
+    gleich in Latin-1, das prüft `test_texte_des_startfensters_nur_latin1`.
+    """
+    text = text.translate(_ERSATZ)
+    if text.isascii() or max(text) <= "\u00ff":
+        return text
+    zerlegt = (unicodedata.normalize("NFKD", z) if z > "\u00ff" else z for z in text)
+    return "".join(z if z <= "\u00ff" else "?" for z in "".join(zerlegt))
 
 BG: Paar = ("#f4f4f5", "#0c0c0e")
 SURFACE: Paar = ("#ffffff", "#18181b")

@@ -54,6 +54,9 @@ class Settings(BaseSettings):
     adresse: str = ""
     # Vom Startfenster je Start erzeugt, nur der Server bekommt es. Damit holt das Startfenster die Links ab.
     starter_token: str = ""
+    # Vom Startfenster im lokalen Modus: Pfad zu root.crt der Caddy-CA, damit Handys es unter /zertifikat holen.
+    # Leer bei deSEC. Als Text und nicht als Path, weil ein leerer Wert sonst zum Pfad "." würde.
+    ca_root: str = ""
 
     @property
     def lokal_dir(self) -> Path:

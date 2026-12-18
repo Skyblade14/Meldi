@@ -17,7 +17,7 @@ const mitFunktion = props.rolle !== "beobachter";
 const codeFehler = ref<string | null>(null);
 
 const WOHER: Record<Rolle, string> = {
-  melder: "Das ELW zeigt ihn, ebenso jeder angemeldete Melder unter „Weiteren Melder hinzufügen“.",
+  melder: "Das ELW zeigt ihn, ebenso jeder angemeldete Melder unter „Zugang“ (oben rechts).",
   beobachter: "Den Beobachter-Code zeigt das ELW.",
   elw: "Am ELW-Rechner: im Startfenster „Im Browser öffnen“ wählen. Sonst den ELW-Code aus der ELW-Ansicht unter „Zugang“ scannen.",
 };

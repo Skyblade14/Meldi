@@ -33,10 +33,15 @@ export interface Abmeldemarke {
 export interface Eintrag {
   /** Bleibt über alle Versuche gleich, damit der Server Doppelte erkennt. */
   sende_id: string;
+  /**
+   * Gesendet wird nur von Hand. „wartet“ schrieb die Vorversion für eine getippte, aber nicht angekommene Nachricht.
+   * Heute ist das ein „entwurf“ mit `abgesendet_at`: Eine ältere Version, die noch in einem Tab läuft, sendet
+   * „wartet“ von selbst, einen Entwurf nie.
+   */
   zustand: "entwurf" | "wartet" | "fehler";
   /** Meldung des Servers, wenn er den Eintrag nicht angenommen hat (Zustand „fehler“). */
   fehler?: string;
-  /** Hinweis an den Melder, wenn ein Eintrag zum Entwurf wurde (z. B. „Aufnahme 1 nicht erkannt, bitte prüfen“). */
+  /** Hinweis an den Melder, den das Formular beim Öffnen zeigt (z. B. „Aufnahme 1 nicht erkannt, bitte prüfen“). */
   hinweis?: string;
   einsatz_uid: string;
   absender: { name: string; funktion: string };
@@ -59,9 +64,9 @@ export interface Eintrag {
     eingesetzt?: boolean;
   }[];
   fotos: { blob: Blob; gps?: { lat: number; lon: number }; aufgenommenAt?: string; foto_id?: string }[];
-  /** Handy-Uhr, Beginn der Erfassung */
+  /** Handy-Uhr, erste Aufnahme oder Eingabe. Bleibt bei jedem erneuten Speichern, Öffnen und Absenden gleich. */
   erfasst_at: string;
-  /** Handy-Uhr, Tipp auf Absenden */
+  /** Handy-Uhr, erster Tipp auf Absenden, der zu einem Versuch führte. Bei einem Entwurf: Er wurde schon einmal abgesendet. */
   abgesendet_at?: string;
   aktualisiert_at: string;
 }
@@ -131,9 +136,9 @@ async function transaktion<T>(
   });
 }
 
-const zeit = (e: Eintrag) => Date.parse(e.abgesendet_at ?? e.erfasst_at);
+const zeit = (e: Eintrag) => Date.parse(e.erfasst_at);
 
-/** Reihenfolge des Versands und der Liste: Zeitpunkt des Absendens, sonst der Erfassung. */
+/** Reihenfolge der Liste: Zeitpunkt der ersten Aufnahme oder Eingabe. */
 export const aeltesteZuerst = (a: Eintrag, b: Eintrag) => zeit(a) - zeit(b) || a.sende_id.localeCompare(b.sende_id);
 
 export function leseSitzung(): Promise<PufferSitzung | undefined> {
@@ -171,7 +176,7 @@ export async function loescheAbmeldemarke(): Promise<void> {
   });
 }
 
-/** Alle Einträge, die ältesten zuerst. */
+/** Alle Einträge, die ältesten zuerst (nach `erfasst_at`). */
 export async function alleEintraege(): Promise<Eintrag[]> {
   const liste = await transaktion<Eintrag[]>([EINTRAEGE], "readonly", (tx, ergebnis) => {
     tx.objectStore(EINTRAEGE).getAll().onsuccess = (ev) => ergebnis((ev.target as IDBRequest).result);
@@ -219,7 +224,7 @@ export function aktualisiereEintrag(
 
 /**
  * Speichert den Entwurf des Formulars, aber nie über einen Eintrag, der kein Entwurf mehr ist: Ein veralteter Entwurf
- * (etwa von `pagehide`) darf „wartet“ nicht zurückstufen. Gibt zurück, ob geschrieben wurde.
+ * (etwa von `pagehide`) darf „wartet“ oder „fehler“ nicht zurückstufen. Gibt zurück, ob geschrieben wurde.
  */
 export function schreibeEntwurf(e: Eintrag, jetzt = new Date()): Promise<boolean> {
   return transaktion<boolean>([EINTRAEGE], "readwrite", (tx, ergebnis) => {
@@ -229,28 +234,6 @@ export function schreibeEntwurf(e: Eintrag, jetzt = new Date()): Promise<boolean
       if (alt && alt.zustand !== "entwurf") return ergebnis(false);
       store.put({ ...e, aktualisiert_at: jetzt.toISOString() });
       ergebnis(true);
-    };
-  });
-}
-
-export type Loeschergebnis = "geloescht" | "fehlt" | "geaendert";
-
-/**
- * Nach dem Versand: Löscht den Eintrag nur, wenn er noch „wartet“. Hat der Melder ihn inzwischen geöffnet (Entwurf), bleibt
- * er stehen und `sonst` ändert ihn, z. B. um zu vermerken, dass er schon angekommen ist. Alles in einer Transaktion.
- */
-export function loescheWennWartet(sendeId: string, sonst?: (e: Eintrag) => Eintrag): Promise<Loeschergebnis> {
-  return transaktion<Loeschergebnis>([EINTRAEGE], "readwrite", (tx, ergebnis) => {
-    const store = tx.objectStore(EINTRAEGE);
-    store.get(sendeId).onsuccess = (ev) => {
-      const alt = (ev.target as IDBRequest).result as Eintrag | undefined;
-      if (!alt) return ergebnis("fehlt");
-      if (alt.zustand === "wartet") {
-        store.delete(sendeId);
-        return ergebnis("geloescht");
-      }
-      if (sonst) store.put({ ...sonst(alt), aktualisiert_at: new Date().toISOString() });
-      ergebnis("geaendert");
     };
   });
 }

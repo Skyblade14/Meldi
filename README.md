@@ -14,7 +14,7 @@
 
 ## Warum Meldi?
 
-Im Einsatz schreiben Melder ihre Nachrichten auf den Vierfachvordruck, laufen damit zum ELW, und dort wird alles noch
+Im Einsatz schreiben Melder ihre Nachrichten auf Papier, laufen damit zum ELW, und dort wird alles noch
 einmal abgetippt. Das kostet Zeit, und Handschrift im Regen ist schwer zu lesen.
 
 Mit Meldi spricht der Melder die Nachricht ins **eigene Smartphone**. Meldi schreibt sie mit, und sie erscheint
@@ -29,6 +29,9 @@ Mit Meldi spricht der Melder die Nachricht ins **eigene Smartphone**. Meldi schr
    Jedes Feld lässt sich auch tippen oder korrigieren.
 4. **Im ELW mitlesen.** Neue Nachrichten erscheinen live. Das ELW-Personal sichtet sie, hakt sie ab und überträgt
    Text und Fotos mit wenigen Klicks nach EDP Web.
+
+Meldi kümmert sich nur um diesen Weg von der Einsatzstelle ins ELW. Für Stabsarbeit, Einsatztagebuch und Lage bleibt die
+Einsatzleitsoftware zuständig.
 
 ## Drei Ansichten
 
@@ -56,8 +59,9 @@ Meldi ist für sensible Einsatzdaten gebaut. Deshalb gilt ohne Ausnahme:
 ## Auch im Funkloch
 
 Reißt die Verbindung zum ELW ab, sammelt das Handy die Nachrichten. Gesprochenes wird als Aufnahme aufgehoben und
-erst im ELW in Text umgewandelt. Die Nachrichten stehen unter „Nicht übermittelt“ und gehen von selbst raus, sobald das
-Handy wieder Verbindung hat. Die Melder-Seite startet sogar ohne Verbindung, wenn sie vorher einmal im ELW-WLAN geöffnet
+erst im ELW in Text umgewandelt. Die Nachrichten stehen unter „Nicht übermittelt“. Sobald das Handy wieder Verbindung
+hat, öffnet der Melder sie, prüft den erkannten Text und tippt selbst auf „Absenden“: Es geht nie etwas von selbst raus.
+Als Zeit der Meldung gilt, wann sie aufgenommen wurde, nicht wann sie ankam. Die Melder-Seite startet sogar ohne Verbindung, wenn sie vorher einmal im ELW-WLAN geöffnet
 und neu geladen wurde, nicht im privaten Tab (siehe [Hinweise für die Melder](docs/betrieb.md#hinweise-für-die-melder-kurzanleitung)).
 
 ## Was man braucht
@@ -91,10 +95,14 @@ Die ausführliche Anleitung mit Update, Rückweg zur vorigen Version, NAS und Ze
 | | |
 |---|---|
 | [Betrieb und Installation](docs/betrieb.md) | Einrichtung, Einsatz starten, Zugang, NAS, Zertifikat, Datenschutz im Betrieb |
-| [Anleitung für Tester](docs/tester-anleitung.md) | In zehn Minuten mit dem Handy beim Testen dabei |
 | [Änderungen](CHANGELOG.md) | Was sich mit jeder Version geändert hat |
 | [Roadmap](ROADMAP.md) | Was als Nächstes kommt |
 | [Entwicklung](docs/entwicklung.md) | Für alle, die am Code mitarbeiten wollen |
+
+## Mitmachen
+
+⭐ Gefällt dir Meldi? Ein Stern auf GitHub hilft anderen Feuerwehren, THW-Ortsverbänden und Rettungsdiensten, es zu
+finden. Fragen, Ideen und Fehlerberichte gern als [Issue](https://github.com/Skyblade14/Meldi/issues).
 
 ## Lizenz
 

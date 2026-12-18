@@ -1,6 +1,6 @@
 # Roadmap
 
-Stand: 17.12.2026 · Architektur: [docs/architecture.md](docs/architecture.md) · Betrieb: [docs/betrieb.md](docs/betrieb.md)
+Stand: 18.12.2026 · Architektur: [docs/architecture.md](docs/architecture.md) · Betrieb: [docs/betrieb.md](docs/betrieb.md)
 
 Hier stehen nur offene Themen. Was fertig ist, steht im Code, in der Doku und in der Git-Historie.
 
@@ -53,8 +53,8 @@ Die Funktionen sind gebaut und automatisch getestet, aber noch nicht auf den Zie
   nicht: Standort optional über den Browser abfragen
 - Beobachter-Ansicht: Ist die Liste nach Bildschirm-aus oder App-Wechsel wieder aktuell?
 - Offline-Puffer: Funkloch nachstellen (WLAN am Handy aus bzw. Reichweite verlassen): Bleibt Android im WLAN ohne
-  Internet, oder wechselt es auf Mobilfunk und meldet „keine Verbindung“? Landet alles nach der Rückkehr im ELW?
-- Offline-Puffer: Android beendet den Tab im Hintergrund. Sind Entwurf und Warteschlange danach vollständig?
+  Internet, oder wechselt es auf Mobilfunk und meldet „keine Verbindung“? Kann der Melder die Einträge nach der Rückkehr öffnen, prüfen und absenden?
+- Offline-Puffer: Android beendet den Tab im Hintergrund. Sind Entwurf und Einträge unter „Nicht übermittelt“ danach vollständig?
 - Offline-Puffer: iPhone, Blobs in IndexedDB (Aufnahmen, Fotos) nach Neustart von Safari vorhanden?
 - Offline-Puffer: Speicherbedarf mit 10 Einträgen zu je 5 Fotos
 - Offline-Puffer, Service Worker: Registriert er sich auf Android (Chrome) und iPhone (Safari) mit der lokalen CA?
@@ -77,20 +77,59 @@ weiteren Ausbau passieren, weil die Ergebnisse die Bedienung beeinflussen.
   schadet sie deutlich und ist deshalb aus
 - Vokabular-Prompt anhand echter Meldungen erweitern und gegenmessen
 - Schwelle für die automatische Empfänger-Übernahme (derzeit 80 %) anhand der Daten prüfen
-- Übungseinsatz mit Meldi parallel zum Papiervordruck und Rückmeldung der Melder einholen
+- Übungseinsatz mit Meldi parallel zur Meldung auf Papier und Rückmeldung der Melder einholen
 
 ---
 
 ## Netz und HTTPS
 
-Vorerst nur ELW-WLAN mit der lokalen Zertifizierungsstelle von Caddy
-([Betrieb, HTTPS-Zertifikat](docs/betrieb.md#https-zertifikat)). Das Zertifikat über deSEC ist eingebaut, greift aber
-erst mit einer `zertifikat.json` im Datenordner. Erprobung, Einrichtung und Fernzugriff über Mobilfunk sind
-[zurückgestellt](#zurückgestellt-zertifikat-über-desec-und-fernzugriff).
+Im Startfenster wird die **Verbindung** gewählt: „Lokal“ (lokale Zertifizierungsstelle in `data/caddy/`, Root per
+QR-Code aufs Handy) oder „deSEC“ (Let's Encrypt, keine Installation auf den Handys). Der ELW-Rechner geht in beiden
+Fällen über `http://localhost:8000` ([Plan](docs/plan-verbindung.md),
+[Betrieb, HTTPS-Zertifikat](docs/betrieb.md#https-zertifikat)).
 
-- Welcher Router ist im ELW verbaut?
-- Anleitung für die Handys: Root-Zertifikat installieren (Android, iPhone), QR-Code scannen, nicht weitergeben
+- Welcher Router ist im ELW verbaut? Kann er lokale DNS-Einträge (für deSEC ohne Internet)?
 - Im Fahrzeug einrichten (eigenes WLAN-Passwort, kein Gastzugang) und mit Android und iPhone prüfen
+
+**Handtests Verbindungsart** (Plan, Abschnitt 7):
+
+- Linux, „Lokal“: `data/caddy/` entsteht, die alte CA ist übernommen (Fingerabdruck gleich), „Im Browser öffnen“ geht
+  ohne Warnung auf `http://localhost:8000/elw/`
+- Firefox und Edge bzw. Chrome am ELW-Rechner: Anmelden über `localhost`, neu laden (Cookie bleibt), Sprachaufnahme
+- Android und iPhone: Zertifikat-QR scannen, Root installieren, Melder-QR scannen, Seite ohne Warnung, Aufnahme und
+  Foto. Firefox unter Android einmal mit, dabei den Weg zu „Use third party CA certificates“ prüfen (Seite
+  `/zertifikat` und `betrieb.md`)
+- `data/caddy/` löschen und neu starten: neue CA (anderer Fingerabdruck), die alte wird nicht noch einmal übernommen
+- Neustart, Update und nach einer Woche (neues Zwischenzertifikat): Fingerabdruck gleich, Handys ohne Warnung
+- Per HTTP nur `/zertifikat`: `http://<ip>/` und `/api/health` leiten auf HTTPS um, `/zertifikat/root.key` ergibt `404`
+- Windows: CA aus `%AppData%\Caddy` übernommen, Handy mit altem Root ohne Warnung, keine Rückfrage zum Installieren
+  eines Zertifikats
+
+**Erprobung deSEC:**
+
+- Zertifikat mit einem echten deSEC-Konto holen, erst mit `letsencrypt-staging`, dann echt, danach den CAA-Eintrag
+  setzen und erneut holen
+- Erneuerung im Hintergrund (Zertifikat mit höchstens 30 Tagen Rest): Caddy startet neu, die Handys verbinden sich
+  selbst wieder, der Live-Kanal kommt zurück
+- Start ohne Internet mit fälligem bzw. fehlendem Zertifikat: lego läuft ohne Konsolenfenster und gibt nach 120 s auf,
+  der Start geht weiter
+- Rebind-Schutz des ELW-Routers: Ausnahme für den Namen, die Handys lösen ihn auf
+- Android und iPhone öffnen die Seite ohne Warnung
+
+**Einrichtung im ELW:** deSEC-Konto mit Funktionspostfach, Name, A-Record auf die reservierte WLAN-Adresse, Token mit
+Richtlinie, `zertifikat.json`, Ausnahme vom Rebind-Schutz und CAA-Eintrag
+([docs/betrieb.md](docs/betrieb.md#einrichtung-einmalig)). Wer liest die Warnmails von deSEC? Namen ohne Änderung
+löscht deSEC nach sechs Monaten.
+
+**Betrieb ohne Internet** (heutiger Stand in [docs/betrieb.md](docs/betrieb.md#grenzen)):
+
+- Namensauflösung: Ohne Internet erreichen die Handys den A-Record bei deSEC nicht. Entweder trägt der ELW-Router den
+  Namen lokal ein (hängt vom Router ab), oder der ELW-Rechner bietet einen eigenen kleinen DNS-Dienst an, den der
+  Router per DHCP verteilt.
+- Laufzeit: Let's Encrypt verkürzt die Laufzeit der Zertifikate schrittweise auf etwa 45 Tage (bis 2028). Der
+  ELW-Rechner muss also regelmäßig mit Internet starten. Klären, wie das ohne Zutun klappt (z.B. im Gerätehaus) und
+  was passiert, wenn das Zertifikat im Einsatz abgelaufen ist.
+- Verhalten der Handys in einem WLAN ohne Internet: Wechselt Android auf Mobilfunk, und kommt die Seite dann noch an?
 
 ---
 
@@ -125,38 +164,7 @@ Ziel: Meldi läuft auf dem echten ELW-Rechner mit NAS, Netz und Handys und ist e
 
 ---
 
-## Zurückgestellt: Zertifikat über deSEC und Fernzugriff
-
-Das Zertifikat über deSEC mit `lego` ist eingebaut ([Betrieb, Variante B](docs/betrieb.md#https-zertifikat),
-[Umsetzungsplan, Teil B](docs/plan-zugang-zertifikat.md)), aber noch nicht von Hand erprobt. Ohne `zertifikat.json`
-bleibt es bei der lokalen Zertifizierungsstelle. Erst wieder aufgreifen, wenn der Betrieb im ELW-WLAN steht.
-
-**Erprobung:**
-
-- Zertifikat mit einem echten deSEC-Konto holen, erst mit `letsencrypt-staging`, dann echt, danach den CAA-Eintrag
-  setzen und erneut holen
-- Erneuerung im Hintergrund (Zertifikat mit höchstens 30 Tagen Rest): Caddy startet neu, die Handys verbinden sich
-  selbst wieder, der Live-Kanal kommt zurück
-- Start ohne Internet mit fälligem bzw. fehlendem Zertifikat: lego läuft ohne Konsolenfenster und gibt nach 120 s auf,
-  der Start geht weiter
-- Rebind-Schutz des ELW-Routers: Ausnahme für den Namen, die Handys lösen ihn auf
-- `hosts`-Eintrag am ELW-Rechner: „Im Browser öffnen“ funktioniert auch ohne Internet
-- Android und iPhone öffnen die Seite ohne Warnung
-
-**Einrichtung im ELW:** deSEC-Konto mit Funktionspostfach, Name, A-Record auf die reservierte WLAN-Adresse, Token mit
-Richtlinie, `zertifikat.json`, Ausnahme vom Rebind-Schutz, `hosts`-Eintrag und CAA-Eintrag
-([docs/betrieb.md](docs/betrieb.md#einrichtung-einmalig)). Wer liest die Warnmails von deSEC? Namen ohne Änderung
-löscht deSEC nach sechs Monaten.
-
-**Betrieb ohne Internet** (heutiger Stand in [docs/betrieb.md](docs/betrieb.md#grenzen)):
-
-- Namensauflösung: Ohne Internet erreichen die Handys den A-Record bei deSEC nicht. Entweder trägt der ELW-Router den
-  Namen lokal ein (hängt vom Router ab), oder der ELW-Rechner bietet einen eigenen kleinen DNS-Dienst an, den der
-  Router per DHCP verteilt.
-- Laufzeit: Let's Encrypt verkürzt die Laufzeit der Zertifikate schrittweise auf etwa 45 Tage (bis 2028). Der
-  ELW-Rechner muss also regelmäßig mit Internet starten. Klären, wie das ohne Zutun klappt (z.B. im Gerätehaus) und
-  was passiert, wenn das Zertifikat im Einsatz abgelaufen ist.
-- Verhalten der Handys in einem WLAN ohne Internet: Wechselt Android auf Mobilfunk, und kommt die Seite dann noch an?
+## Zurückgestellt: Eigene Domain und Fernzugriff
 
 **Eigene Domain statt `dedyn.io`:** Hat der DNS-Anbieter keine API, `_acme-challenge` per CNAME an deSEC delegieren.
 lego folgt dem CNAME, das Token bleibt auf einen Eintrag bei deSEC beschränkt.
@@ -176,10 +184,11 @@ Betriebsart im Startfenster ([Konzept](docs/konzept-fernzugriff.md)). Welcher Mo
 | Fine-Tuning von Whisper auf eigene Aufnahmen | Lohnt sich, wenn Fachbegriffe bzw. Dialekt im Praxistest schwach bleiben |
 | Live-Transkription während des Sprechens (Streaming) | Komfort. Erhöht Komplexität und CPU-Last |
 | Installierbare PWA (Homescreen-Icon) | Ohne Offline-Cache für Daten |
-| Lagekarte / Abschnittsübersicht | Eigenes Thema, nicht Kern der Melder-Software |
-| Mehrere ELW bzw. Abschnittsleitungen synchronisieren | Erst bei Bedarf |
 | Anbindung an EDP Web oder andere Einsatzleitsoftware | Nachrichten direkt übertragen statt kopieren, ggf. über eine REST-API. Planen, wenn die Schnittstelle bekannt ist |
-| Nachricht im ELW korrigieren | Erkennungsfehler berichtigen, Original bleibt im Protokoll. Derzeit nicht nötig, korrigiert wird in EDP Web |
 | Rückmeldung an den Melder | „im ELW gelesen“ bzw. „erledigt“. Alternative: Der Melder schickt seine Telefonnummer mit, damit das ELW ihn erreicht |
 | Akustische und optische Signale | Bei neuen Nachrichten, konfigurierbar (z.B. nur für bestimmte Empfänger) |
 | `zertifikat.json` im Startfenster anlegen | Statt von Hand im Editor. Lohnt sich erst, wenn mehr als ein ELW eingerichtet wird |
+
+**Nicht geplant:** Stabsarbeit und der Vierfachvordruck in voller Ausbaustufe, also Sichtung und Verteilung an
+Sachgebiete, Einsatztagebuch, Lagekarte, Abgleich mehrerer ELW und das Bearbeiten von Nachrichten im ELW. Das übernimmt
+die Einsatzleitsoftware ([Abgrenzung](docs/architecture.md#1-ziel-und-rahmenbedingungen)).

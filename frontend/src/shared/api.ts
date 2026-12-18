@@ -97,7 +97,7 @@ export const api = {
     const code = zugang();
     return request<Funktion[]>("/api/auth/funktionen", code ? { headers: { "X-Meldi-Zugang": code } } : {});
   },
-  /** Ohne Anmeldung erreichbar. Nur für den Verbindungstest der Warteschlange. */
+  /** Ohne Anmeldung erreichbar. Nur für die Verbindungsprüfung. */
   health: () => request<{ ok: boolean; stt_bereit: boolean }>("/api/health", {}, ZEIT_PRUEFUNG_MS),
   me: (zeitMs?: number) => request<Me>("/api/auth/me", {}, zeitMs),
   login: (name: string, rolle: Rolle, funktion: string | undefined, code: string) =>
