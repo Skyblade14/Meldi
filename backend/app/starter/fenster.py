@@ -196,8 +196,6 @@ class Fenster:
         )
         self.verbindung_wahl.grid(row=6, column=1, columnspan=2, sticky="w", pady=(8, 0))
         self.verbindung_wahl.set(wahl.gewaehlt.titel)
-        if self._desec_gesperrt:
-            self.verbindung_wahl._buttons_dict[Verbindung.DESEC.titel].configure(state="disabled")
         self.verbindung_var = tk.StringVar()
         ctk.CTkLabel(
             rahmen, textvariable=self.verbindung_var, wraplength=_TEXTBREITE, justify="left", text_color=farben.MUTED
@@ -224,8 +222,11 @@ class Fenster:
         return Verbindung.DESEC if self.verbindung_wahl.get() == Verbindung.DESEC.titel else Verbindung.LOKAL
 
     def _verbindung_gewaehlt(self) -> None:
+        # Bei jeder Wahl neu prüfen: zertifikat.json kann bei offenem Fenster entstehen. CTkSegmentedButton kann
+        # einzelne Segmente nur über ein privates Attribut sperren, deshalb wird deSEC verweigert statt ausgegraut.
+        self._desec_gesperrt = verb.desec_sperre(self.data_dir)
         art = self._gewaehlte_verbindung()
-        if art is Verbindung.DESEC and self._desec_gesperrt:  # gesperrt, aber doch angeklickt
+        if art is Verbindung.DESEC and self._desec_gesperrt:
             self.verbindung_wahl.set(Verbindung.LOKAL.titel)
             art = Verbindung.LOKAL
         self.verbindung_var.set(verb.erklaerung(art, self._desec_gesperrt))
