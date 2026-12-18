@@ -30,7 +30,7 @@ def ist_nachgereicht(eingang_at: datetime, abgesendet_at: datetime | None, uhr_a
 
 
 class Nachricht(Base):
-    """Eine Nachricht – digitales Gegenstück zum Vierfachvordruck."""
+    """Eine Nachricht eines Melders an eine Funktion, mit laufender Nummer je Einsatz."""
 
     __tablename__ = "nachricht"
     __table_args__ = (

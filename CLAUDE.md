@@ -1,8 +1,9 @@
 # CLAUDE.md
 
-Meldi ist eine Melder-Software für die Feuerwehr. Sie ersetzt den Vierfachvordruck. Melder erfassen Nachrichten
-per Sprache auf dem Smartphone, das ELW-Personal sieht sie live. Alles läuft selbstgehostet auf einem
-Windows-Office-PC im Einsatzleitwagen.
+Meldi ist eine Melder-Software für die Feuerwehr. Melder erfassen Nachrichten per Sprache auf dem Smartphone, das
+ELW-Personal sieht sie live und überträgt sie nach EDP Web. Alles läuft selbstgehostet auf einem Windows-Office-PC im
+Einsatzleitwagen. **Kein Ziel:** Stabsarbeit und der Vierfachvordruck in voller Ausbaustufe (Sichtung, Verteilung,
+Einsatztagebuch). Das übernimmt die Einsatzleitsoftware (Abgrenzung in `docs/architecture.md`, Abschnitt 1).
 
 Architektur: `docs/architecture.md` · Betrieb: `docs/betrieb.md` · Roadmap: `ROADMAP.md`
 

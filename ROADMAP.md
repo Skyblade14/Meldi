@@ -1,6 +1,6 @@
 # Roadmap
 
-Stand: 17.12.2026 · Architektur: [docs/architecture.md](docs/architecture.md) · Betrieb: [docs/betrieb.md](docs/betrieb.md)
+Stand: 18.12.2026 · Architektur: [docs/architecture.md](docs/architecture.md) · Betrieb: [docs/betrieb.md](docs/betrieb.md)
 
 Hier stehen nur offene Themen. Was fertig ist, steht im Code, in der Doku und in der Git-Historie.
 
@@ -77,7 +77,7 @@ weiteren Ausbau passieren, weil die Ergebnisse die Bedienung beeinflussen.
   schadet sie deutlich und ist deshalb aus
 - Vokabular-Prompt anhand echter Meldungen erweitern und gegenmessen
 - Schwelle für die automatische Empfänger-Übernahme (derzeit 80 %) anhand der Daten prüfen
-- Übungseinsatz mit Meldi parallel zum Papiervordruck und Rückmeldung der Melder einholen
+- Übungseinsatz mit Meldi parallel zur Meldung auf Papier und Rückmeldung der Melder einholen
 
 ---
 
@@ -184,10 +184,11 @@ Betriebsart im Startfenster ([Konzept](docs/konzept-fernzugriff.md)). Welcher Mo
 | Fine-Tuning von Whisper auf eigene Aufnahmen | Lohnt sich, wenn Fachbegriffe bzw. Dialekt im Praxistest schwach bleiben |
 | Live-Transkription während des Sprechens (Streaming) | Komfort. Erhöht Komplexität und CPU-Last |
 | Installierbare PWA (Homescreen-Icon) | Ohne Offline-Cache für Daten |
-| Lagekarte / Abschnittsübersicht | Eigenes Thema, nicht Kern der Melder-Software |
-| Mehrere ELW bzw. Abschnittsleitungen synchronisieren | Erst bei Bedarf |
 | Anbindung an EDP Web oder andere Einsatzleitsoftware | Nachrichten direkt übertragen statt kopieren, ggf. über eine REST-API. Planen, wenn die Schnittstelle bekannt ist |
-| Nachricht im ELW korrigieren | Erkennungsfehler berichtigen, Original bleibt im Protokoll. Derzeit nicht nötig, korrigiert wird in EDP Web |
 | Rückmeldung an den Melder | „im ELW gelesen“ bzw. „erledigt“. Alternative: Der Melder schickt seine Telefonnummer mit, damit das ELW ihn erreicht |
 | Akustische und optische Signale | Bei neuen Nachrichten, konfigurierbar (z.B. nur für bestimmte Empfänger) |
 | `zertifikat.json` im Startfenster anlegen | Statt von Hand im Editor. Lohnt sich erst, wenn mehr als ein ELW eingerichtet wird |
+
+**Nicht geplant:** Stabsarbeit und der Vierfachvordruck in voller Ausbaustufe, also Sichtung und Verteilung an
+Sachgebiete, Einsatztagebuch, Lagekarte, Abgleich mehrerer ELW und das Bearbeiten von Nachrichten im ELW. Das übernimmt
+die Einsatzleitsoftware ([Abgrenzung](docs/architecture.md#1-ziel-und-rahmenbedingungen)).
