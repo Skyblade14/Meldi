@@ -282,13 +282,13 @@ def server_umgebung(
     basis: dict[str, str] | None = None,
     *,
     token: str = "",
-    adresse: str = LOKALE_ADRESSE,
+    adresse: str | None = LOKALE_ADRESSE,
     ca_root: Path | None = None,
 ) -> dict[str, str]:
     umgebung = dict(os.environ if basis is None else basis)
     umgebung.update({
         STARTER_TOKEN: token,
-        "MELDI_ADRESSE": adresse.rstrip("/"),  # Basis der Links in den QR-Codes
+        "MELDI_ADRESSE": (adresse or "").rstrip("/"),  # Basis der Links in den QR-Codes
         "MELDI_EINSATZ_KENNUNG": auftrag.kennung,
         "MELDI_EINSATZ_BEZEICHNUNG": auftrag.bezeichnung,
         "MELDI_ABLAGE_DIR": str(auftrag.ordner),
@@ -301,6 +301,10 @@ def server_umgebung(
         "PYTHONIOENCODING": "utf-8",
     })
     umgebung.pop("MELDI_ABLAGE_NEU_AUFBAUEN", None)
+    # None: keine öffentliche Adresse. Der Server liefert dann keine Links und QR-Codes aus (`api/zugang.py`).
+    umgebung.pop("MELDI_ADRESSE_FEHLT", None)
+    if adresse is None:
+        umgebung["MELDI_ADRESSE_FEHLT"] = "true"
     umgebung.pop(zertifikat.TOKEN_VARIABLE, None)
     umgebung.pop(CA_ROOT_VARIABLE, None)  # nie ein Wert von außen: Mit deSEC gibt es kein Root zum Ausliefern
     if ca_root is not None:
@@ -442,8 +446,8 @@ def dienste_fuer(
     # Je Start neu und nur für den Server, nie in os.environ: Caddy und andere Kindprozesse sollen es nicht sehen.
     token = secrets.token_urlsafe(32)
     if proxy is not None:
-        # Fehlt die Adresse, bleibt es bei der lokalen: Die Links der QR-Codes taugen dann nur am ELW-Rechner.
-        adresse = proxy.adresse or proxy.lokale_adresse
+        # Fehlt die Adresse, gibt es keine QR-Codes: Ihre Links zeigten auf diesen Rechner, nicht auf den der Handys.
+        adresse = proxy.adresse or None
     else:
         adresse = adresse_fuer(host, kommando is not None)
     umgebung = server_umgebung(data_dir, auftrag, token=token, adresse=adresse, ca_root=ca_root)

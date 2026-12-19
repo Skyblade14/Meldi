@@ -214,13 +214,15 @@ def test_ohne_vorbau_gelten_die_einstellungen(tmp_path, ohne_vorbau):
         "--host", "192.168.8.10", "--port", "9000", "--forwarded-allow-ips", "192.168.8.2",
     ]
     assert d.server.befehl.umgebung["MELDI_ADRESSE"] == ADRESSE
+    assert "MELDI_ADRESSE_FEHLT" not in d.server.befehl.umgebung
     assert d.adresse == ADRESSE + "/" and d.host == "meldi.beispiel.org"
 
 
 def test_ohne_vorbau_und_ohne_adresse_bleibt_der_hinweis(tmp_path, ohne_vorbau):
     d = p.dienste_fuer(tmp_path, _auftrag(tmp_path))
     assert d.proxy.hinweise == [px.ADRESSE_FEHLT]
-    assert d.server.befehl.umgebung["MELDI_ADRESSE"] == "http://localhost:8000"  # nur am ELW-Rechner brauchbar
+    # Keine Adresse für die Handys: Der Server bekommt das Kennzeichen und liefert keine QR-Codes aus.
+    assert d.server.befehl.umgebung["MELDI_ADRESSE"] == "" and d.server.befehl.umgebung["MELDI_ADRESSE_FEHLT"] == "true"
     assert d.adresse == "http://localhost:8000/"
 
 

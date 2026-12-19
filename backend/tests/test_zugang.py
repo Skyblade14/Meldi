@@ -97,6 +97,70 @@ def test_links_nutzen_meldi_adresse(elw, monkeypatch):
     assert elw.get("/api/zugang").json()[0]["link"] == f"https://meldi.example/melder/#z={code('melder')}"
 
 
+def _ohne_adresse(monkeypatch):
+    """Wie vom Startfenster beim Betrieb hinter eigenem Proxy ohne `adresse` in einstellungen.json."""
+    monkeypatch.delenv("MELDI_ADRESSE", raising=False)
+    monkeypatch.setenv("MELDI_ADRESSE_FEHLT", "true")
+    get_settings.cache_clear()
+
+
+def test_ohne_oeffentliche_adresse_gibt_es_weder_links_noch_qr_codes(elw, monkeypatch):
+    _ohne_adresse(monkeypatch)
+    alle = {code(r) for r in ("melder", "beobachter", "elw")}
+    antworten = [
+        elw.get("/api/zugang"),
+        elw.get("/api/zugang/melder/qr.svg"),
+        elw.get("/api/zugang/elw/qr.svg"),
+    ]
+    for r in antworten:
+        assert r.status_code == 409
+        assert "Keine öffentliche Adresse eingestellt" in r.json()["detail"] and "einstellungen.json" in r.json()["detail"]
+        assert not any(c in r.text for c in alle) and r.headers["content-type"] == "application/json"
+
+
+@pytest.mark.parametrize("rolle", ["melder", "beobachter"])
+def test_ersetzen_geht_auch_ohne_oeffentliche_adresse_und_verraet_nichts(elw, monkeypatch, rolle):
+    """Widerruf eines Codes (verlorenes Handy) darf nie an der Adresse hängen."""
+    alle = {r: code(r) for r in ("melder", "beobachter", "elw")}
+    _ohne_adresse(monkeypatch)
+    r = elw.post(f"/api/zugang/{rolle}/ersetzen")
+    assert r.status_code == 204 and r.content == b""
+    neu = {r: code(r) for r in alle}  # frisch aus der Datenbank
+    assert neu[rolle] != alle[rolle]
+    assert {k: v for k, v in neu.items() if k != rolle} == {k: v for k, v in alle.items() if k != rolle}
+    with TestClient(elw.app) as c:  # der alte Code geht nicht mehr, der neue schon
+        assert login(c, rolle, alle[rolle]).status_code == 403
+        assert login(c, rolle, neu[rolle]).status_code == 200
+
+
+def test_ersetzen_ohne_oeffentliche_adresse_nur_fuer_das_elw(melder, monkeypatch):
+    _ohne_adresse(monkeypatch)
+    alt = code("melder")
+    assert melder.post("/api/zugang/melder/ersetzen").status_code == 403
+    assert code("melder") == alt
+
+
+def test_ohne_oeffentliche_adresse_bleiben_die_rechte_wie_sie_sind(melder, beobachter, monkeypatch):
+    _ohne_adresse(monkeypatch)
+    assert melder.get("/api/zugang").status_code == 409
+    assert melder.get("/api/zugang/elw/qr.svg").status_code == 403
+    assert beobachter.get("/api/zugang").status_code == 403
+
+
+def test_gesetzte_adresse_gilt_auch_mit_dem_kennzeichen(elw, monkeypatch):
+    _ohne_adresse(monkeypatch)
+    monkeypatch.setenv("MELDI_ADRESSE", "https://meldi.example")
+    get_settings.cache_clear()
+    assert elw.get("/api/zugang").json()[0]["link"] == f"https://meldi.example/melder/#z={code('melder')}"
+    assert elw.get("/api/zugang/melder/qr.svg").status_code == 200
+
+
+def test_ohne_kennzeichen_bleibt_alles_wie_bisher(elw):
+    """Entwicklung (`npm run dev`) und Betrieb mit Caddy: Links aus dem Host der Anfrage bzw. MELDI_ADRESSE."""
+    assert elw.get("/api/zugang").status_code == 200
+    assert elw.get("/api/zugang/melder/qr.svg").status_code == 200
+
+
 def test_links_ohne_adresse_brauchen_gueltigen_host(elw):
     assert elw.get("/api/zugang", headers={"host": "x/<script>"}).status_code == 400
 
@@ -283,6 +347,16 @@ def test_starter_liefert_melder_und_elw_link(app, starter_token):
         "melder": f"https://192.168.8.10/melder/#z={code('melder')}",
         "elw": f"https://192.168.8.10/elw/#z={code('elw')}",
     }
+
+
+def test_starter_liefert_die_links_auch_ohne_oeffentliche_adresse(app, monkeypatch):
+    """„Im Browser öffnen“ braucht den ELW-Code, nimmt aber nur Pfad und Fragment (`prozesse.oeffnen_ziel`)."""
+    monkeypatch.setenv("MELDI_STARTER_TOKEN", "starter-geheim")
+    _ohne_adresse(monkeypatch)
+    with TestClient(app) as c:
+        r = c.get("/api/zugang/starter", headers={"X-Meldi-Starter": "starter-geheim"})
+    assert r.status_code == 200
+    assert r.json()["elw"].endswith(f"/elw/#z={code('elw')}")
 
 
 # --- Codes je Einsatz ---

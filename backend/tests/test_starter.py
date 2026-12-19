@@ -429,6 +429,15 @@ def test_server_umgebung_mit_token_und_adresse(tmp_path):
     assert u["MELDI_ADRESSE"] == "https://192.168.8.10"
 
 
+def test_server_umgebung_ohne_adresse_setzt_das_kennzeichen(tmp_path):
+    auftrag = Startauftrag(KENNUNG, "Brand", tmp_path)
+    u = p.server_umgebung(tmp_path, auftrag, {"MELDI_ADRESSE": "http://alt"}, adresse=None)
+    assert u["MELDI_ADRESSE"] == "" and u["MELDI_ADRESSE_FEHLT"] == "true"
+    # Mit Adresse nie ein Kennzeichen, auch kein altes aus der Umgebung des Startfensters
+    u = p.server_umgebung(tmp_path, auftrag, {"MELDI_ADRESSE_FEHLT": "true"}, adresse="https://192.168.8.10/")
+    assert u["MELDI_ADRESSE"] == "https://192.168.8.10" and "MELDI_ADRESSE_FEHLT" not in u
+
+
 @pytest.mark.parametrize("mit_caddy", [True, False])
 def test_token_nur_beim_server_und_adresse_wie_angezeigt(tmp_path, monkeypatch, mit_caddy):
     monkeypatch.setattr(p, "meldi_host", lambda: "192.168.8.10")
@@ -441,7 +450,10 @@ def test_token_nur_beim_server_und_adresse_wie_angezeigt(tmp_path, monkeypatch, 
     if mit_caddy:
         assert "MELDI_STARTER_TOKEN" not in d.caddy.befehl.umgebung
         d.caddy._prozess = SimpleNamespace(poll=lambda: None)  # läuft
-    assert d.server.befehl.umgebung["MELDI_ADRESSE"] + "/" == d.adresse
+    if mit_caddy:
+        assert d.server.befehl.umgebung["MELDI_ADRESSE"] + "/" == d.adresse
+    else:  # eigener Proxy ohne `adresse`: keine Adresse, die auf Handys taugte
+        assert d.server.befehl.umgebung["MELDI_ADRESSE"] == "" and d.server.befehl.umgebung["MELDI_ADRESSE_FEHLT"] == "true"
     assert p.dienste_fuer(tmp_path, Startauftrag(KENNUNG, "Brand", tmp_path / "nas")).token != d.token
 
 

@@ -114,7 +114,8 @@ export const api = {
   /** Nur ELW. `null` mit deSEC: Dann brauchen die Handys kein eigenes Zertifikat. */
   zertifikat: () => request<ZertifikatZugang | null>("/api/zugang/zertifikat"),
   zertifikatQrUrl: "/api/zugang/zertifikat/qr.svg",
-  ersetzeZugang: (rolle: Rolle) => request<Zugang[]>(`/api/zugang/${rolle}/ersetzen`, { method: "POST" }),
+  /** Ohne öffentliche Adresse antwortet der Server mit 204 und ohne Links: dann `undefined`. */
+  ersetzeZugang: (rolle: Rolle) => request<Zugang[] | undefined>(`/api/zugang/${rolle}/ersetzen`, { method: "POST" }),
 
   nachrichten: ({ nurEigene = false } = {}) => request<Nachricht[]>(`/api/messages${nurEigene ? "?nur_eigene=true" : ""}`),
   sende: (n: NachrichtCreate) => request<Nachricht>("/api/messages", json(n)),
