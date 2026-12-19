@@ -156,7 +156,8 @@ Abhängigkeitsrichtung: `api → services → models`, `api → stt`. `stt` darf
   `spracherkennung` lokal `python tools/regression.py whisper` ausführen, weil CI nie Whisper lädt. Die gitleaks-Version in
   `tests.yml` (URL und Prüfsumme) pflegt Dependabot nicht. TypeScript ab 7 ist gesperrt, weil vue-tsc damit nicht startet.
   `overrides` (`glob`, `minimatch`) in `frontend/package.json` schließen Sicherheitslücken in js-beautify (über
-  `@vue/test-utils`). Entfernen, sobald js-beautify selbst glob ≥ 14.0.2 und minimatch ≥ 11.0.1 zieht.
+  `@vue/test-utils`). Entfernen, sobald js-beautify selbst glob ≥ 14.0.2 und minimatch ≥ 11.0.1 zieht. Ebenso `qs`:
+  `typed-rest-client` (über Stryker) pinnt eine verwundbare Version. Entfernen, sobald es selbst qs ≥ 6.16.1 zieht.
   Die Gruppe `caddy` (`gomod`, `deploy/caddy`) ändert Meldis eigenen Caddy. CI baut und validiert ihn (`Caddy-Build`), prüft
   aber nie gegen deSEC: Vor dem Merge den Handtest mit deSEC machen, mindestens gegen Staging.
 - **Startfenster nur Latin-1:** Texte im Startfenster (`backend/app/starter/`) enthalten nur Zeichen bis U+00FF, also »x« statt „x“, `-` statt –, `...` statt … (Tk ohne Xft unter Linux zeichnet alles darüber als Müll). Prüft `test_texte_des_startfensters_nur_latin1`, Texte von außen laufen durch `farben.darstellbar()`.
