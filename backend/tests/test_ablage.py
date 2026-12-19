@@ -2,6 +2,7 @@ import hashlib
 import io
 import json
 import os
+import re
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -67,7 +68,9 @@ def test_nachgereicht_und_nicht_geprueft_stehen_in_der_ablage(melder):
     n_ordner = einsatz_ordner() / "0001_EA-Brand"
     txt = (n_ordner / "nachricht.txt").read_text(encoding="utf-8")
     assert "Abgesendet Handy: " in txt
-    assert "Handy-Uhr geht 30 s nach" in txt
+    # Die Abweichung rechnet der Server bei Eingang aus: Auf langsamen Runnern sind es schon 31 s.
+    abweichung = re.search(r"Handy-Uhr geht (\d+) s nach", txt)
+    assert abweichung and int(abweichung.group(1)) in range(29, 33)
     assert "nachgereicht" in txt
     assert "Text vom Melder nicht geprüft (Inhalt)" in txt
     daten = json.loads((n_ordner / "nachricht.json").read_text(encoding="utf-8"))
