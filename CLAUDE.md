@@ -110,6 +110,7 @@ uv run python ../tools/stt_bench/run.py --threads 8 [--audio ../tools/stt_bench/
 - `backend/app/services/`: Fachlogik und Transaktionen
 - `backend/app/starter/`: Startfenster (`meldi-start`, CustomTkinter, Farben in `farben.py` passend zu `shared/style.css`). Kennt weder FastAPI noch die Datenbankmodelle.
 - `backend/app/stt/`: Spracherkennung. Kennt weder FastAPI noch die Datenbank. Wird auch von `tools/stt_bench` importiert.
+  `stt/engines/`: eine Datei je Engine. Schwere Bibliotheken (`faster_whisper`, `torch`, `transformers`) nur dort und erst beim Laden importieren. `stt/katalog.py`: Modellkatalog mit gepinnter Revision und SHA-256.
 - `backend/app/models/`: SQLAlchemy-Modelle. `backend/app/schemas/`: Pydantic-Modelle der API.
 - `frontend/src/start/` (Startseite mit drei Kacheln), `frontend/src/melder/` (Handy), `frontend/src/elw/` (ELW, Desktop), `frontend/src/beobachter/` (Handy, nur lesen),
   `frontend/src/shared/` (API, `useRecorder`, `RecordButton`, `useEingang`, `useSitzung`, `NachrichtDetail`, `zugang`),
@@ -160,6 +161,7 @@ Abhängigkeitsrichtung: `api → services → models`, `api → stt`. `stt` darf
   Die Gruppe `caddy` (`gomod`, `deploy/caddy`) ändert Meldis eigenen Caddy. CI baut und validiert ihn (`Caddy-Build`), prüft
   aber nie gegen deSEC: Vor dem Merge den Handtest mit deSEC machen, mindestens gegen Staging.
 - **Startfenster nur Latin-1:** Texte im Startfenster (`backend/app/starter/`) enthalten nur Zeichen bis U+00FF, also »x« statt „x“, `-` statt –, `...` statt … (Tk ohne Xft unter Linux zeichnet alles darüber als Müll). Prüft `test_texte_des_startfensters_nur_latin1`, Texte von außen laufen durch `farben.darstellbar()`.
+- **Pins im Modellkatalog** (`stt/katalog.py`, gepinnte Revision und SHA-256 je Modell) pflegt Dependabot nicht. Sie ändern sich nur von Hand, zusammen mit der Prüfsumme des neuen Stands.
 - **Release-Paket:** `tools/paket.py` nimmt nur Dateien aus der Positivliste `VERSIONIERT` auf. Braucht die App zur Laufzeit
   eine neue Datei außerhalb von `backend/app/`, muss sie dort eingetragen werden. Die Versionen von lego, uv und
   Python (`WERKZEUGE`, `PYTHON_VERSION`) pflegt Dependabot nicht. Caddy steht nicht in `WERKZEUGE`: Das Paket nimmt
@@ -179,7 +181,7 @@ Abhängigkeitsrichtung: `api → services → models`, `api → stt`. `stt` darf
   diese Jobs umbenennt, muss das Ruleset anpassen, sonst lässt sich nichts mehr mergen. Das Ruleset nie lockern, um einen
   PR durchzubekommen. Auch der Release-Commit kommt per PR (Skill `/release`).
 - **Audio-Dekodierung:** `faster_whisper.decode_audio` ist mit PyAV ≥ 15 kaputt (`metadata_errors`). Deshalb
-  gibt es die eigene `decode_audio()` in `stt/whisper.py`. PyAV nicht auf < 15 pinnen, dafür gibt es keine
+  gibt es die eigene `decode_audio()` in `stt/audio.py`. PyAV nicht auf < 15 pinnen, dafür gibt es keine
   Wheels für Python 3.12.
 - **Whisper-Prompts:** Der Prompt für das Feld „An“ muss die **Aliase** der Funktionen enthalten. Sonst zieht
   er ähnlich klingende Wörter zum falschen Namen („Einsatzleitwagen“ → „Einsatzleitung“). Prompt-Änderungen

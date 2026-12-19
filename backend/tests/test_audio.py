@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 
 from app.stt.base import AudioDecodeError
-from app.stt.whisper import SAMPLE_RATE, decode_audio
+from app.stt.audio import SAMPLE_RATE, decode_audio
 
 
 def sinus(seconds: float, rate: int) -> np.ndarray:

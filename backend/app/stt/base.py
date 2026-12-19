@@ -42,6 +42,15 @@ class Transcript:
     dropped_segments: list[Segment] = field(default_factory=list)
 
 
+@dataclass(frozen=True)
+class Faehigkeiten:
+    """Was eine Engine mit dem Kontext (`TranscribeHint`) anfangen kann. Steht im Katalogeintrag."""
+
+    prompt: bool
+    hotwords: bool
+    segmente: bool  # liefert Segmente mit no_speech_prob, also Halluzinationsprüfung möglich
+
+
 class SpeechToText(Protocol):
     @property
     def model_name(self) -> str: ...

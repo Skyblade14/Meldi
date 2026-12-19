@@ -26,14 +26,71 @@ CSP = (
 ERLAUBTE_URLS = re.compile(r"https?://(www\.w3\.org/|vuejs\.org|vue-i18n\.intlify\.dev|github\.com/vuejs|github\.com/MikeKovarik/exifr|ns\.adobe\.com|purl\.org|cipa\.jp)")
 
 
-def _imports(pfad: Path) -> set[str]:
+def _imports_aus_code(code_text: str, modulname: str, ist_paket: bool = False) -> set[str]:
+    """Alle importierten Module als absolute Namen. Relative Importe werden anhand von `modulname` aufgelöst, bei
+    `from a import b` kommt auch `a.b` dazu (b kann ein Untermodul sein)."""
+    paket = modulname.split(".") if ist_paket else modulname.split(".")[:-1]
     module: set[str] = set()
-    for knoten in ast.walk(ast.parse(pfad.read_text(encoding="utf-8"))):
+    for knoten in ast.walk(ast.parse(code_text)):
         if isinstance(knoten, ast.Import):
             module |= {a.name for a in knoten.names}
+        elif isinstance(knoten, ast.ImportFrom):
+            basis = paket[: len(paket) - (knoten.level - 1)] if knoten.level else []
+            name = ".".join([*basis, *([knoten.module] if knoten.module else [])])
+            if name:
+                module.add(name)
+                module |= {f"{name}.{a.name}" for a in knoten.names}
+    return module
+
+
+def _imports(pfad: Path) -> set[str]:
+    teile = pfad.relative_to(BACKEND_DIR).with_suffix("").parts
+    ist_paket = teile[-1] == "__init__"
+    modulname = ".".join(teile[:-1] if ist_paket else teile)
+    return _imports_aus_code(pfad.read_text(encoding="utf-8"), modulname, ist_paket)
+
+
+def _modulebene_imports(pfad: Path) -> set[str]:
+    """Imports auf Modulebene, auch in `if`/`try`, aber nicht in Funktionen und nicht in `if TYPE_CHECKING`."""
+    module: set[str] = set()
+
+    def besuche(knoten: ast.AST) -> None:
+        if isinstance(knoten, ast.Import):
+            module.update(a.name for a in knoten.names)
         elif isinstance(knoten, ast.ImportFrom) and knoten.module:
             module.add(knoten.module)
+        elif isinstance(knoten, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
+            return
+        elif isinstance(knoten, ast.If) and "TYPE_CHECKING" in ast.unparse(knoten.test):
+            for k in knoten.orelse:
+                besuche(k)
+            return
+        for kind in ast.iter_child_nodes(knoten):
+            besuche(kind)
+
+    for k in ast.parse(pfad.read_text(encoding="utf-8")).body:
+        besuche(k)
     return module
+
+
+def test_import_aufloesung_relativ_und_untermodule():
+    code_text = "from . import engines\nfrom .engines import whisper\nfrom ..db import x\nimport os\nfrom app.stt import katalog"
+    assert _imports_aus_code(code_text, "app.stt.fabrik") == {
+        "app.stt", "app.stt.engines", "app.stt.engines.whisper", "app.db", "app.db.x", "os", "app.stt.katalog",
+    }
+    assert "app.stt.engines" in _imports_aus_code("from .. import engines", "app.stt.engines.whisper")
+    assert _imports_aus_code("from . import a", "app.stt", ist_paket=True) == {"app.stt", "app.stt.a"}
+
+
+def test_modulebene_imports_erkennt_if_try_aber_nicht_funktionen(tmp_path):
+    quelle = (
+        "import numpy\nif x:\n    import torch\ntry:\n    from faster_whisper import W\nexcept E:\n    pass\n"
+        "from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    import transformers\n"
+        "def f():\n    import onnx\n"
+    )
+    datei = tmp_path / "beispiel.py"
+    datei.write_text(quelle, encoding="utf-8")
+    assert _modulebene_imports(datei) == {"numpy", "torch", "faster_whisper", "typing"}
 
 
 def test_csp_ist_exakt_festgeschrieben(app):
@@ -192,3 +249,46 @@ def test_zugangscodes_stehen_nie_im_log_oder_in_der_ablage(app, elw, melder, cap
     inhalte = log + "".join(p.read_text(encoding="utf-8", errors="replace") for p in dateien)
     for c in codes | {"falsch", "auch-falsch"}:
         assert c not in inhalte
+
+
+def _python_dateien() -> list[Path]:
+    return [d for d in APP.rglob("*.py")]
+
+
+@pytest.mark.parametrize(
+    ("paket", "erlaubt"),
+    [
+        ("faster_whisper", "stt/engines/whisper.py"),
+        ("torch", "stt/engines/cohere.py"),
+        ("transformers", "stt/engines/cohere.py"),
+    ],
+)
+def test_schwere_pakete_nur_in_ihrer_engine(paket, erlaubt):
+    funde = [
+        str(datei.relative_to(APP))
+        for datei in _python_dateien()
+        if any(m == paket or m.startswith(paket + ".") for m in _imports(datei))
+        and datei.relative_to(APP).as_posix() != erlaubt
+    ]
+    assert funde == []
+
+
+def test_keine_engine_ausserhalb_von_stt_importiert():
+    """Alle anderen sprechen nur mit SpeechToText und der Fabrik. tools/stt_bench darf Engines direkt nutzen."""
+    funde = [
+        str(datei.relative_to(APP))
+        for datei in _python_dateien()
+        if datei.relative_to(APP).parts[0] != "stt" and any(m.startswith("app.stt.engines") for m in _imports(datei))
+    ]
+    assert funde == []
+
+
+@pytest.mark.parametrize("paket", ["faster_whisper", "torch", "transformers"])
+def test_schwere_pakete_nur_in_funktionen_der_engine(paket):
+    """Sonst kostet schon der Serverstart die Importzeit, auch mit einem anderen Modell."""
+    funde = [
+        str(datei.relative_to(APP))
+        for datei in (APP / "stt" / "engines").glob("*.py")
+        if any(m == paket or m.startswith(paket + ".") for m in _modulebene_imports(datei))
+    ]
+    assert funde == []

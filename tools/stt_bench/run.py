@@ -25,7 +25,8 @@ from app.services.seed import STANDARD_FUNKTIONEN  # noqa: E402
 from app.stt.postprocess import match_funktion  # noqa: E402
 from app.stt.vocabulary import hint_for_field  # noqa: E402
 from app.stt.base import TranscribeHint  # noqa: E402
-from app.stt.whisper import FasterWhisperEngine, decode_audio  # noqa: E402
+from app.stt.audio import decode_audio  # noqa: E402
+from app.stt.engines.whisper import FasterWhisperEngine  # noqa: E402
 
 AUDIO_EXT = {".wav", ".m4a", ".mp4", ".webm", ".ogg", ".mp3", ".opus"}
 FUNKTIONEN = [(i, name, [a.strip() for a in aliase.split(",") if a.strip()])
