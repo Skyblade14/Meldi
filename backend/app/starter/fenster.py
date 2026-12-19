@@ -56,6 +56,7 @@ class Fenster:
         self._fortschritt: str | None = None  # aus dem Start-Thread, angezeigt im Hauptthread
         self._hinweis_vor_fortschritt: str | None = None
         self._start_abbruch = threading.Event()  # beendet das Warten auf das Zertifikat vor dem Start
+        self._start_schliessen = threading.Event()  # Fenster wurde beim Start geschlossen: nichts mehr starten
         self._schliessen_nach_start = False
         self._titel_schrift = ctk.CTkFont(size=22, weight="bold")
         self._feld_schrift = ctk.CTkFont(weight="bold")
@@ -297,6 +298,7 @@ class Fenster:
             return
         self._startet = True
         self._start_abbruch = threading.Event()
+        self._start_schliessen = threading.Event()
         self.start_knopf.configure(state="disabled")
         self._generation += 1
         pfad = Path(text)
@@ -319,6 +321,7 @@ class Fenster:
             self._start_abbrechen()
             return
         umzug, bezeichnung, abbruch = self.umzug, self.name_var.get(), self._start_abbruch
+        schliessen = self._start_schliessen
         art = self._gewaehlte_verbindung()
 
         def melde(text: str) -> None:
@@ -331,7 +334,9 @@ class Fenster:
                 verb.speichere_wahl(self.data_dir, art)  # gemerkt für den nächsten Start
             except OSError:
                 log.exception("Verbindungsart nicht gespeichert")
-            dienste = prozesse.dienste_fuer(self.data_dir, auftrag, melde=melde, abbruch=abbruch, verbindung=art)
+            dienste = prozesse.dienste_fuer(
+                self.data_dir, auftrag, melde=melde, abbruch=abbruch, schliessen=schliessen, verbindung=art
+            )
             if not self._schliessen_nach_start:  # Fenster wurde während des Wartens geschlossen
                 dienste.starten()
             return auftrag, dienste
@@ -576,6 +581,7 @@ class Fenster:
         if self._startet:
             # Bricht das Warten auf das Zertifikat ab. Der Start-Thread endet dann rasch, danach schließt das Fenster.
             self._schliessen_nach_start = True
+            self._start_schliessen.set()
             self._start_abbruch.set()
             self.hinweis_var.set("Wird beendet...")
             self.ohne_zertifikat_knopf.grid_remove()

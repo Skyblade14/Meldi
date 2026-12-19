@@ -44,7 +44,8 @@ _LABEL = r"(?!-)[a-z0-9-]{1,63}(?<!-)"
 _DNS_NAME = re.compile(rf"{_LABEL}(?:\.{_LABEL})+")
 # Eng gefasst, weil die Adresse als Text in die Konfiguration von Caddy eingesetzt wird (`MELDI_EMAIL_OPTION`).
 _EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
-_SERVER = re.compile(r"[a-z0-9-]+|https://\S+")  # Kurzname wie `letsencrypt-staging` oder URL
+_PFAD = re.compile(r"[A-Za-z0-9._~/-]*")
+_IP = re.compile(r"\d{1,3}(?:\.\d{1,3}){3}")
 _KURZNAMEN = {"letsencrypt": ACME_PRODUKTION, "letsencrypt-staging": ACME_STAGING}
 
 Resolver = Callable[[str], tuple[str, list[str], list[str]]]
@@ -121,6 +122,22 @@ def _text(daten: dict, schluessel: str) -> str | None:
     return wert.strip() or None
 
 
+def _acme_adresse_ok(server: str) -> bool:
+    """Eine https-Adresse ohne Zeichen, die Caddy in `dir` als Platzhalter deuten würde (`{env.…}`, `{file.…}`): Der
+    Wert ginge sonst mit dem Token an einen fremden Host oder läse Dateien. Daher nur Host, Port und einfacher Pfad."""
+    try:
+        teile = urlsplit(server)
+        port = teile.port  # wirft ValueError bei `:abc` oder außerhalb 0-65535
+    except ValueError:
+        return False
+    host = teile.hostname or ""
+    if teile.scheme != "https" or teile.query or teile.fragment or "@" in teile.netloc or port == 0:
+        return False
+    if not (host == "localhost" or _IP.fullmatch(host) or (_DNS_NAME.fullmatch(host) and len(host) <= 253)):
+        return False
+    return _PFAD.fullmatch(teile.path) is not None and teile.netloc == host + (f":{port}" if port else "")
+
+
 def lade_einstellungen(data_dir: Path) -> Einstellungen | None:
     """None, wenn es keine `zertifikat.json` gibt. Dann bleibt alles bei der lokalen Zertifizierungsstelle."""
     pfad = data_dir / EINSTELLUNGEN_DATEI
@@ -161,7 +178,7 @@ def lade_einstellungen(data_dir: Path) -> Einstellungen | None:
     if email is not None and not _EMAIL.fullmatch(email):
         raise EinstellungsFehler("»email« ist keine gültige Adresse")
     server = _text(daten, "server")
-    if server is not None and not (_SERVER.fullmatch(server) and (server in _KURZNAMEN or server.startswith("https://"))):
+    if server is not None and server not in _KURZNAMEN and not _acme_adresse_ok(server):
         raise EinstellungsFehler("»server« muss letsencrypt, letsencrypt-staging oder eine https-Adresse sein")
     return Einstellungen(tuple(dict.fromkeys(bereinigt)), token, email, server)
 
@@ -314,8 +331,13 @@ class Stand:
             marke: tuple[int, int] | None = (stat.st_mtime_ns, stat.st_size)
         except OSError:
             marke = None
+        if marke is None:
+            return None
         if marke != self._gelesen[0]:
-            self._gelesen = (marke, lies_zertifikat(pfad) if marke is not None else None)
+            daten = lies_zertifikat(pfad)
+            if daten is None:
+                return None  # nicht merken: Unter Windows ist die Datei kurz gesperrt, beim nächsten Mal geht es
+            self._gelesen = (marke, daten)
         return self._gelesen[1]
 
     def lage(self, jetzt: datetime | None = None) -> Lage:

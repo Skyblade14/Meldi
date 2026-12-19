@@ -178,6 +178,7 @@ class Dienste:
         rueckfall: Rueckfall | None = None,
         melde: Callable[[str], None] | None = None,
         abbruch: threading.Event | None = None,
+        schliessen: threading.Event | None = None,
     ) -> None:
         self.server = Kind(server, log_dir)
         self.caddy = Kind(caddy, log_dir) if caddy is not None else None
@@ -193,6 +194,7 @@ class Dienste:
         self.rueckfall = rueckfall  # gesetzt, wenn beim Start noch kein brauchbares Zertifikat vorlag
         self._melde = melde
         self._start_abbruch = abbruch  # „Ohne Zertifikat starten“ bzw. Fenster schließen
+        self._start_schliessen = schliessen  # nur das Schließen: Dann wird gar nichts mehr gestartet
         self._sperre = threading.Lock()
         self._beendet = threading.Event()
         self._caddy_wechsel = False
@@ -240,18 +242,25 @@ class Dienste:
         grund = zertifikat.warte_auf_zertifikat(
             self.zertifikat, abbruch=self._start_abbruch, laeuft=lambda: self.caddy_laeuft
         )
+        if self._wird_geschlossen():
+            return  # kein Rückfall-Start, der gleich wieder hart gestoppt würde
         if grund is None:
-            self.server.starte()
+            with self._sperre:
+                if not self._wird_geschlossen():
+                    self.server.starte()
             return
         log.warning("Kein Zertifikat von deSEC (%s), weiter mit der lokalen Zertifizierungsstelle", grund)
         self.zertifikat.rueckfall = grund
         self._auf_rueckfall_wechseln()
 
+    def _wird_geschlossen(self) -> bool:
+        return self._beendet.is_set() or (self._start_schliessen is not None and self._start_schliessen.is_set())
+
     def _auf_rueckfall_wechseln(self) -> None:
         """Caddy neu mit dem lokalen Caddyfile, und der Server mit der dazu passenden Adresse."""
         assert self.rueckfall is not None
         with self._sperre:
-            if self._beendet.is_set():
+            if self._wird_geschlossen():
                 return
             self.host, self.ca_root = self.rueckfall.host, self.rueckfall.ca_root
             self.server = Kind(self.rueckfall.server, self.log_dir)
@@ -446,6 +455,7 @@ def dienste_fuer(
     *,
     melde: Callable[[str], None] | None = None,
     abbruch: threading.Event | None = None,
+    schliessen: threading.Event | None = None,
     verbindung: Verbindung | None = None,
 ) -> Dienste:
     """Baut die Befehle, startet nichts. Das Warten auf das erste Zertifikat (bis `zertifikat.ZEITGRENZE_START`) steht
@@ -462,16 +472,17 @@ def dienste_fuer(
     stand = None  # bei „lokal“ keine Prüfung des Zertifikats
     if art is Verbindung.DESEC:
         stand = zertifikat.beim_start(data_dir, log_dir)
-    desec = stand is not None and stand.einstellungen is not None
+    desec_art = stand is not None and stand.einstellungen is not None
     if proxy is None:
         verb.uebernimm_alte_ca(data_dir)  # vor dem ersten Start von Caddy, fängt Fehler selbst ab
+    kommando = None if proxy is not None else caddy_kommando(CADDYFILE_DESEC if desec_art else CADDYFILE)
+    desec = desec_art and kommando is not None  # ohne Caddy bliebe der deSEC-Name in den QR-Links ohne Root
     # Mit deSEC immer der erste Name, auch gegen ein gesetztes MELDI_HOST: Das Zertifikat gilt nur für seine Namen, ein
     # anderer Host in den QR-Links endete auf den Handys in einer Zertifikatswarnung.
     if proxy is not None:
         host = (urlsplit(proxy.adresse).hostname if proxy.adresse else None) or meldi_host()
     else:
         host = stand.host if desec else meldi_host()
-    kommando = None if proxy is not None else caddy_kommando(CADDYFILE_DESEC if desec else CADDYFILE)
     # Solange das deSEC-Zertifikat nicht im Betrieb ist, liefert der Server das Root der lokalen CA unter /zertifikat.
     ca_root = None if desec or proxy is not None else verb.ca_root(data_dir)
     # Je Start neu und nur für den Server, nie in os.environ: Caddy und andere Kindprozesse sollen es nicht sehen.
@@ -502,7 +513,7 @@ def dienste_fuer(
         )
     return Dienste(
         server, caddy, log_dir, host, token, stand if stand is not None and stand.konfiguriert else None, art, ca_root,
-        proxy, rueckfall, melde, abbruch,
+        proxy, rueckfall, melde, abbruch, schliessen,
     )
 
 

@@ -599,7 +599,6 @@ def test_betriebsansicht_zeigt_adresse_datenpfad_und_schrift(tmp_path, monkeypat
             token="t",
             zertifikat=None,
             caddy_laeuft=True,
-            erneuerung_noetig=lambda: False,
             verbindung=Verbindung.LOKAL,
             ca_root=None,
             proxy=None,
@@ -815,6 +814,15 @@ def test_ohne_zertifikat_json_keine_einstellungen(tmp_path):
     json.dumps({"namen": [NAME], "desec_token": TOKEN, "email": ["a@b.de"]}),
     json.dumps({"namen": [NAME], "desec_token": TOKEN, "server": "http://acme.beispiel.dedyn.io/"}),
     json.dumps({"namen": [NAME], "desec_token": TOKEN, "server": "zerossl"}),  # kein bekannter Kurzname
+    *(json.dumps({"namen": [NAME], "desec_token": TOKEN, "server": server}) for server in [
+        "https://x.beispiel.dedyn.io/{env.DESEC_TOKEN}",  # Caddy setzt Platzhalter in `dir` ein
+        "https://x.beispiel.dedyn.io/{file./etc/passwd}",
+        "https://x.beispiel.dedyn.io/a}b", "https://x.beispiel.dedyn.io/a\"b", "https://x.beispiel.dedyn.io/a b",
+        "https://{env.X}.beispiel.dedyn.io/dir", "https://x.beispiel.dedyn.io:abc/dir",
+        "https://x.beispiel.dedyn.io:0/dir", "https://x.beispiel.dedyn.io:70000/dir", "https://x.beispiel.dedyn.io:/dir",
+        "https://x.beispiel.dedyn.io/dir?q=1", "https://x.beispiel.dedyn.io/dir#f", "https://user@x.beispiel.dedyn.io/dir",
+        "https://user:pw@x.beispiel.dedyn.io/dir", "https:///dir", "https://x_y/dir",
+    ]),
     json.dumps({"namen": [NAME], "desec_token": TOKEN, "email": "a@b.de\nadmin on"}),  # kommt als Text ins Caddyfile
     json.dumps({"namen": [NAME], "desec_token": TOKEN, "email": "a}@b.de"}),
 ])
@@ -823,6 +831,15 @@ def test_fehlerhafte_zertifikat_json(tmp_path, inhalt):
     with pytest.raises(z.EinstellungsFehler) as fehler:
         z.lade_einstellungen(tmp_path)
     assert TOKEN not in str(fehler.value) and str(fehler.value)
+
+
+@pytest.mark.parametrize("server", [
+    "https://acme.beispiel.dedyn.io/directory", "https://localhost:14000/dir", "https://10.0.0.5:9000/", "https://x.beispiel.dedyn.io",
+])
+def test_eigene_acme_adresse_wird_angenommen_und_hat_ein_ca_verzeichnis(tmp_path, server):
+    _einstellungen(tmp_path, server=server)
+    e = z.lade_einstellungen(tmp_path)
+    assert e.acme_ca == server and z.zertifikat_pfad(tmp_path, e).is_relative_to(tmp_path / "caddy" / "certificates")
 
 
 def test_zertifikat_json_nicht_utf8(tmp_path):
@@ -987,6 +1004,18 @@ def test_stand_liest_den_speicher_von_caddy_immer_neu(tmp_path):
     assert stand.zertifikat is None
 
 
+def test_stand_merkt_sich_kein_unlesbares_zertifikat(tmp_path, monkeypatch):
+    """Windows sperrt die Datei kurz, wenn Caddy sie schreibt. Das Ergebnis „unlesbar“ darf nicht für denselben
+    Dateistand (mtime, Größe) hängen bleiben."""
+    stand = _stand(tmp_path)
+    daten = _zertifikat(tmp_path, tage=60)
+    echt = z.lies_zertifikat
+    monkeypatch.setattr(z, "lies_zertifikat", lambda pfad: None)  # gesperrt
+    assert stand.zertifikat is None
+    monkeypatch.setattr(z, "lies_zertifikat", echt)  # Datei unverändert, jetzt lesbar
+    assert stand.zertifikat == daten
+
+
 @pytest.mark.parametrize("zertifikat, namen, server, brauchbar", [
     (None, (NAME,), None, False),
     ({"tage": -1}, (NAME,), None, False),  # abgelaufen
@@ -1141,6 +1170,56 @@ def test_zertifikat_waehrend_des_wartens_ist_kein_rueckfall(tmp_path, fake_caddy
         d.stoppen(5)
 
 
+def test_schliessen_waehrend_des_wartens_startet_nichts_mehr(tmp_path, monkeypatch, fake_caddy, kein_dns):
+    """Das Schließen setzt auch den Abbruch, soll aber keinen Rückfall starten, der gleich hart gestoppt würde."""
+    monkeypatch.setattr(z, "ZEITGRENZE_START", 30.0)
+    _einstellungen(tmp_path)
+    fake_caddy.art = "keins"
+    abbruch, schliessen = threading.Event(), threading.Event()
+    d = _dienste(tmp_path, abbruch=abbruch, schliessen=schliessen)
+
+    def fenster_schliessen():
+        _warte_bis(lambda: len(fake_caddy.aufrufe) == 1)
+        schliessen.set()
+        abbruch.set()
+
+    faden = threading.Thread(target=fenster_schliessen)
+    faden.start()
+    d.starten()
+    faden.join(5)
+    try:
+        assert not d.server.laeuft and d.server._prozess is None  # weder Server noch lokaler Caddy
+        assert [a["datei"] for a in fake_caddy.aufrufe] == [str(p.CADDYFILE_DESEC)]
+        assert d.zertifikat.rueckfall is None and d.host == NAME
+    finally:
+        d.stoppen(5)
+    assert not d.caddy.laeuft
+
+
+def test_zertifikat_da_aber_fenster_geschlossen_startet_den_server_nicht(tmp_path, fake_caddy, kein_dns):
+    _einstellungen(tmp_path)
+    fake_caddy.liefert(z.lade_einstellungen(tmp_path), verzoegerung=0.3)
+    schliessen = threading.Event()
+    schliessen.set()
+    d = _dienste(tmp_path, schliessen=schliessen)
+    d.starten()
+    try:
+        assert d.server._prozess is None
+    finally:
+        d.stoppen(5)
+
+
+def test_deSEC_ohne_caddy_nimmt_nicht_den_desec_namen_als_host(tmp_path, monkeypatch, fake_caddy):
+    """Ohne Caddy (für die deSEC-Datei) gäbe es https://<deSEC-Name> in den QR-Links, aber kein Zertifikat und kein Root."""
+    _einstellungen(tmp_path)
+    original = p.caddy_kommando
+    monkeypatch.setattr(p, "caddy_kommando", lambda datei: None if datei == p.CADDYFILE_DESEC else original(datei))
+    d = _dienste(tmp_path, verbindung=Verbindung.DESEC)
+    assert d.caddy is None and d.host == "192.168.8.10" and d.rueckfall is None
+    assert d.ca_root == v.ca_root(tmp_path)
+    assert d.server.befehl.umgebung["MELDI_ADRESSE"] == "http://localhost:8000"
+
+
 def test_caddy_stirbt_beim_warten_dann_gleich_der_rueckfall(tmp_path, monkeypatch, fake_caddy, kein_dns):
     monkeypatch.setattr(z, "ZEITGRENZE_START", 30.0)
     _einstellungen(tmp_path)
@@ -1151,6 +1230,8 @@ def test_caddy_stirbt_beim_warten_dann_gleich_der_rueckfall(tmp_path, monkeypatc
     try:
         assert time.monotonic() - beginn < 20  # er wartet nicht auf eine Zeitgrenze, die nichts mehr bringt
         assert d.zertifikat.rueckfall == "Caddy läuft nicht mehr" and d.server.laeuft
+        _warte_bis(lambda: len(fake_caddy.aufrufe) == 2)  # danach läuft der lokale Caddy
+        assert [a["datei"] for a in fake_caddy.aufrufe] == [str(p.CADDYFILE_DESEC), str(p.CADDYFILE)]
     finally:
         d.stoppen(5)
 
@@ -1391,7 +1472,7 @@ def test_betriebsansicht_zeigt_zertifikat_und_gelbe_hinweise(tmp_path):
             caddy=SimpleNamespace(laeuft=False, exitcode=None, logdatei="caddy.log"),
             caddy_laeuft=True,  # Wechsel auf die lokale CA: kein Absturz
             caddy_fehler=None, abgestuerzt=False, adresse=f"https://{NAME}/", host=NAME, token="t", zertifikat=stand,
-            erneuerung_noetig=lambda: False, verbindung=Verbindung.DESEC, ca_root=None, proxy=None,
+            verbindung=Verbindung.DESEC, ca_root=None, proxy=None,
         )
         ansicht.zeige_betrieb()
         ansicht._wird_beendet = True
@@ -1413,7 +1494,7 @@ def test_betriebsansicht_zeigt_ladefehler_des_modells(tmp_path):
         ansicht.dienste = SimpleNamespace(
             server=SimpleNamespace(laeuft=True, exitcode=None, logdatei="server.log"), caddy=None, caddy_fehler=None,
             caddy_laeuft=False, abgestuerzt=False, adresse="https://192.168.8.10/", host="192.168.8.10", token="t",
-            zertifikat=None, erneuerung_noetig=lambda: False, verbindung=Verbindung.LOKAL, ca_root=None,
+            zertifikat=None, verbindung=Verbindung.LOKAL, ca_root=None,
             proxy=None,
         )
         ansicht.zeige_betrieb()
@@ -1540,7 +1621,7 @@ def _betrieb(tmp_path, **felder):
     angaben = dict(
         server=SimpleNamespace(laeuft=True, exitcode=None, logdatei="server.log"), caddy=None, caddy_fehler=None,
         caddy_laeuft=True, abgestuerzt=False, adresse="https://192.168.8.10/", host="192.168.8.10", token="t",
-        zertifikat=None, erneuerung_noetig=lambda: False, verbindung=Verbindung.LOKAL, ca_root=v.ca_root(tmp_path),
+        zertifikat=None, verbindung=Verbindung.LOKAL, ca_root=v.ca_root(tmp_path),
         proxy=None,
     ) | felder
     ansicht.dienste = SimpleNamespace(**angaben)
