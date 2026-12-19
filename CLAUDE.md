@@ -30,8 +30,9 @@ Die Daten sind sensibel und dürfen **nur auf dem ELW-Rechner und der NAS danebe
 - **Zugangscodes nie loggen** und nie in die Ablage oder den Browser-Speicher schreiben. Sie kommen im Fragment
   (`#z=`), als Header `X-Meldi-Zugang` oder im Body, nie als Query-Parameter. Das Frontend hält sie nur in
   `shared/zugang.ts`. Ein abgelehnter Code ergibt `403`, nicht `401`.
-- **deSEC-Token** (`zertifikat.json` im Datenordner) nur als `DESEC_TOKEN` in die Umgebung von lego
-  (`starter/zertifikat.py`), nie in die von Server oder Caddy, nie auf die Kommandozeile oder ins Log.
+- **deSEC-Token** (`zertifikat.json` im Datenordner) nur als `DESEC_TOKEN` in die Umgebung von Caddy und im Caddyfile
+  nur als `{env.DESEC_TOKEN}`, nie in die Umgebung des Servers, nie auf die Kommandozeile oder ins Log. Caddy läuft mit
+  `admin off`.
 - **Nachvollziehbarkeit:** `audit_event` ist append-only. Jede Änderung an einer Nachricht erzeugt einen
   Audit-Eintrag mit alt/neu. Maßgeblicher Zeitstempel ist die Serverzeit (`eingang_at`).
 
@@ -161,7 +162,7 @@ Abhängigkeitsrichtung: `api → services → models`, `api → stt`. `stt` darf
   aber nie gegen deSEC: Vor dem Merge den Handtest mit deSEC machen, mindestens gegen Staging.
 - **Startfenster nur Latin-1:** Texte im Startfenster (`backend/app/starter/`) enthalten nur Zeichen bis U+00FF, also »x« statt „x“, `-` statt –, `...` statt … (Tk ohne Xft unter Linux zeichnet alles darüber als Müll). Prüft `test_texte_des_startfensters_nur_latin1`, Texte von außen laufen durch `farben.darstellbar()`.
 - **Release-Paket:** `tools/paket.py` nimmt nur Dateien aus der Positivliste `VERSIONIERT` auf. Braucht die App zur Laufzeit
-  eine neue Datei außerhalb von `backend/app/`, muss sie dort eingetragen werden. Die Versionen von lego, uv und
+  eine neue Datei außerhalb von `backend/app/`, muss sie dort eingetragen werden. Die Versionen von uv und
   Python (`WERKZEUGE`, `PYTHON_VERSION`) pflegt Dependabot nicht. Caddy steht nicht in `WERKZEUGE`: Das Paket nimmt
   `deploy/bin/caddy.exe` aus dem eigenen Build (`tools/caddy_bauen.py`), `paket.py bauen` bricht ohne ihn ab. Statt einer
   Prüfsumme stehen `go.sum` und `go mod verify` dafür ein, Dependabot pflegt `deploy/caddy/go.mod`. Die Lizenztexte aller

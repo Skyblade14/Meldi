@@ -1,5 +1,8 @@
 # Umsetzungsplan: Zugang per QR-Code und Zertifikat über deSEC
 
+> **Teilweise überholt:** Das Zertifikat holt seit [plan-vorbau.md](plan-vorbau.md) (E17 in `architecture.md`) Caddy selbst. Die Stellen
+> zu lego beschreiben den früheren Stand und bleiben als Verlauf stehen.
+
 Stand: 29.11.2026 · Grundlage: [konzept-fernzugriff.md](konzept-fernzugriff.md), Schritte 1 und 2 · Für die Umsetzung
 in einer neuen Session. Vorher `CLAUDE.md` lesen, die Regeln dort gelten unverändert.
 

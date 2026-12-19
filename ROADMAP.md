@@ -109,10 +109,14 @@ Fällen über `http://localhost:8000` ([Plan](docs/plan-verbindung.md),
 
 - Zertifikat mit einem echten deSEC-Konto holen, erst mit `letsencrypt-staging`, dann echt, danach den CAA-Eintrag
   setzen und erneut holen
-- Erneuerung im Hintergrund (Zertifikat mit höchstens 30 Tagen Rest): Caddy startet neu, die Handys verbinden sich
-  selbst wieder, der Live-Kanal kommt zurück
-- Start ohne Internet mit fälligem bzw. fehlendem Zertifikat: lego läuft ohne Konsolenfenster und gibt nach 120 s auf,
-  der Start geht weiter
+- Zertifikat von Caddy (eigener Build mit deSEC-Modul): erst mit `letsencrypt-staging` (gelb „Test-Zertifikat“,
+  Datei unter `data/caddy/certificates/…staging…`), dann ohne `server` ein echtes. Ein altes Staging-Zertifikat stört
+  den echten Betrieb nicht (anderer Ordner)
+- Erneuerung ohne Verbindungsabbruch: Zertifikat im Speicher löschen oder mit Staging kurze Laufzeit abwarten. Caddy
+  startet nicht neu, der Live-Kanal der Handys bleibt
+- Start ohne Internet: mit Zertifikat bedient Caddy sofort. Ohne Zertifikat Rückfall auf die lokale CA nach 180 s,
+  „Ohne Zertifikat starten“ bricht das Warten ab
+- CAA-Eintrag mit der neuen Konto-URI aus `data/caddy/acme/…` setzen und neu starten, das Zertifikat kommt weiter
 - Rebind-Schutz des ELW-Routers: Ausnahme für den Namen, die Handys lösen ihn auf
 - Android und iPhone öffnen die Seite ohne Warnung
 
@@ -167,7 +171,7 @@ Ziel: Meldi läuft auf dem echten ELW-Rechner mit NAS, Netz und Handys und ist e
 ## Zurückgestellt: Eigene Domain und Fernzugriff
 
 **Eigene Domain statt `dedyn.io`:** Hat der DNS-Anbieter keine API, `_acme-challenge` per CNAME an deSEC delegieren.
-lego folgt dem CNAME, das Token bleibt auf einen Eintrag bei deSEC beschränkt.
+Caddy (DNS-Challenge über das deSEC-Modul) folgt dem CNAME, das Token bleibt auf einen Eintrag bei deSEC beschränkt.
 
 **Fernzugriff über Mobilfunk ohne VPN-App:** Je Einsatz entweder ELW-WLAN oder Mobilfunk. Ein Relay am Heimanschluss
 eines Mitglieds (Raspberry Pi mit WireGuard und nginx, Name per deSEC-DynDNS) leitet TLS nur durch und sieht keine

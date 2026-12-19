@@ -70,7 +70,7 @@ jobs:
         working-directory: deploy/caddy
         run: go mod verify
 
-      - name: Linux bauen, deSEC-Modul und beide Caddyfiles prüfen
+      - name: Linux bauen, deSEC-Modul, beide Caddyfiles und das Beispiel für einen eigenen Caddy prüfen
         run: python3 tools/caddy_bauen.py --ziel linux --validiere
 
       - name: Windows bauen und deSEC-Modul im Programm prüfen

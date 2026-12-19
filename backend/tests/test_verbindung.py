@@ -20,7 +20,7 @@ from app.starter.verbindung import Verbindung
 
 KENNUNG = "a" * 32
 NAME = "meldi.beispiel.dedyn.io"
-CADDY = shutil.which("caddy")
+CADDY = p.caddy_programm()  # der eigene Build hat Vorrang, nur er kennt das deSEC-Modul
 
 
 def _zertifikat_json(data_dir: Path, **daten) -> Path:
@@ -120,7 +120,7 @@ def test_desec_mit_brauchbarer_zertifikat_json_ist_waehlbar(tmp_path):
     assert v.erklaerung(Verbindung.LOKAL) == v.ERKLAERUNG["lokal"]
 
 
-# --- Start: lego und Umgebungen ---
+# --- Start und Umgebungen ---
 
 
 @pytest.fixture
@@ -133,30 +133,28 @@ def _auftrag(tmp_path: Path) -> Startauftrag:
     return Startauftrag(KENNUNG, "Brand", tmp_path / "nas")
 
 
-def test_lokal_ruft_lego_nie_auf(tmp_path, monkeypatch, caddy_attrappe):
+def test_lokal_prueft_weder_zertifikat_noch_dns_und_gibt_caddy_keinen_token(tmp_path, monkeypatch, caddy_attrappe):
     _zertifikat_json(tmp_path)
-    marke = tmp_path / "lego_aufgerufen"
-    skript = tmp_path / "lego.py"
-    skript.write_text(f"import pathlib, sys\npathlib.Path({str(marke)!r}).write_text('x')\nsys.exit(1)\n")
     monkeypatch.setattr(z.socket, "gethostbyname_ex", lambda _: pytest.fail("DNS-Prüfung bei lokal"))
-    d = p.dienste_fuer(tmp_path, _auftrag(tmp_path), lego=[sys.executable, str(skript)], verbindung=Verbindung.LOKAL)
-    assert not marke.exists() and not (tmp_path / "logs" / "lego.log").exists()
-    assert d.verbindung is Verbindung.LOKAL and d.zertifikat is None
+    d = p.dienste_fuer(tmp_path, _auftrag(tmp_path), verbindung=Verbindung.LOKAL)
+    assert not (tmp_path / "caddy" / "certificates").exists()  # Caddy hat nichts geholt, es lief ja nichts
+    assert d.verbindung is Verbindung.LOKAL and d.zertifikat is None and d.rueckfall is None
     assert d.host == "192.168.8.10" and d.caddy.befehl.kommando[-1] == str(p.CADDYFILE)
-    assert "MELDI_TLS_CERT" not in d.caddy.befehl.umgebung
+    assert "DESEC_TOKEN" not in d.caddy.befehl.umgebung and "MELDI_ACME_CA" not in d.caddy.befehl.umgebung
 
 
 def test_gespeicherte_wahl_lokal_gilt_auch_ohne_angabe(tmp_path, caddy_attrappe):
     _zertifikat_json(tmp_path)
     v.speichere_wahl(tmp_path, Verbindung.LOKAL)
-    d = p.dienste_fuer(tmp_path, _auftrag(tmp_path), lego=[sys.executable, "-c", "raise SystemExit(1)"])
+    d = p.dienste_fuer(tmp_path, _auftrag(tmp_path))
     assert d.verbindung is Verbindung.LOKAL and d.zertifikat is None
 
 
-def test_gespeichert_desec_ohne_zertifikat_json_startet_lokal_ohne_lego(tmp_path, caddy_attrappe):
+def test_gespeichert_desec_ohne_zertifikat_json_startet_lokal_ohne_deSEC_umgebung(tmp_path, caddy_attrappe):
     v.speichere_wahl(tmp_path, Verbindung.DESEC)
-    d = p.dienste_fuer(tmp_path, _auftrag(tmp_path), lego=[sys.executable, "-c", "raise SystemExit(1)"])
+    d = p.dienste_fuer(tmp_path, _auftrag(tmp_path))
     assert d.verbindung is Verbindung.LOKAL and d.zertifikat is None
+    assert d.caddy.befehl.kommando[-1] == str(p.CADDYFILE) and "DESEC_TOKEN" not in d.caddy.befehl.umgebung
 
 
 def test_lokal_setzt_ca_root_beim_server_und_caddy_dir_bei_caddy(tmp_path, monkeypatch, caddy_attrappe):
@@ -178,22 +176,28 @@ def test_server_umgebung_ca_root(tmp_path):
 
 
 def test_caddy_umgebung_hat_den_caddy_ordner_und_kein_geheimnis(tmp_path):
-    basis = {"DESEC_TOKEN": "t", "MELDI_STARTER_TOKEN": "s", "MELDI_TLS_CERT": "alt", "MELDI_TLS_KEY": "alt", "X": "y"}
+    basis = {"DESEC_TOKEN": "t", "MELDI_STARTER_TOKEN": "s", "X": "y"}
     u = p.caddy_umgebung("192.168.8.10", tmp_path, None, basis)
     assert u == {"X": "y", "MELDI_HOST": "192.168.8.10", "MELDI_CADDY_DIR": (tmp_path / "caddy").as_posix()}
     assert "\\" not in u["MELDI_CADDY_DIR"]
 
 
 def test_rueckfall_von_desec_auf_die_lokale_ca(tmp_path, monkeypatch, caddy_attrappe):
-    """Kein brauchbares Zertifikat und lego scheitert: lokale CA, also auch Root für den Server."""
+    """Kein brauchbares Zertifikat und Caddy kommt nicht weiter: lokale CA, also auch Root für den Server."""
     _zertifikat_json(tmp_path)
     monkeypatch.setattr(z.socket, "gethostbyname_ex", lambda _: (_ for _ in ()).throw(OSError("kein DNS")))
-    d = p.dienste_fuer(
-        tmp_path, _auftrag(tmp_path), lego=[sys.executable, "-c", "raise SystemExit(1)"], verbindung=Verbindung.DESEC
-    )
+    monkeypatch.setattr(p, "server_kommando", lambda proxy=None: [sys.executable, "-c", "import time; time.sleep(30)"])
+    d = p.dienste_fuer(tmp_path, _auftrag(tmp_path), verbindung=Verbindung.DESEC)
+    # Zuerst deSEC: Caddy soll das Zertifikat holen, der Server wartet damit auf das Ergebnis
     assert d.verbindung is Verbindung.DESEC and d.zertifikat is not None and not d.zertifikat.aktiv
-    assert d.caddy.befehl.kommando[-1] == str(p.CADDYFILE)
-    assert d.ca_root == v.ca_root(tmp_path) and "MELDI_CA_ROOT" in d.server.befehl.umgebung
+    assert d.caddy.befehl.kommando[-1] == str(p.CADDYFILE_DESEC) and d.ca_root is None
+    d.starten()  # die Attrappe von Caddy endet sofort, damit gleich der Rückfall
+    try:
+        assert d.caddy.befehl.kommando[-1] == str(p.CADDYFILE) and not d.zertifikat.aktiv
+        assert d.ca_root == v.ca_root(tmp_path) and "MELDI_CA_ROOT" in d.server.befehl.umgebung
+        assert d.host == "192.168.8.10" and "DESEC_TOKEN" not in d.caddy.befehl.umgebung
+    finally:
+        d.stoppen(5)
 
 
 # --- Übernahme der alten CA ---
@@ -404,10 +408,14 @@ def adaptiert(tmp_path_factory):
     ordner = tmp_path_factory.mktemp("caddy mit leerzeichen")
     umgebung = {
         **os.environ, "MELDI_HOST": "192.168.8.10", "MELDI_CADDY_DIR": (ordner / "caddy").as_posix(),
-        "MELDI_TLS_CERT": (ordner / "meldi.crt").as_posix(), "MELDI_TLS_KEY": (ordner / "meldi.key").as_posix(),
+        "MELDI_HOSTS": "192.168.8.10", "MELDI_ACME_CA": z.ACME_PRODUKTION, "MELDI_EMAIL_OPTION": "",
+        "DESEC_TOKEN": "geheim-Token_4711!",
     }
+    module = subprocess.run([CADDY, "list-modules"], capture_output=True, text=True).stdout.split()
 
     def adaptiere(datei: str) -> dict:
+        if datei.endswith(".desec") and "dns.providers.desec" not in module:
+            pytest.skip("Caddy ohne deSEC-Modul")
         ergebnis = subprocess.run(
             [CADDY, "adapt", "--adapter", "caddyfile", "--config", str(PROJECT_DIR / "deploy" / datei)],
             env=umgebung, capture_output=True, text=True, check=True,
@@ -417,7 +425,7 @@ def adaptiert(tmp_path_factory):
     return adaptiere, ordner
 
 
-@pytest.mark.parametrize("datei", ["Caddyfile", "Caddyfile.zertifikat"])
+@pytest.mark.parametrize("datei", ["Caddyfile", "Caddyfile.desec"])
 def test_caddyfile_legt_ca_im_datenordner_ab_und_installiert_nichts(adaptiert, datei):
     adaptiere, ordner = adaptiert
     config = adaptiere(datei)
@@ -426,7 +434,7 @@ def test_caddyfile_legt_ca_im_datenordner_ab_und_installiert_nichts(adaptiert, d
     assert config["admin"]["config"]["persist"] is False  # kein `autosave.json` im Benutzerprofil
 
 
-@pytest.mark.parametrize("datei", ["Caddyfile", "Caddyfile.zertifikat"])
+@pytest.mark.parametrize("datei", ["Caddyfile", "Caddyfile.desec"])
 def test_caddyfile_hat_keinen_localhost_block(adaptiert, datei):
     adaptiere, _ = adaptiert
     text = json.dumps(adaptiere(datei))
@@ -437,7 +445,7 @@ def test_caddyfile_hat_keinen_localhost_block(adaptiert, datei):
 
 def test_caddyfile_zertifikat_hoert_nur_auf_https(adaptiert):
     adaptiere, _ = adaptiert
-    server = adaptiere("Caddyfile.zertifikat")["apps"]["http"]["servers"]
+    server = adaptiere("Caddyfile.desec")["apps"]["http"]["servers"]
     assert [s["listen"] for s in server.values()] == [[":443"]]
 
 

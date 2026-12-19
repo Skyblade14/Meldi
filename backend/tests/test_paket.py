@@ -115,12 +115,13 @@ def test_werkzeuge_liefern_alle_programme_und_lizenzen():
     """Caddy kommt nicht aus WERKZEUGE, sondern aus dem eigenen Build (`tools/caddy_bauen.py`), samt Lizenzen aus dem Repo."""
     geliefert = {name for download in paket.WERKZEUGE for name in download.inhalt.values()}
     programme = {name for name in paket.PFLICHT if name.startswith("deploy/bin/")}
-    assert programme == {"deploy/bin/caddy.exe", "deploy/bin/lego.exe", "deploy/bin/uv.exe"}
+    assert programme == {"deploy/bin/caddy.exe", "deploy/bin/uv.exe"}
     assert programme - {paket.CADDY} <= geliefert and paket.CADDY not in geliefert
-    assert "lizenzen/lego-LICENSE.txt" in geliefert
+    assert "lizenzen/uv-LICENSE-MIT.txt" in geliefert and not any("lego" in name for name in geliefert)
     assert paket.CADDY_LIZENZEN_IM_PAKET in paket.PFLICHT and paket.CADDY_LIZENZEN_IM_PAKET not in geliefert
     assert not any(v.startswith("lizenzen") for v in paket.VERSIONIERT)  # nichts doppelt im Repository
-    assert "deploy/Caddyfile.zertifikat" in paket.VERSIONIERT and "deploy/Caddyfile.zertifikat" in paket.PFLICHT
+    assert "deploy/Caddyfile.desec" in paket.VERSIONIERT and "deploy/Caddyfile.desec" in paket.PFLICHT
+    assert not any("lego" in name or "zertifikat" in name for name in (*paket.VERSIONIERT, *paket.PFLICHT))
 
 
 def test_positivliste_laesst_nur_app_dateien_durch():
@@ -221,11 +222,11 @@ def test_caddy_pruefumgebung_setzt_die_variablen_des_caddyfiles(tmp_path):
     }
 
 
-def test_caddy_pruefumgebung_nennt_auf_wunsch_das_zertifikat(tmp_path):
-    crt, key = tmp_path / "a" / "x.crt", tmp_path / "a" / "x.key"
-    umgebung = paket.caddy_pruefumgebung(tmp_path / "caddy", {}, (crt, key))
-    assert umgebung["MELDI_TLS_CERT"] == crt.as_posix() and umgebung["MELDI_TLS_KEY"] == key.as_posix()
-    assert "MELDI_TLS_CERT" not in paket.caddy_pruefumgebung(tmp_path / "caddy", {})
+def test_caddy_pruefumgebung_nennt_auf_wunsch_die_desec_variablen(tmp_path):
+    umgebung = paket.caddy_pruefumgebung(tmp_path / "caddy", {}, desec=True)
+    assert umgebung["MELDI_HOSTS"].split()[0] == umgebung["MELDI_HOST"] and umgebung["DESEC_TOKEN"]
+    assert umgebung["MELDI_ACME_CA"].startswith("https://") and "MELDI_EMAIL_OPTION" in umgebung
+    assert "DESEC_TOKEN" not in paket.caddy_pruefumgebung(tmp_path / "caddy", {})
 
 
 @pytest.mark.skipif(prozesse.caddy_programm() is None, reason="caddy nicht installiert")

@@ -1,0 +1,33 @@
+# Beispiel: eigener Caddy vor Meldi, Zertifikat von Let's Encrypt über deSEC (DNS-01, kein offener Port).
+#
+# Für Nutzer, die Meldi ohne den mitgelieferten Vorbau betreiben (Verbindungsart "Eigener Proxy", siehe
+# docs/reverse-proxy.md). Der Caddy braucht das deSEC-Modul: `python tools/caddy_bauen.py` baut einen passenden
+# (siehe docs/entwicklung.md), oder xcaddy mit `--with github.com/caddy-dns/desec`.
+#
+# Der Token kommt aus der Umgebung des Caddy-Dienstes (DESEC_TOKEN) und steht hier nur als Platzhalter
+# `env.DESEC_TOKEN` in geschweiften Klammern. Nicht mit Dollarzeichen schreiben, sonst landet er in der Konfiguration.
+# Name und Adresse von Meldi anpassen. In `einstellungen.json` von Meldi steht dieselbe Adresse unter `adresse`
+# (z.B. https://meldi.beispiel.dedyn.io).
+
+{
+	# Verwaltungsschnittstelle aus: Niemand soll die Konfiguration über localhost:2019 ändern können.
+	admin off
+}
+
+meldi.beispiel.dedyn.io {
+	tls {
+		issuer acme {
+			dns desec {
+				token {env.DESEC_TOKEN}
+			}
+			propagation_timeout 90s
+		}
+	}
+
+	encode gzip
+	request_body {
+		max_size 12MB
+	}
+	# Host, X-Forwarded-Proto und X-Forwarded-For setzt Caddy richtig. WebSockets laufen ohne Zutun durch.
+	reverse_proxy 127.0.0.1:8000
+}

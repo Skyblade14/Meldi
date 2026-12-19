@@ -35,7 +35,7 @@ LOKALE_ADRESSE = "http://localhost:8000/"
 CA_ROOT_VARIABLE = "MELDI_CA_ROOT"
 STARTER_TOKEN = "MELDI_STARTER_TOKEN"
 CADDYFILE = PROJECT_DIR / "deploy" / "Caddyfile"
-CADDYFILE_ZERTIFIKAT = PROJECT_DIR / "deploy" / "Caddyfile.zertifikat"
+CADDYFILE_DESEC = PROJECT_DIR / "deploy" / "Caddyfile.desec"
 # Eine Windows-Proxy-Einstellung darf die Abfrage von localhost nicht umleiten.
 _OHNE_PROXY = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
@@ -153,6 +153,16 @@ class Kind:
             self._job = None
 
 
+@dataclass(frozen=True)
+class Rueckfall:
+    """Womit es weitergeht, wenn deSEC kein Zertifikat liefert: lokale CA, mit deren Adresse und Root für den Server."""
+
+    server: Befehl
+    caddy: Befehl
+    host: str
+    ca_root: Path | None
+
+
 class Dienste:
     def __init__(
         self,
@@ -165,9 +175,13 @@ class Dienste:
         verbindung: Verbindung = Verbindung.LOKAL,
         ca_root: Path | None = None,
         proxy: EigenerProxy | None = None,
+        rueckfall: Rueckfall | None = None,
+        melde: Callable[[str], None] | None = None,
+        abbruch: threading.Event | None = None,
     ) -> None:
         self.server = Kind(server, log_dir)
         self.caddy = Kind(caddy, log_dir) if caddy is not None else None
+        self.log_dir = log_dir
         self.host = host
         self.token = token  # holt beim Server die Links mit den Zugangscodes ab
         self.proxy = proxy  # gesetzt, wenn Meldi ohne unseren Vorbau hinter einem eigenen Proxy läuft
@@ -176,14 +190,16 @@ class Dienste:
         self.zertifikat = zertifikat  # None ohne zertifikat.json oder bei Verbindungsart lokal
         self.verbindung = verbindung
         self.ca_root = ca_root  # Root-Zertifikat der lokalen CA, None solange das deSEC-Zertifikat im Betrieb ist
+        self.rueckfall = rueckfall  # gesetzt, wenn beim Start noch kein brauchbares Zertifikat vorlag
+        self._melde = melde
+        self._start_abbruch = abbruch  # „Ohne Zertifikat starten“ bzw. Fenster schließen
         self._sperre = threading.Lock()
-        self._abbruch = threading.Event()  # beendet eine laufende Erneuerung samt lego beim Beenden
-        self._erneuerung = threading.Lock()  # gehalten, solange lego im Betrieb läuft
+        self._beendet = threading.Event()
         self._caddy_wechsel = False
 
     @property
     def caddy_laeuft(self) -> bool:
-        """Auch während des Neustarts nach einer Erneuerung, damit er nicht als Absturz erscheint."""
+        """Auch während des Wechsels auf die lokale CA, damit er nicht als Absturz erscheint."""
         return self.caddy is not None and (self.caddy.laeuft or self._caddy_wechsel)
 
     @property
@@ -211,59 +227,70 @@ class Dienste:
             self.caddy_fehler = f"Caddy konnte nicht gestartet werden: {exc}"
 
     def starten(self) -> None:
-        self.server.starte()
+        """Liegt beim Start schon ein brauchbares Zertifikat vor, laufen Server und Caddy sofort. Sonst startet zuerst
+        Caddy mit dem deSEC-Caddyfile und holt es. Der Server folgt, sobald es da ist oder der Rückfall feststeht,
+        denn seine Adresse und das Root-Zertifikat hängen davon ab."""
+        if self.rueckfall is None or self.zertifikat is None:
+            self.server.starte()
+            self._starte_caddy()
+            return
         self._starte_caddy()
+        if self._melde is not None:
+            self._melde("Zertifikat wird geholt...")
+        grund = zertifikat.warte_auf_zertifikat(
+            self.zertifikat, abbruch=self._start_abbruch, laeuft=lambda: self.caddy_laeuft
+        )
+        if grund is None:
+            self.server.starte()
+            return
+        log.warning("Kein Zertifikat von deSEC (%s), weiter mit der lokalen Zertifizierungsstelle", grund)
+        self.zertifikat.rueckfall = grund
+        self._auf_rueckfall_wechseln()
+
+    def _auf_rueckfall_wechseln(self) -> None:
+        """Caddy neu mit dem lokalen Caddyfile, und der Server mit der dazu passenden Adresse."""
+        assert self.rueckfall is not None
+        with self._sperre:
+            if self._beendet.is_set():
+                return
+            self.host, self.ca_root = self.rueckfall.host, self.rueckfall.ca_root
+            self.server = Kind(self.rueckfall.server, self.log_dir)
+            self.server.starte()
+            self.caddy_neu_starten(self.rueckfall.caddy, gesperrt=True)
 
     def neu_starten(self) -> None:
         with self._sperre:  # nicht gleichzeitig mit caddy_neu_starten oder stoppen
-            if self._abbruch.is_set():
+            if self._beendet.is_set():
                 return
             if not self.server.laeuft:
                 self.server.starte()
             if self.caddy is not None and not self.caddy.laeuft:
                 self._starte_caddy()
 
-    def erneuerung_noetig(self, jetzt: datetime | None = None) -> bool:
-        return self.zertifikat is not None and not self._abbruch.is_set() and self.zertifikat.erneuern_noetig(jetzt)
-
-    def zertifikat_erneuern(
-        self, jetzt: datetime | None = None, zeitgrenze: float = zertifikat.ZEITGRENZE_HINTERGRUND
-    ) -> None:
-        """Im Hintergrund während des Betriebs, damit ein Start ohne Internet nicht an lego hängt."""
-        if not self._erneuerung.acquire(blocking=False):
-            return  # läuft schon
-        try:
-            if not self.erneuerung_noetig(jetzt):
-                return
-            assert self.zertifikat is not None
-            if self.zertifikat.erneuere(self._abbruch, jetzt, zeitgrenze):
-                self.caddy_neu_starten()
-        finally:
-            self._erneuerung.release()
-
-    def caddy_neu_starten(self) -> None:
-        """Caddy liest Datei-Zertifikate nur beim Start, ein laufender Prozess behielte das alte.
-
-        Die Handys verlieren dabei kurz die Verbindung und bauen sie selbst wieder auf. Der Wechsel zählt nicht als
-        Absturz, sonst meldete der Takt des Startfensters ihn als solchen.
-        """
+    def caddy_neu_starten(self, befehl: Befehl | None = None, *, gesperrt: bool = False) -> None:
+        """Startet Caddy neu, auf Wunsch mit anderem Befehl. Der Wechsel zählt nicht als Absturz, sonst meldete der Takt
+        des Startfensters ihn als solchen."""
+        if gesperrt:
+            self._wechsle_caddy(befehl)
+            return
         with self._sperre:
-            if self.caddy is None or self._abbruch.is_set():
-                return
-            self._caddy_wechsel = True
-            try:
-                self.caddy.stoppe()
-                self._starte_caddy()
-            finally:
-                self._caddy_wechsel = False
+            self._wechsle_caddy(befehl)
+
+    def _wechsle_caddy(self, befehl: Befehl | None) -> None:
+        if self.caddy is None or self._beendet.is_set():
+            return
+        self._caddy_wechsel = True
+        try:
+            self.caddy.stoppe()
+            if befehl is not None:
+                self.caddy = Kind(befehl, self.log_dir)
+            self._starte_caddy()
+        finally:
+            self._caddy_wechsel = False
 
     def stoppen(self, frist: float = 10) -> None:
-        # lego prüft das Ereignis alle paar Zehntelsekunden und wird dann beendet. Kurz darauf warten, damit es nie
-        # verwaist weiterläuft.
-        self._abbruch.set()
-        if self._erneuerung.acquire(timeout=frist):
-            self._erneuerung.release()
-        with self._sperre:  # wartet einen laufenden Neustart von Caddy ab
+        self._beendet.set()
+        with self._sperre:  # wartet einen laufenden Wechsel von Caddy ab
             # Caddy zuerst, damit während des Herunterfahrens keine neuen Anfragen mehr ankommen.
             if self.caddy is not None:
                 self.caddy.stoppe(frist)
@@ -347,15 +374,20 @@ def caddy_kommando(datei: Path = CADDYFILE) -> list[str] | None:
 def caddy_umgebung(
     host: str, data_dir: Path, stand: zertifikat.Stand | None = None, basis: dict[str, str] | None = None
 ) -> dict[str, str]:
-    geheim = {STARTER_TOKEN, zertifikat.TOKEN_VARIABLE, "MELDI_TLS_CERT", "MELDI_TLS_KEY"}
+    """Die Umgebung von Caddy. Mit deSEC (`stand` mit Einstellungen) kommen Namen, ACME-Server, optional die E-Mail und
+    als Einziges der Token dazu: Nur Caddy braucht ihn, nie der Server. Im Caddyfile steht er nur als `{env.…}`."""
+    geheim = {STARTER_TOKEN, zertifikat.TOKEN_VARIABLE}
     umgebung = {k: v for k, v in (os.environ if basis is None else basis).items() if k not in geheim}
     umgebung["MELDI_HOST"] = host
     # Schrägstriche wie bei den Zertifikatspfaden. Caddy legt sonst alles im Benutzerprofil ab.
     umgebung["MELDI_CADDY_DIR"] = verb.caddy_dir(data_dir).as_posix()
-    if stand is not None and stand.aktiv:
-        crt, key = zertifikat.zertifikat_pfade(stand.data_dir)
-        # Schrägstriche: Im Caddyfile würden Backslashes sonst als Escape-Zeichen gelesen.
-        umgebung |= {"MELDI_TLS_CERT": crt.as_posix(), "MELDI_TLS_KEY": key.as_posix()}
+    if stand is not None and stand.einstellungen is not None:
+        e = stand.einstellungen
+        umgebung["MELDI_HOSTS"] = " ".join(e.namen)  # Adressen des Blocks, durch Leerzeichen getrennt
+        umgebung["MELDI_ACME_CA"] = e.acme_ca
+        # Als Text eingesetzt, nicht als Platzhalter: Leer hieße „email“ ohne Wert, und Caddy bricht ab.
+        umgebung["MELDI_EMAIL_OPTION"] = f"email {e.email}" if e.email else ""
+        umgebung[zertifikat.TOKEN_VARIABLE] = e.desec_token
     return umgebung
 
 
@@ -413,36 +445,35 @@ def dienste_fuer(
     auftrag: Startauftrag,
     *,
     melde: Callable[[str], None] | None = None,
-    lego: list[str] | None = None,
     abbruch: threading.Event | None = None,
     verbindung: Verbindung | None = None,
 ) -> Dienste:
-    """Kann mit deSEC und ohne brauchbares Zertifikat bis zu `zertifikat.ZEITGRENZE_START` dauern, daher nur im
-    Hintergrund.
+    """Baut die Befehle, startet nichts. Das Warten auf das erste Zertifikat (bis `zertifikat.ZEITGRENZE_START`) steht
+    in `Dienste.starten`, daher nur im Hintergrund aufrufen.
 
-    `abbruch` beendet ein laufendes lego sofort, dann geht es mit der lokalen Zertifizierungsstelle weiter.
-    `verbindung` ist die gewählte Art, ohne Angabe die gespeicherte bzw. die Vorgabe. Bei „lokal“ läuft nie lego.
+    `abbruch` beendet dieses Warten sofort, dann geht es mit der lokalen Zertifizierungsstelle weiter. `verbindung` ist
+    die gewählte Art, ohne Angabe die gespeicherte bzw. die Vorgabe.
     """
     log_dir = data_dir / "logs"
     # Ohne Caddy läuft Meldi hinter einem eigenen Proxy: Dann gelten dessen Einstellungen (ProxyFehler bei einem
-    # unbrauchbaren Wert, der Start bricht mit der Meldung ab), und es gibt weder lego noch eine lokale CA.
+    # unbrauchbaren Wert, der Start bricht mit der Meldung ab), und es gibt weder deSEC noch eine lokale CA.
     proxy = eigener_proxy(data_dir)
     art = Verbindung.LOKAL if proxy is not None else verb.wirksam(data_dir, verbindung)
-    stand = None  # bei „lokal“ weder lego noch DNS-Prüfung
+    stand = None  # bei „lokal“ keine Prüfung des Zertifikats
     if art is Verbindung.DESEC:
-        stand = zertifikat.beim_start(data_dir, log_dir, melde=melde, programm=lego, abbruch=abbruch)
-    zertifikat_aktiv = stand is not None and stand.aktiv
+        stand = zertifikat.beim_start(data_dir, log_dir)
+    desec = stand is not None and stand.einstellungen is not None
     if proxy is None:
         verb.uebernimm_alte_ca(data_dir)  # vor dem ersten Start von Caddy, fängt Fehler selbst ab
-    # Im Zertifikat-Betrieb immer der erste Name, auch gegen ein gesetztes MELDI_HOST: Das Zertifikat gilt nur für
-    # seine Namen, ein anderer Host in den QR-Links endete auf den Handys in einer Zertifikatswarnung.
+    # Mit deSEC immer der erste Name, auch gegen ein gesetztes MELDI_HOST: Das Zertifikat gilt nur für seine Namen, ein
+    # anderer Host in den QR-Links endete auf den Handys in einer Zertifikatswarnung.
     if proxy is not None:
         host = (urlsplit(proxy.adresse).hostname if proxy.adresse else None) or meldi_host()
     else:
-        host = stand.host if stand is not None and zertifikat_aktiv else meldi_host()
-    kommando = None if proxy is not None else caddy_kommando(CADDYFILE_ZERTIFIKAT if zertifikat_aktiv else CADDYFILE)
+        host = stand.host if desec else meldi_host()
+    kommando = None if proxy is not None else caddy_kommando(CADDYFILE_DESEC if desec else CADDYFILE)
     # Solange das deSEC-Zertifikat nicht im Betrieb ist, liefert der Server das Root der lokalen CA unter /zertifikat.
-    ca_root = None if zertifikat_aktiv or proxy is not None else verb.ca_root(data_dir)
+    ca_root = None if desec or proxy is not None else verb.ca_root(data_dir)
     # Je Start neu und nur für den Server, nie in os.environ: Caddy und andere Kindprozesse sollen es nicht sehen.
     token = secrets.token_urlsafe(32)
     if proxy is not None:
@@ -453,9 +484,25 @@ def dienste_fuer(
     umgebung = server_umgebung(data_dir, auftrag, token=token, adresse=adresse, ca_root=ca_root)
     server = Befehl("server", server_kommando(proxy), umgebung, BACKEND_DIR)
     caddy = Befehl("caddy", kommando, caddy_umgebung(host, data_dir, stand), PROJECT_DIR) if kommando else None
+    rueckfall = None
+    if desec and kommando is not None and not stand.aktiv:
+        # Noch kein brauchbares Zertifikat: Caddy holt es mit dem deSEC-Caddyfile. Kommt es nicht, geht es mit der
+        # lokalen CA weiter, und der Server braucht dazu deren Adresse und Root.
+        lokal = caddy_kommando(CADDYFILE)
+        lokaler_host = meldi_host()
+        lokales_root = verb.ca_root(data_dir)
+        rueckfall = Rueckfall(
+            Befehl(
+                "server", server_kommando(),
+                server_umgebung(data_dir, auftrag, token=token, adresse=adresse_fuer(lokaler_host, True), ca_root=lokales_root),
+                BACKEND_DIR,
+            ),
+            Befehl("caddy", lokal, caddy_umgebung(lokaler_host, data_dir), PROJECT_DIR),
+            lokaler_host, lokales_root,
+        )
     return Dienste(
         server, caddy, log_dir, host, token, stand if stand is not None and stand.konfiguriert else None, art, ca_root,
-        proxy,
+        proxy, rueckfall, melde, abbruch,
     )
 
 

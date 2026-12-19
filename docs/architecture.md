@@ -50,10 +50,10 @@ Das leistet die Einsatzleitsoftware. Neue Funktionen in diese Richtung werden ni
 Externe Verbindungen gibt es **nur zur Einrichtung und für das Zertifikat**:
 
 - Whisper-Modelle herunterladen (`meldi download-model`, bei der Installation).
-- **Zertifikatserneuerung**, nur mit `zertifikat.json` im Datenordner: `lego` spricht mit Let's Encrypt (ACME) und mit
-  der DNS-API von deSEC e.V., um den Challenge-Eintrag `_acme-challenge` zu setzen. Das passiert beim Start eines
-  Einsatzes, im laufenden Einsatz nur bei höchstens 7 Tagen Rest (einmal am Tag), und nur, wenn das Zertifikat fällig
-  ist. Übertragen werden die Namen, der Challenge-Eintrag, der
+- **Zertifikatserneuerung**, nur mit `zertifikat.json` im Datenordner: Caddy (mit dem Modul `caddy-dns/desec`) spricht mit
+  Let's Encrypt (ACME) und mit der DNS-API von deSEC e.V., um den Challenge-Eintrag `_acme-challenge` zu setzen. Das
+  passiert, solange Caddy läuft, und nur, wenn das Zertifikat fehlt oder fällig ist (Caddy erneuert ab einem Drittel
+  Restlaufzeit selbst, ohne Neustart). Übertragen werden die Namen, der Challenge-Eintrag, der
   deSEC-Token (nur an deSEC) und ggf. die E-Mail-Adresse (nur an Let's Encrypt), keine Einsatzdaten. Schlägt es fehl,
   läuft Meldi mit dem vorhandenen Zertifikat oder der lokalen CA weiter (Abschnitt 9,
   [betrieb.md](betrieb.md#https-zertifikat)).
@@ -98,7 +98,7 @@ Handys einen Namen bei deSEC allerdings nur über einen lokalen DNS-Eintrag im R
 | `stt/` | Spracherkennung hinter einer Schnittstelle, unabhängig von Web und Datenbank | `base.py` (`SpeechToText`-Protokoll, `Transcript`), `whisper.py` (Engine, Audio-Dekodierung), `vocabulary.py` (Prompts), `postprocess.py` (Filter, Empfänger-Zuordnung) |
 | `models/` | Datenbankmodelle | `einsatz.py`, `user.py`, `zugang.py`, `message.py`, `anhang.py`, `audit.py` |
 | `schemas/` | Pydantic-Modelle der API (Ein-/Ausgabe) | `auth.py`, `zugang.py`, `message.py`, `speech.py`, `technik.py` |
-| `starter/` | Startfenster (CustomTkinter): Einsatzordner wählen, Server und Caddy als Kindprozesse, Verbindungsart (lokal oder deSEC), Zertifikat über lego, Bestätigung beim Schließen. Kennt weder FastAPI noch die Datenbankmodelle | `ordner.py`, `prozesse.py`, `verbindung.py`, `zertifikat.py` (ohne Oberfläche), `fenster.py`, `farben.py` |
+| `starter/` | Startfenster (CustomTkinter): Einsatzordner wählen, Server und Caddy als Kindprozesse, Verbindungsart (lokal oder deSEC), Zertifikat aus dem Speicher von Caddy, Bestätigung beim Schließen. Kennt weder FastAPI noch die Datenbankmodelle | `ordner.py`, `prozesse.py`, `verbindung.py`, `zertifikat.py` (ohne Oberfläche), `fenster.py`, `farben.py` |
 | Querschnitt | Konfiguration, DB-Setup, App-Fabrik, CLI | `config.py`, `db.py`, `main.py` (`create_app`), `migrations.py`, `cli.py` |
 
 **Abhängigkeitsregel:** `api → services → models`; `api → stt`. `stt/` kennt weder FastAPI noch die Datenbank,
@@ -127,7 +127,7 @@ Kein Router, kein State-Management-Framework – bewusst klein gehalten.
 | Pfad | Zweck |
 |---|---|
 | `tools/stt_bench/` | Benchmark der Spracherkennung: synthetische Testaufnahmen (`synth.py`, lokale Piper-TTS) und Auswertung (`run.py`: Fehlerrate, Fachbegriffe, Empfänger-Zuordnung, Tempo) |
-| `deploy/` | `Caddyfile` (lokale CA in `data/caddy/`, per HTTP nur `/zertifikat`), `Caddyfile.zertifikat` (Zertifikat als Datei), Startskripte für die Entwicklung (`start-dev.ps1`, `start-dev.sh`), `caddy/` (Go-Modul für Meldis Caddy-Build) |
+| `deploy/` | `Caddyfile` (lokale CA in `data/caddy/`, per HTTP nur `/zertifikat`), `Caddyfile.desec` (Zertifikat von Caddy über deSEC), `beispiele/` (Caddyfile.desec-eigen, nginx.conf für einen eigenen Proxy), Startskripte für die Entwicklung (`start-dev.ps1`, `start-dev.sh`), `caddy/` (Go-Modul für Meldis Caddy-Build) |
 
 ---
 
@@ -439,7 +439,7 @@ funktioniert. Mit echter Stimme und `large-v3-turbo` liegt die Wortfehlerrate be
 | Externe Ressourcen | Keine CDNs, Schriften oder Telemetrie; erzwungen per CSP `default-src 'self'`. |
 | Offline | `MELDI_STT_LOCAL_FILES_ONLY=true`, `HF_HUB_OFFLINE=1` (in der Dienstkonfiguration gesetzt). |
 | Netz | uvicorn nur auf `127.0.0.1`; von außen ausschließlich über Caddy/HTTPS. Mit `zertifikat.json` ein Let's-Encrypt-Zertifikat für den WLAN-Namen (`meldi.<name>.dedyn.io`, zeigt auf die private WLAN-Adresse), sonst die lokale CA. Im Zertifikat-Betrieb stehen in den QR-Links immer der erste Name, nie eine IP. |
-| Zertifikat | `lego` holt es per DNS-01 über deSEC, kein offener Port. Der deSEC-Token steht nur in `zertifikat.json` und als `DESEC_TOKEN` in der Umgebung von lego, nie bei Server oder Caddy, nie auf der Kommandozeile oder im Log. Token-Richtlinie nur für TXT unter `_acme-challenge.meldi.<name>`. CAA-Eintrag: nur Let's Encrypt, nur das eigene ACME-Konto, nur `dns-01`. Der echte Name steht in keiner versionierten Datei (`tools/leak_check.py`). |
+| Zertifikat | Caddy holt es per DNS-01 über deSEC, kein offener Port. Der deSEC-Token steht nur in `zertifikat.json` und als `DESEC_TOKEN` in der Umgebung von Caddy (im Caddyfile nur als `{env.DESEC_TOKEN}`), nie beim Server, nie auf der Kommandozeile oder im Log. Caddy läuft mit `admin off`. Token-Richtlinie nur für TXT unter `_acme-challenge.meldi.<name>`. CAA-Eintrag: nur Let's Encrypt, nur das eigene ACME-Konto, nur `dns-01`. Der echte Name steht in keiner versionierten Datei (`tools/leak_check.py`). |
 | Anmeldung | **Zugang per QR-Code** je Einsatz und Rolle (4.1), serverseitig in `zugang_service` geprüft, auch für `GET /auth/funktionen`. Codes stehen nie im Log, in der Ablage oder im Browser-Speicher und nach dem Laden nicht mehr in der Adressleiste. Fehlversuche werden gezählt und geloggt. Das ELW sieht unter „Angemeldet“, wer im System ist, und kann jeden Code ersetzen. Namen sind weiter nicht geprüft. |
 | Session | Zufallstoken (256 bit) im Cookie `HttpOnly; Secure; SameSite=Strict`; in der DB nur SHA-256; Abmelden beendet serverseitig. |
 | Rechte | Die Rolle folgt aus dem Code. Serverseitig je Endpunkt (`ElwAnmeldung`, `LeseAnmeldung`, `MeldeAnmeldung` in `api/deps.py`); WebSocket prüft Rolle beim Verbindungsaufbau. Melder sehen nur eigene Nachrichten der aktuellen Anmeldung. |
@@ -494,7 +494,7 @@ Umgebungsvariablen mit Präfix `MELDI_` oder `backend/.env` (Vorlage: `backend/.
 | API | `tests/test_api.py` | Anmeldung, Rechte, lfd. Nr., Audit, WebSocket, Transcribe (mit `FakeSTT`), Header |
 | Technik | `tests/test_technik.py` | Schwellen und Stufen (`bewerte`), Prüfung der Ablage mit eigener Uhr und ohne Warten, Endpunkt, Ladefehler, keine Daten in der Antwort |
 | Ablage | `tests/test_ablage.py`, `test_foto.py` | Ordner und Dateien je Nachricht, Übernahme/Löschen vorläufiger Uploads, Rollback, Sende-ID, fehlende Uploads, Fotos (GPS, Metadaten, Grenzen) |
-| Startfenster | `tests/test_starter.py` | Ordner analysieren, Kennungsdatei, Kindprozesse (ohne Tk), Zertifikat mit Fake-lego und selbst erzeugten Zertifikaten |
+| Startfenster | `tests/test_starter.py` | Ordner analysieren, Kennungsdatei, Kindprozesse (ohne Tk), Zertifikat mit Fake-Caddy und selbst erzeugten Zertifikaten |
 | Migrationen | `tests/test_migrations.py` | Upgrade/Downgrade gegen eine Datenbank mit Daten (Fremdschlüssel bei Batch-Migrationen) |
 | Modell (langsam) | `tests/test_whisper.py` | Echte Erkennung + Stille ohne Halluzination (`MELDI_TEST_WHISPER=1`) |
 | Qualität | `tools/stt_bench` | Modellvergleich auf Testaufnahmen |
@@ -568,10 +568,9 @@ zusätzlich zur Datenbank als Ordner abgelegt (`services/ablage.py`):
 │        └── LAN ── ELW-Rechner (Windows)             │
 │                    ├─ Startfenster (meldi-start)    │
 │                    │   ├─ Kind: Caddy   :443/:80      │
-│                    │   ├─ Kind: uvicorn 127.0.0.1:8000│
-│                    │   └─ Kind: lego (nur bei Bedarf) │
+│                    │   └─ Kind: uvicorn 127.0.0.1:8000│
 │                    ├─ data/ (einsaetze/, models/,     │
-│                    │         caddy/, zertifikat/)     │
+│                    │         caddy/)                  │
 │                    └─ Kabel ── NAS (Einsatzablage)    │
 └─────────────────────────────────────────────────────┘
          ┆ optional: WireGuard-VPN für Melder außer WLAN-Reichweite
@@ -585,7 +584,7 @@ ohne Zertifikat. `Secure`-Cookies gelten dort auch ohne HTTPS. Die Links in den 
 | Frage | Empfehlung | Details |
 |---|---|---|
 | Wie erreichen die Handys den ELW? | PoC: ELW-WLAN. Größere Einsatzstellen: WireGuard-VPN. **Kein offener Port** (Mobilfunk meist ohne feste/öffentliche IP; sonst Daten offen im Internet). | [betrieb.md](betrieb.md#netzwerk) |
-| Woher kommt das Zertifikat? | Wahl im Startfenster (`starter/verbindung.py`, gemerkt in `data/einstellungen.json`). „deSEC“: `meldi.<name>.dedyn.io` + Let's Encrypt per DNS-Challenge, geholt von `lego` (keine Installation auf den Handys, E15). „Lokal“ und Rückfall: lokale CA (`tls internal`) in `data/caddy/`, Root einmal je Handy über den Zertifikat-QR (E16). | [betrieb.md](betrieb.md#https-zertifikat) |
+| Woher kommt das Zertifikat? | Wahl im Startfenster (`starter/verbindung.py`, gemerkt in `data/einstellungen.json`). „deSEC“: `meldi.<name>.dedyn.io` + Let's Encrypt per DNS-Challenge, geholt von Caddy (keine Installation auf den Handys, E17). „Lokal“ und Rückfall: lokale CA (`tls internal`) in `data/caddy/`, Root einmal je Handy über den Zertifikat-QR (E16). | [betrieb.md](betrieb.md#https-zertifikat) |
 
 **Lokale CA** (`deploy/Caddyfile`, Verbindung „Lokal“ und Rückfall):
 
@@ -602,33 +601,40 @@ ohne Zertifikat. `Secure`-Cookies gelten dort auch ohne HTTPS. Die Links in den 
 | Datei | Inhalt |
 |---|---|
 | `deploy/caddy/`, `deploy/bin/caddy(.exe)` | Meldis eigener Caddy: Go-Modul (`main.go`, `go.mod`, `go.sum`) mit dem offiziellen Caddy und dem deSEC-Modul `caddy-dns/desec`. Gebaut mit `tools/caddy_bauen.py`, in CI vom Job `Caddy-Build` geprüft, Updates über Dependabot (`gomod`). Kein Download mit Prüfsumme in `WERKZEUGE`, dafür `go.sum` und `go mod verify`. Der Bau schreibt die Lizenztexte aller eingebundenen Go-Module und von Go nach `deploy/bin/caddy-lizenzen-windows.txt`, das Paket legt sie als `lizenzen/caddy-lizenzen.txt` bei (fehlt einem Modul die Lizenzdatei, bricht der Bau ab) |
-| `deploy/bin/lego.exe` | lego v5.7.0 (MIT), offizielles Release mit Prüfsumme in `WERKZEUGE` (`tools/paket.py`), Lizenz unter `lizenzen/lego-LICENSE.txt` |
-| `deploy/Caddyfile.zertifikat` | Seite `https://{$MELDI_HOST}` mit `tls {$MELDI_TLS_CERT} {$MELDI_TLS_KEY}`. Teil ab `encode` gleich wie in `deploy/Caddyfile` |
+| `deploy/Caddyfile.desec` | Seite `https://{$MELDI_HOSTS}` (alle Namen) mit `issuer acme` (`dir {$MELDI_ACME_CA}`, `dns desec`, Token als `{env.DESEC_TOKEN}`, `propagation_timeout 90s`). `admin off`, wie in `deploy/Caddyfile`. Teil ab `encode` gleich wie dort |
+| `deploy/beispiele/Caddyfile.desec-eigen` | Dasselbe für Nutzer mit eigenem Caddy vor Meldi (Verbindungsart „Eigener Proxy“). CI validiert es mit dem eigenen Build |
 | `<MELDI_DATA_DIR>/zertifikat.json` | `namen` (der erste ist der WLAN-Name), `desec_token`, optional `email` und `server`. Von Hand angelegt, überlebt Updates |
-| `<MELDI_DATA_DIR>/zertifikat/` | von lego: `accounts/` (ACME-Konto), `certificates/meldi.crt` (mit Zwischenzertifikat) und `meldi.key` |
-| `<MELDI_DATA_DIR>/logs/lego.log` | Ausgabe von lego |
+| `<MELDI_DATA_DIR>/caddy/certificates/<ca-verzeichnis>/<name>/<name>.crt` | Das Zertifikat (mit Zwischenzertifikat), von Caddy abgelegt. Das Startfenster liest nur die `.crt`. `<ca-verzeichnis>` leitet sich aus der ACME-URL ab wie in certmagic (`ACMEIssuer.issuerKey`): Host plus Pfad mit `-`, also `acme-v02.api.letsencrypt.org-directory` bzw. `acme-staging-v02.api.letsencrypt.org-directory`. Mit Staging liegt es so in einem anderen Ordner als das echte |
+| `<MELDI_DATA_DIR>/caddy/acme/…` | ACME-Konto von Caddy (die Konto-URI für den CAA-Eintrag, siehe [betrieb.md](betrieb.md#https-zertifikat)) |
+| `<MELDI_DATA_DIR>/logs/caddy.log` | Ausgabe von Caddy, dort stehen auch die Fehler beim Holen |
 
 Ablauf beim Start eines Einsatzes:
 
-- Bei „Lokal“ läuft `zertifikat.beim_start` gar nicht. Ohne oder mit fehlerhafter `zertifikat.json` ist „deSEC“ nicht
-  wählbar.
-- `lego --log.format text run --accept-tos --path <data>/zertifikat --dns desec --cert.name meldi --domains <name> …
-  [--email …] [--server …] --force-cert-domains --no-random-sleep --renew-days 30`, Token als `DESEC_TOKEN`.
-  `--force-cert-domains` stellt bei geänderter Namensliste neu aus, ARI bleibt an.
-- Ohne brauchbares Zertifikat (fehlt, abgelaufen, erster Name fehlt, Staging ohne Staging-Server) läuft lego vor dem
-  Start von Caddy, höchstens 180 s und abbrechbar („Ohne Zertifikat starten“, Schließen). Liegt schon ein Zertifikat
-  da, mit `--renew-force`. Klappt es nicht, startet Caddy mit der lokalen CA. lego läuft unter Windows wie Server und
-  Caddy in einem Job-Objekt, `DESEC_PROPAGATION_TIMEOUT=90` liegt klar unter jeder Zeitgrenze.
-- Mit brauchbarem Zertifikat startet Caddy sofort mit `Caddyfile.zertifikat`. Bei höchstens 30 Tagen Rest oder
-  geänderter Namensliste erneuert lego danach im Hintergrund. Weil Caddy Datei-Zertifikate nur beim Start liest,
-  startet das Startfenster Caddy nach einer Erneuerung neu (Zeitgrenze 600 s). Im laufenden Einsatz erneuert es nur
-  bei höchstens 7 Tagen Rest, höchstens einmal am Tag. Sonst startet lego gar nicht.
-- Caddy bekommt `MELDI_HOST` (erster Name, auch gegen ein gesetztes `MELDI_HOST`), `MELDI_TLS_CERT` und `MELDI_TLS_KEY`
-  (mit Schrägstrichen). `MELDI_ADRESSE` für die QR-Links wird `https://<erster Name>`.
-- Anzeige im Startfenster, im Takt neu bewertet: Gültigkeit, rot nach Ablauf, gelbe Hinweise unter 14 Tagen Rest, bei
-  einem Staging-Zertifikat, bei einem Namen, der am ELW-Rechner nicht auf eine eigene Adresse oder `127.x` auflöst
-  (Prüfung höchstens 3 s), und bei einem Zertifikat älter als 120 Tage (deSEC löscht Namen nach sechs Monaten ohne
-  Änderung).
+- Bei „Lokal“ liest das Startfenster `zertifikat.json` und den Speicher von Caddy gar nicht. Ohne oder mit fehlerhafter
+  `zertifikat.json` ist „deSEC“ nicht wählbar.
+- Caddy bekommt in seiner Umgebung `MELDI_HOST` (erster Name, auch gegen ein gesetztes `MELDI_HOST`), `MELDI_HOSTS` (alle
+  Namen, durch Leerzeichen, für die Seitenadresse), `MELDI_CADDY_DIR`, `MELDI_ACME_CA` (Let's Encrypt, mit
+  `"server": "letsencrypt-staging"` dessen Test-Server), `MELDI_EMAIL_OPTION` (leer oder `email <adresse>`, als Text
+  eingesetzt, weil ein leerer Platzhalter für die E-Mail Caddy abbrechen ließe) und `DESEC_TOKEN`. Der Server bekommt nie
+  den Token. `MELDI_ADRESSE` für die QR-Links wird `https://<erster Name>`.
+- Mit brauchbarem Zertifikat im Speicher (da, nicht abgelaufen, gilt für den ersten Namen, kein Staging bei echtem Server)
+  startet Caddy sofort mit `Caddyfile.desec`. Die Erneuerung macht Caddy selbst im Hintergrund, ohne Neustart. Fehlt es
+  oder ist es unbrauchbar, startet Caddy trotzdem mit `Caddyfile.desec` und holt es. Das Startfenster wartet höchstens 180 s
+  („Zertifikat wird geholt...“, abbrechbar mit „Ohne Zertifikat starten“ oder Schließen), bis eines im Speicher liegt,
+  und startet erst dann den Server, weil seine Adresse davon abhängt.
+- Kommt keines (Zeitgrenze, Abbruch, Caddy beendet sich), startet Caddy mit `Caddyfile` (lokale CA) und der Server mit
+  deren Adresse und Root: derselbe Rückfall wie vor E17, mit rotem Hinweis und Verweis auf `data/logs/caddy.log`.
+- Anzeige im Startfenster, im Takt neu aus dem Speicher bewertet: Gültigkeit, rot nach Ablauf, gelbe Hinweise unter 14
+  Tagen Rest (die Erneuerung klappt dann offenbar nicht), bei einem Staging-Zertifikat, bei einem Namen, der am
+  ELW-Rechner nicht auf eine eigene Adresse oder `127.x` auflöst (Prüfung höchstens 3 s), und bei einem Zertifikat älter
+  als 120 Tage (deSEC löscht Namen nach sechs Monaten ohne Änderung). Mehrere Namen: Alle stehen in der Seitenadresse,
+  Caddy holt je Name ein Zertifikat. Angezeigt wird das des ersten.
+- `data/zertifikat/` einer älteren Installation (lego) wird nicht mehr gelesen und nicht gelöscht.
+
+**Schnittstelle zum Vorbau** (E18): Meldi spricht nur HTTP auf `127.0.0.1:8000` (mit eigenem Proxy konfigurierbar).
+`Host` bleibt unverändert, `X-Forwarded-Proto` und `X-Forwarded-For` glaubt der Server nur den Adressen aus
+`--forwarded-allow-ips`, WebSockets (`/api/ws`) und Uploads bis 12 MB müssen durchgehen. Der Vorbau (Caddy, nginx,
+Traefik) liegt auf demselben oder einem anderen Rechner. Die Beispiele stehen in `deploy/beispiele/`.
 
 ---
 
@@ -642,7 +648,7 @@ Ablauf beim Start eines Einsatzes:
 | E4 | **faster-whisper `large-v3-turbo`, int8, CPU** | Mit echter Stimme deutlich genauer als kleinere Modelle, ~3 s pro Meldung bei 8 Threads (siehe Messung) | Kleinere Whisper-Modelle (mehr Fehler), `large-v3` (nicht genauer, 50 % langsamer), andere Engines (schwächer bei Fachbegriffen) |
 | E5 | **Python/FastAPI + SQLite** | Whisper-Ökosystem in Python; SQLite ohne Serverbetrieb, eine Datei, WAL reicht für einen ELW | PostgreSQL (Betriebsaufwand), Node-Backend (Whisper-Anbindung umständlich) |
 | E6 | **Kein Docker**, Start über das Startfenster | Office-PC mit Windows; der Server soll genau so lange laufen, wie das Fenster offen ist | Docker Compose; Windows-Dienste (laufen ohne Fenster weiter) |
-| E7 | **Caddy** als TLS-Proxy | Eine Datei, lokale CA eingebaut, nimmt ein Zertifikat auch als Datei (E15), läuft unter Windows | nginx (Zertifikatsverwaltung manuell), TLS in uvicorn |
+| E7 | **Caddy** als TLS-Proxy | Eine Datei, lokale CA eingebaut, holt Zertifikate selbst (E17), läuft unter Windows | nginx (Zertifikatsverwaltung manuell), TLS in uvicorn |
 | E8 | **Vue 3 ohne UI-Framework** | Kleine Bundles für Handys, keine externen Ressourcen, wenig Abhängigkeiten | React/Komponentenbibliotheken |
 | E9 | **Serverzeit maßgeblich**, Handyzeit informativ | Handyuhren weichen ab; eine Zeitquelle für die Dokumentation | Handyzeit als Erfassungszeit |
 | E10 | **Audit append-only** statt Überschreiben | Nachvollziehbarkeit: jede Änderung mit alt/neu und Name | Nur „zuletzt geändert“ |
@@ -650,8 +656,10 @@ Ablauf beim Start eines Einsatzes:
 | E12 | **Datenbank lokal, Ablage auf der NAS** | SQLite im WAL-Modus braucht ein lokales Laufwerk; die lesbare Einsatzakte gehört auf die NAS | Datenbank auf der NAS |
 | E13 | **Ablage ohne Puffer** | Die NAS steht per Kabel neben dem Rechner; bei Ausfall wird ein lokaler Einsatz geöffnet | Erst lokal sichern, dann auf die NAS übertragen |
 | E14 | **Zugang per QR-Code je Einsatz und Rolle** | Nichts zu merken oder zu verwalten, Codes verfallen mit dem Einsatz, das ELW gibt sie aus und kann sie ersetzen. Funktioniert ohne Benutzerliste auch mit Kräften anderer Wehren | PIN je Benutzer (bis Phase 4, Benutzerverwaltung nötig), freie Rollenwahl ohne Prüfung (Phase 5) |
-| E15 | **lego mit Datei-Zertifikat** statt Caddy-Build mit DNS-Modul | Das offizielle Caddy-Release enthält kein deSEC-Modul. Ein eigenes Build mit `xcaddy` bräuchte Go und ließe sich nicht als offizielles Release mit fester Prüfsumme in `WERKZEUGE` halten. lego (Provider `desec`) kommt wie Caddy und uv als offizielles Release mit Prüfsumme ins Paket. Nur lego sieht den deSEC-Token. Preis: Caddy liest Datei-Zertifikate nur beim Start, nach einer Erneuerung startet das Startfenster Caddy neu | Caddy mit DNS-Modul (`xcaddy` oder Download mit Plugin von caddyserver.com), Challenge per `http-01`/`tls-alpn-01` (offener Port, im ELW-WLAN von außen nicht erreichbar) |
+| E15 | **lego mit Datei-Zertifikat** statt Caddy-Build mit DNS-Modul. **Ersetzt durch E17.** | Das offizielle Caddy-Release enthält kein deSEC-Modul. Ein eigenes Build mit `xcaddy` bräuchte Go und ließe sich nicht als offizielles Release mit fester Prüfsumme in `WERKZEUGE` halten. lego (Provider `desec`) kommt wie Caddy und uv als offizielles Release mit Prüfsumme ins Paket. Nur lego sieht den deSEC-Token. Preis: Caddy liest Datei-Zertifikate nur beim Start, nach einer Erneuerung startet das Startfenster Caddy neu | Caddy mit DNS-Modul (`xcaddy` oder Download mit Plugin von caddyserver.com), Challenge per `http-01`/`tls-alpn-01` (offener Port, im ELW-WLAN von außen nicht erreichbar) |
 | E16 | **Verbindungsart im Startfenster, ELW-Rechner über `localhost`** | Ohne Internet bleibt nur die lokale CA. Damit sie nicht lästig ist: CA im Datenordner statt im Benutzerprofil (sonst je Benutzer, Rechner oder Startart eine neue CA mit gleichem Namen, Firefox meldet dann `SEC_ERROR_BAD_SIGNATURE`), Root per QR-Code auf die Handys, der ELW-Rechner braucht über `localhost` gar keins | Reines HTTP für die Handys (kein Mikrofon, kein Service Worker, Klartext im WLAN), `https://localhost` am ELW-Rechner mit `hosts`-Eintrag |
+| E17 | **Caddy mit deSEC-Modul, eigener Build** statt lego (ersetzt E15) | Caddy holt und erneuert das Zertifikat selbst, ohne Neustart, und bedient ohne Internet mit dem vorhandenen weiter. Das spart den Großteil von `starter/zertifikat.py` (lego-Prozess, Zeitgrenzen, Erneuerung, Neustart). Der Build (`deploy/caddy/`, Versionen in `go.mod`/`go.sum`, CI-Job `Caddy-Build`, Dependabot `gomod`) bleibt nachprüfbar. Der Token steht nur in der Umgebung von Caddy, im Caddyfile als `{env.DESEC_TOKEN}` (das Modul ersetzt ihn erst in `Provision`, nicht schon beim Einlesen), und Caddy läuft mit `admin off`. Nur Let's Encrypt als Aussteller | lego (zusätzlicher Prozess, eigener Zeitplan, Neustart nach Erneuerung), Download von caddyserver.com mit Plugin (keine feste Prüfsumme, Version nicht in unserem Repository), Rückfall-Aussteller `tls internal` unter dem deSEC-Namen (ohne Internet lösen die Handys den Namen nicht auf, Warnungen ohne erkennbaren Grund verwirren) |
+| E18 | **Schnittstelle zum Vorbau:** Meldi spricht nur HTTP, HTTPS macht ein Vorbau nach der üblichen Reverse-Proxy-Konvention | Wer schon einen Proxy hat (Caddy, nginx, Traefik, NAS), betreibt Meldi ohne unseren. Vertrag: `Host` durchreichen, `X-Forwarded-*` nur von den erlaubten Adressen (`--forwarded-allow-ips`, nie `*`), WebSockets, 12 MB Upload. Öffentliche Adresse und Lauschadresse aus `einstellungen.json` | Eigene TLS-Schicht in uvicorn, ein auf Caddy festgelegter Betrieb |
 
 ---
 
@@ -662,8 +670,8 @@ Ablauf beim Start eines Einsatzes:
 | Fachbegriffe/Dialekt schlecht erkannt | Melder müssen mehr tippen | Echte Aufnahmen sammeln, Vokabular erweitern, ggf. Fine-Tuning |
 | ELW-Rechner langsamer als gemessen | Wartezeit > 5 s | Auf Zielhardware messen (≥ 8 Threads); Auslastung der Spracherkennung auf der Statusseite sichtbar |
 | Ähnlich klingende Empfänger (Einsatzleitwagen ↔ Einsatzleiter) | Falscher Empfänger übernommen | Melder sieht Ergebnis vor dem Senden; Sprachregelung „ELW“; ggf. höhere Schwelle |
-| HTTPS mit Privathandys | Ohne vertrautes Zertifikat kein Mikrofon | Let's Encrypt über deSEC (E15). Schlägt das Holen fehl, Rückfall auf die lokale CA mit roter Meldung im Startfenster |
-| Zertifikat oder Name verfällt | Startet der ELW-Rechner lange nicht mit Internet, läuft das Zertifikat ab (Let's Encrypt verkürzt bis 2028 auf 45 Tage), und deSEC löscht den Namen nach sechs Monaten ohne Änderung | Erneuerung bei jedem Start ab 30 Tagen Rest, gelbe Hinweise im Startfenster, Warnmail von deSEC an ein gelesenes Funktionspostfach |
+| HTTPS mit Privathandys | Ohne vertrautes Zertifikat kein Mikrofon | Let's Encrypt über deSEC (E17). Schlägt das Holen fehl, Rückfall auf die lokale CA mit roter Meldung im Startfenster |
+| Zertifikat oder Name verfällt | Startet der ELW-Rechner lange nicht mit Internet, läuft das Zertifikat ab (Let's Encrypt verkürzt bis 2028 auf 45 Tage), und deSEC löscht den Namen nach sechs Monaten ohne Änderung | Caddy erneuert ab einem Drittel Restlaufzeit selbst, gelbe Hinweise im Startfenster, Warnmail von deSEC an ein gelesenes Funktionspostfach |
 | Einsatz ohne Internet | Die Handys lösen den Namen bei deSEC nicht auf | Lokaler DNS-Eintrag im Router, sonst offen (Roadmap) |
 | Caddy-Konfiguration und Windows-Skripte noch nicht auf Zielsystem getestet | Inbetriebnahme hakt | Test auf ELW-Rechner (Roadmap) |
 | Weitergegebener QR-Code | Wer ein Foto des Codes hat, kommt bis zum Einsatzende hinein; Namen sind nicht geprüft | Kurzanleitung: nicht per Messenger, Ausdrucke vernichten. ELW prüft „Angemeldet“ und ersetzt den Code bei Verdacht |

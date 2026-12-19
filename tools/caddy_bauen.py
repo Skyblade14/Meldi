@@ -8,7 +8,8 @@ Quelle ist das Go-Modul `deploy/caddy/` (Versionen in go.mod, Prüfsummen in go.
 `caddy` im PATH). Daneben liegt `caddy-lizenzen-<system>.txt` mit den Lizenztexten aller eingebundenen Go-Module und
 von Go selbst (die Lizenzen verlangen sie bei der Weitergabe des Programms). Fehlt einem Modul die Lizenzdatei, bricht
 der Bau ab. Danach wird geprüft, dass das deSEC-Modul im Programm steckt. Mit `--validiere` prüft es zusätzlich
-beide Caddyfiles mit der Umgebung des Startfensters (nur, wenn sich das Programm hier ausführen lässt).
+beide Caddyfiles mit der Umgebung des Startfensters und das Beispiel für einen eigenen Caddy (nur, wenn sich das
+Programm hier ausführen lässt).
 
 Go wird nie nachgeladen (`GOTOOLCHAIN=local`): Eine Toolchain, die der Build still aus dem Netz holt, wäre ein
 zusätzlicher unbemerkter Bezug. In CI liefert `setup-go` das neueste Go der Linie aus den Workflows, lokal muss `go`
@@ -32,7 +33,9 @@ from paket import caddy_pruefumgebung  # noqa: E402
 
 GO_MODUL = ROOT / "deploy" / "caddy"
 AUSGABE_ORDNER = ROOT / "deploy" / "bin"
-CADDYFILES = ("Caddyfile", "Caddyfile.zertifikat")
+CADDYFILES = ("Caddyfile", "Caddyfile.desec")
+# Beispiele für Nutzer mit eigenem Caddy. Sie brauchen nichts vom Startfenster, nur das deSEC-Modul.
+BEISPIELE = ("beispiele/Caddyfile.desec-eigen",)
 MODUL = "dns.providers.desec"
 GO_PAKET = "github.com/caddy-dns/desec"
 LIZENZ_DATEIEN = ("LICENSE", "LICENCE", "COPYING", "NOTICE")  # Anfang des Dateinamens, Groß-/Kleinschreibung egal
@@ -180,37 +183,18 @@ def pruefe_modul(go: str, ziel: Ziel, ausgabe: Path) -> None:
     print(f"{ausgabe.name}: {MODUL} vorhanden")
 
 
-def erzeuge_testzertifikat(ordner: Path, name: str) -> tuple[Path, Path]:
-    """Wertloses Zertifikat, nur damit `caddy validate` die Zertifikatsdateien laden kann. Braucht openssl."""
-    openssl = shutil.which("openssl")
-    if openssl is None:
-        raise SystemExit("openssl nicht gefunden, das Testzertifikat für die Prüfung der Caddyfiles fehlt")
-    crt, key = ordner / "test.crt", ordner / "test.key"
-    ergebnis = subprocess.run(
-        [openssl, "req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes", "-days", "1",
-         "-subj", f"/CN={name}", "-keyout", str(key), "-out", str(crt)],
-        capture_output=True, text=True,
-    )
-    if ergebnis.returncode != 0:
-        raise SystemExit(f"openssl konnte das Testzertifikat nicht erzeugen (Code {ergebnis.returncode}):\n"
-                         f"{ergebnis.stderr.strip()}")
-    return crt, key
-
-
 def validiere_caddyfiles(caddy: Path, deploy: Path = ROOT / "deploy") -> None:
-    """Beide Caddyfiles mit der Umgebung, die das Startfenster Caddy mitgibt. Ohne Umgebung muss es scheitern,
-    sonst prüfte der Aufruf nichts."""
+    """Die Caddyfiles mit der Umgebung, die das Startfenster Caddy mitgibt. Ohne Umgebung muss es scheitern, sonst prüfte
+    der Aufruf nichts. Die Beispiele stehen für sich und brauchen keine Umgebung, nur das deSEC-Modul."""
     with tempfile.TemporaryDirectory(prefix="meldi-caddy-") as tmp:
-        ordner = Path(tmp)
-        crt, key = erzeuge_testzertifikat(ordner, "192.168.8.10")
-        umgebung = caddy_pruefumgebung(ordner / "caddy", zertifikat=(crt, key))
+        umgebung = caddy_pruefumgebung(Path(tmp) / "caddy", desec=True)
         leer = {k: v for k, v in os.environ.items() if not k.startswith(("MELDI_", "DESEC_"))}
-        for name in CADDYFILES:
+        for name in (*CADDYFILES, *BEISPIELE):
             kommando = [str(caddy), "validate", "--adapter", "caddyfile", "--config", str(deploy / name)]
             ok = subprocess.run(kommando, env=umgebung, capture_output=True, text=True)
             if ok.returncode != 0:
                 raise SystemExit(f"{name}: caddy validate schlägt fehl:\n{ok.stderr.strip()}")
-            if subprocess.run(kommando, env=leer, capture_output=True).returncode == 0:
+            if name in CADDYFILES and subprocess.run(kommando, env=leer, capture_output=True).returncode == 0:
                 raise SystemExit(f"{name}: validiert auch ohne die Umgebung des Startfensters, die Prüfung ist leer")
             print(f"{name}: gültig")
 

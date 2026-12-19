@@ -10,8 +10,8 @@
 # werden: Die ELW-Ansicht zeigt dafür unter „Zugang“ einen QR-Code, der auf /zertifikat zeigt (siehe docs/betrieb.md).
 # Der ELW-Rechner selbst braucht es nicht, er geht über http://localhost:8000.
 #
-# Mit einem echten Zertifikat (deSEC und lego, `zertifikat.json` im Datenordner) startet das Startfenster Caddy
-# stattdessen mit `Caddyfile.zertifikat`. Den Teil ab `encode` in beiden Dateien gleich halten.
+# Mit einem echten Zertifikat (deSEC, `zertifikat.json` im Datenordner) startet das Startfenster Caddy
+# stattdessen mit `Caddyfile.desec`. Den Teil ab `encode` in beiden Dateien gleich halten.
 
 {
 	# Anführungszeichen: Ein Pfad mit Leerzeichen bliebe sonst nicht ein Wert.
@@ -20,6 +20,9 @@
 	skip_install_trust
 	# Sonst schreibt Caddy beim Start `autosave.json` in sein Profil, außerhalb des Datenordners.
 	persist_config off
+	# Meldi braucht die Verwaltungsschnittstelle nicht (das Startfenster beendet Caddy als Kindprozess). Ohne sie kann
+	# kein lokaler Prozess die Konfiguration über localhost:2019 lesen oder ändern.
+	admin off
 	# Wer per IP zugreift, sendet keinen Servernamen (SNI) – dann dieses Zertifikat nehmen.
 	default_sni {$MELDI_HOST:localhost}
 }

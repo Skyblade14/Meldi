@@ -240,11 +240,11 @@ def test_ohne_vorbau_lehnt_stern_beim_start_ab(tmp_path, ohne_vorbau):
         p.dienste_fuer(tmp_path, _auftrag(tmp_path))
 
 
-def test_ohne_vorbau_gibt_es_weder_lego_noch_lokale_ca(tmp_path, ohne_vorbau):
+def test_ohne_vorbau_gibt_es_weder_desec_noch_lokale_ca(tmp_path, ohne_vorbau):
     (tmp_path / "zertifikat.json").write_text(json.dumps({"namen": ["x"], "desec_token": "t"}), encoding="utf-8")
-    d = p.dienste_fuer(tmp_path, _auftrag(tmp_path), lego=[sys.executable, "-c", "raise SystemExit('lego gestartet')"])
+    d = p.dienste_fuer(tmp_path, _auftrag(tmp_path))
     assert d.zertifikat is None and d.ca_root is None and "MELDI_CA_ROOT" not in d.server.befehl.umgebung
-    assert not (tmp_path / "logs" / "lego.log").exists() and not (tmp_path / "caddy").exists()
+    assert d.caddy is None and d.rueckfall is None and not (tmp_path / "caddy").exists()
 
 
 def test_ohne_vorbau_laeuft_der_server_ohne_caddy_hinweis(tmp_path, ohne_vorbau):

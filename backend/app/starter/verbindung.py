@@ -129,7 +129,7 @@ def erklaerung(art: Verbindung, desec_gesperrt: str | None = None) -> str:
 
 
 def caddy_dir(data_dir: Path) -> Path:
-    return data_dir / "caddy"
+    return zertifikat.caddy_dir(data_dir)  # dort liest `zertifikat` auch Caddys Zertifikatsspeicher
 
 
 def ca_ordner(data_dir: Path) -> Path:

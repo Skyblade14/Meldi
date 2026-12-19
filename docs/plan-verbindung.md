@@ -1,5 +1,8 @@
 # Umsetzungsplan: Verbindungsart im Startfenster (lokal oder deSEC)
 
+> **Teilweise überholt:** Das Zertifikat holt seit [plan-vorbau.md](plan-vorbau.md) (E17 in `architecture.md`) Caddy selbst. Die Stellen
+> zu lego beschreiben den früheren Stand und bleiben als Verlauf stehen.
+
 Stand: 17.12.2026 · Für die Umsetzung in einer neuen Session. Vorher `CLAUDE.md` lesen. Alle Regeln gelten unverändert.
 
 Ein Branch, ein Pull Request. Vor dem Merge `python tools/regression.py voll`.

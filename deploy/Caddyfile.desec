@@ -1,0 +1,57 @@
+# Meldi – HTTPS-Reverse-Proxy mit echtem Zertifikat für den WLAN-Namen (Let's Encrypt über deSEC, DNS-01).
+#
+# Caddy holt und erneuert das Zertifikat selbst, mit dem Modul caddy-dns/desec aus dem eigenen Build
+# (`tools/caddy_bauen.py`). Das Startfenster startet Caddy mit dieser Datei, sobald es eine `zertifikat.json` gibt
+# und deSEC gewählt ist. Kommt innerhalb der Zeitgrenze kein Zertifikat zustande, nimmt es `Caddyfile` mit der
+# lokalen Zertifizierungsstelle.
+#
+# Umgebung (setzt das Startfenster, nur für Caddy):
+#   MELDI_HOST         = erster Name aus `zertifikat.json`, z.B. meldi.<name>.dedyn.io
+#   MELDI_HOSTS        = alle Namen aus `zertifikat.json`, durch Leerzeichen getrennt (der erste wie MELDI_HOST)
+#   MELDI_CADDY_DIR    = Ordner für die Daten von Caddy, im Betrieb `data/caddy` im Datenordner
+#   MELDI_ACME_CA      = ACME-Verzeichnis: Let's Encrypt oder dessen Staging-Server
+#   MELDI_EMAIL_OPTION = leer oder `email <adresse>` (nur wenn in `zertifikat.json` gesetzt)
+#   DESEC_TOKEN        = deSEC-Token, nur hier und nur für Caddy
+#
+# Der Token steht nur als Platzhalter `env.DESEC_TOKEN` (geschweifte Klammern wie unten): Das Modul ersetzt ihn erst
+# beim Start des Moduls. Die Schreibweise mit Dollarzeichen setzte ihn schon beim Einlesen in die Konfiguration ein.
+#
+# Der ELW-Rechner geht über http://localhost:8000 und braucht weder Zertifikat noch Caddy.
+# Den Teil ab `(meldi)` gleich halten wie in `Caddyfile`.
+
+{
+	# Caddy soll auch hier nichts im Benutzerprofil ablegen und nichts ins System eintragen.
+	# Anführungszeichen: Ein Pfad mit Leerzeichen bliebe sonst nicht ein Wert.
+	storage file_system "{$MELDI_CADDY_DIR}"
+	skip_install_trust
+	# Sonst schreibt Caddy beim Start `autosave.json` in sein Profil, außerhalb des Datenordners.
+	persist_config off
+	# Meldi braucht die Verwaltungsschnittstelle nicht (das Startfenster beendet Caddy als Kindprozess). Ohne sie kann
+	# kein lokaler Prozess die Konfiguration über localhost:2019 lesen oder ändern.
+	admin off
+	# Wer per IP zugreift, sendet keinen Servernamen (SNI) – dann dieses Zertifikat nehmen.
+	default_sni {$MELDI_HOST}
+	{$MELDI_EMAIL_OPTION:}
+}
+
+(meldi) {
+	encode gzip
+	request_body {
+		max_size 12MB
+	}
+	reverse_proxy 127.0.0.1:8000
+}
+
+https://{$MELDI_HOSTS} {
+	tls {
+		issuer acme {
+			dir {$MELDI_ACME_CA}
+			dns desec {
+				token {env.DESEC_TOKEN}
+			}
+			# Wie lange auf den TXT-Eintrag bei deSEC gewartet wird (Issue caddy-dns/desec#14).
+			propagation_timeout 90s
+		}
+	}
+	import meldi
+}
