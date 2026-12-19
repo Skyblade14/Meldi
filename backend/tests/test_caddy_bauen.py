@@ -2,6 +2,7 @@
 im CI-Job `Caddy-Build`."""
 
 import importlib.util
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -290,13 +291,22 @@ def test_main_baut_prueft_und_validiert_in_dieser_reihenfolge(monkeypatch, tmp_p
 # --- Das Go-Modul und die Verdrahtung in CI und Dependabot ---
 
 
+def _modulversion(go_mod: str, modul: str) -> str:
+    """Version aus der require-Zeile, nur Releases (vX.Y.Z), keine Pseudo-Versionen oder Vorabversionen."""
+    treffer = re.search(rf"^\s*{re.escape(modul)} (v\d+\.\d+\.\d+)(?: // indirect)?$", go_mod, re.MULTILINE)
+    assert treffer, f"{modul} fehlt in go.mod oder hat keine Release-Version"
+    return treffer.group(1)
+
+
 def test_go_modul_pinnt_caddy_und_das_desec_modul():
+    # Keine feste Nummer: Dependabot hebt die Versionen an (Gruppe caddy), der Test darf das nicht blockieren.
     modul = PROJECT_DIR / "deploy" / "caddy"
     go_mod = (modul / "go.mod").read_text(encoding="utf-8")
-    assert "github.com/caddy-dns/desec v1.1.1" in go_mod and "github.com/caddyserver/caddy/v2 v2.11.7" in go_mod
+    assert "replace " not in go_mod, "kein replace, sonst baut CI etwas anderes als das veröffentlichte Modul"
     assert any(z.startswith("go 1.") and z.count(".") == 2 for z in go_mod.splitlines()), "go-Zeile ohne Patchversion"
     go_sum = (modul / "go.sum").read_text(encoding="utf-8")
-    assert "github.com/caddy-dns/desec v1.1.1 h1:" in go_sum and "github.com/libdns/desec v1.1.1 h1:" in go_sum
+    for name in ("github.com/caddyserver/caddy/v2", "github.com/caddy-dns/desec", "github.com/libdns/desec"):
+        assert f"{name} {_modulversion(go_mod, name)} h1:" in go_sum, f"go.sum passt nicht zu go.mod ({name})"
     quelle = (modul / "main.go").read_text(encoding="utf-8")
     assert "caddycmd.Main()" in quelle
     assert '_ "github.com/caddyserver/caddy/v2/modules/standard"' in quelle and '_ "github.com/caddy-dns/desec"' in quelle
@@ -345,3 +355,5 @@ def test_dependabot_pflegt_das_go_modul_gruppiert_und_mit_wartezeit():
     eintrag = eintrag.split("  - package-ecosystem:")[0]
     assert "directory: /deploy/caddy" in eintrag and "interval: monthly" in eintrag
     assert "default-days: 7" in eintrag and "caddy:" in eintrag and "Handtest" in zeilen
+    # Sicherheitsupdates ignorieren die normale Gruppe, ohne eigene Gruppe kommt je Abhängigkeit ein PR.
+    assert "caddy-sicherheit:" in eintrag and "applies-to: security-updates" in eintrag

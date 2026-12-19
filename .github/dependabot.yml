@@ -72,3 +72,7 @@ updates:
     groups:
       caddy:
         patterns: ["*"]
+      # Sicherheitsupdates indirekter Abhängigkeiten (Dependabot-Warnungen) gesammelt in einem PR statt einzeln
+      caddy-sicherheit:
+        applies-to: security-updates
+        patterns: ["*"]
