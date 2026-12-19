@@ -112,8 +112,8 @@ Ausgearbeitet im [Umsetzungsplan, Teil B](plan-zugang-zertifikat.md#teil-b-zerti
 - Ein Konto bei deSEC für die Feuerwehr, ein Name unter `dedyn.io`. Meldi nutzt Subdomains wie
   `meldi.<name>.dedyn.io`. Den echten Namen nie ins Repository schreiben, `tools/leak_check.py` lehnt jeden Namen unter
   `dedyn.io` außer Platzhaltern ab.
-- Das Zertifikat holt `lego` (offizielles Release mit Prüfsumme, Provider `desec`) per DNS-Challenge beim Start des
-  Startfensters. Caddy liest es als Datei. Der deSEC-Token ist auf die Challenge beschränkt.
+- Das Zertifikat holt Caddy selbst (eigener Build mit dem Modul `caddy-dns/desec`, E17) per DNS-Challenge und erneuert
+  es im Betrieb. Der deSEC-Token ist auf die Challenge beschränkt.
 - **CAA-Eintrag:** nur Let's Encrypt, nur das eigene ACME-Konto, nur `dns-01` (Abschnitt 3).
 - **Verfall:** Namen, die sechs Monate lang nicht geändert werden, löscht deSEC nach Warnung per E-Mail. Jede
   Zertifikatserneuerung zählt als Änderung.

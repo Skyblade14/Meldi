@@ -142,24 +142,23 @@ def test_ausfuehrbar_nur_auf_gleichem_system(monkeypatch, system, maschine, ziel
 
 def test_validieren_nimmt_die_umgebung_des_startfensters_und_prueft_dass_ohne_sie_nichts_geht(monkeypatch, tmp_path):
     def antwort(kommando, kwargs):
-        # Wie Caddy: gültig nur mit den Variablen des Startfensters
-        return (0 if {"MELDI_HOST", "MELDI_CADDY_DIR"} <= kwargs["env"].keys() else 1, "", "Fehler")
+        # Wie Caddy: gültig nur mit den Variablen des Startfensters. Das Beispiel braucht keine.
+        beispiel = "beispiele" in kommando[-1]
+        return (0 if beispiel or {"MELDI_HOST", "MELDI_CADDY_DIR"} <= kwargs["env"].keys() else 1, "", "Fehler")
 
     lauf = Aufrufe(antwort)
     monkeypatch.setattr(cb.subprocess, "run", lauf)
-    monkeypatch.setattr(cb, "erzeuge_testzertifikat", lambda ordner, name: (ordner / "a.crt", ordner / "a.key"))
     monkeypatch.setenv("MELDI_HOST", "nicht-hier")  # aus der Umgebung des Aufrufers darf nichts durchschlagen
     cb.validiere_caddyfiles(tmp_path / "caddy", tmp_path)
     mit = [(k, kw["env"]) for k, kw in lauf.aufrufe if "MELDI_HOST" in kw["env"]]
-    assert [Path(k[-1]).name for k, _ in mit] == list(cb.CADDYFILES)
+    assert [Path(k[-1]).name for k, _ in mit] == [*cb.CADDYFILES, *(Path(b).name for b in cb.BEISPIELE)]
     assert all(k[1:4] == ["validate", "--adapter", "caddyfile"] for k, _ in mit)
-    assert all(env["MELDI_HOST"] == "192.168.8.10" and env["MELDI_TLS_CERT"].endswith("a.crt") for _, env in mit)
-    assert len(lauf.aufrufe) == 2 * len(cb.CADDYFILES)
+    assert all(env["MELDI_HOST"] == "meldi.beispiel.dedyn.io" and env["DESEC_TOKEN"] for _, env in mit)
+    assert len(lauf.aufrufe) == len(cb.CADDYFILES) * 2 + len(cb.BEISPIELE)  # Beispiele nur mit, die Caddyfiles auch ohne
 
 
 def test_ungueltiges_caddyfile_bricht_ab(monkeypatch, tmp_path):
     monkeypatch.setattr(cb.subprocess, "run", Aufrufe(lambda *_: (1, "", "Caddyfile:3: unbekannt")))
-    monkeypatch.setattr(cb, "erzeuge_testzertifikat", lambda ordner, name: (ordner / "a.crt", ordner / "a.key"))
     with pytest.raises(SystemExit, match=r"(?s)Caddyfile: caddy validate schlägt fehl.*unbekannt"):
         cb.validiere_caddyfiles(tmp_path / "caddy", tmp_path)
 
@@ -167,22 +166,21 @@ def test_ungueltiges_caddyfile_bricht_ab(monkeypatch, tmp_path):
 def test_leere_validierung_wird_erkannt(monkeypatch, tmp_path):
     """Validiert Caddy auch ohne Umgebung, prüft der Aufruf nichts und darf nicht als grün gelten."""
     monkeypatch.setattr(cb.subprocess, "run", Aufrufe(lambda *_: (0, "", "")))
-    monkeypatch.setattr(cb, "erzeuge_testzertifikat", lambda ordner, name: (ordner / "a.crt", ordner / "a.key"))
     with pytest.raises(SystemExit, match="Prüfung ist leer"):
         cb.validiere_caddyfiles(tmp_path / "caddy", tmp_path)
 
 
-def test_testzertifikat_braucht_openssl(monkeypatch, tmp_path):
-    monkeypatch.setattr(cb.shutil, "which", lambda _: None)
-    with pytest.raises(SystemExit, match="openssl nicht gefunden"):
-        cb.erzeuge_testzertifikat(tmp_path, "x")
+def test_das_beispiel_fuer_einen_eigenen_caddy_wird_mit_geprueft(monkeypatch, tmp_path):
+    def antwort(kommando, kwargs):
+        if "beispiele" in kommando[-1]:
+            return 1, "", "kaputt"
+        return (0 if "MELDI_HOST" in kwargs["env"] else 1), "", ""
 
-
-def test_fehlgeschlagenes_openssl_bricht_mit_dessen_meldung_ab(monkeypatch, tmp_path):
-    monkeypatch.setattr(cb.shutil, "which", lambda _: "/usr/bin/openssl")
-    monkeypatch.setattr(cb.subprocess, "run", Aufrufe(lambda *_: (1, "", "unknown option -pkeyopt")))
-    with pytest.raises(SystemExit, match=r"(?s)openssl konnte.*unknown option"):
-        cb.erzeuge_testzertifikat(tmp_path, "x")
+    lauf = Aufrufe(antwort)
+    monkeypatch.setattr(cb.subprocess, "run", lauf)
+    with pytest.raises(SystemExit, match=r"Caddyfile.desec-eigen: caddy validate schlägt fehl"):
+        cb.validiere_caddyfiles(tmp_path / "caddy", tmp_path)
+    assert (cb.ROOT / "deploy" / cb.BEISPIELE[0]).is_file() and (cb.ROOT / "deploy" / "Caddyfile.desec").is_file()
 
 
 # --- Lizenztexte der eingebundenen Module ---

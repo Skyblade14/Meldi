@@ -1,18 +1,16 @@
-"""Zertifikat für den WLAN-Namen über deSEC und lego, ohne Oberfläche.
+"""Zertifikat für den WLAN-Namen über deSEC, geholt und erneuert von Caddy, ohne Oberfläche.
 
-lego spricht mit Let's Encrypt und deSEC (DNS-01, kein offener Port). Das ist die dokumentierte Ausnahme
-„Zertifikatserneuerung“ ohne Einsatzdaten. Der deSEC-Token steht nur in `zertifikat.json` im Datenordner und in der
-Umgebung des lego-Prozesses, nie auf der Kommandozeile, im Log oder bei Server und Caddy.
+Caddy (eigener Build mit dem Modul caddy-dns/desec) spricht mit Let's Encrypt und deSEC (DNS-01, kein offener Port).
+Das ist die dokumentierte Ausnahme „Zertifikatserneuerung“ ohne Einsatzdaten. Der deSEC-Token steht nur in
+`zertifikat.json` im Datenordner und in der Umgebung von Caddy, nie auf der Kommandozeile, im Log oder beim Server.
+Das Startfenster liest nur, was Caddy in seinem Speicher (`data/caddy/`) ablegt, und entscheidet daraus über Start
+und Rückfall auf die lokale Zertifizierungsstelle.
 """
 
 import json
 import logging
-import os
 import re
-import shutil
 import socket
-import subprocess
-import sys
 import threading
 import time
 from collections.abc import Callable
@@ -20,35 +18,23 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from cryptography import x509
 
-from app.config import PROJECT_DIR
-from app.starter.job import Job
-
 log = logging.getLogger("meldi.starter")
 
-WINDOWS = sys.platform == "win32"
 EINSTELLUNGEN_DATEI = "zertifikat.json"
 TOKEN_VARIABLE = "DESEC_TOKEN"
-# Wie prozesse.STARTER_TOKEN. Hier ausgeschrieben, weil prozesse dieses Modul importiert.
-_STARTER_TOKEN = "MELDI_STARTER_TOKEN"
-# Ohne Internet hängt lego lange in Wiederholungen. Vor dem Start wartet jemand am Fenster (und kann abbrechen),
-# nach dem Start im Hintergrund niemand.
+ACME_PRODUKTION = "https://acme-v02.api.letsencrypt.org/directory"
+ACME_STAGING = "https://acme-staging-v02.api.letsencrypt.org/directory"
+# So lange wartet das Startfenster nach dem Start von Caddy auf das erste Zertifikat. Ohne Internet käme es nie, vor dem
+# Start wartet jemand am Fenster und kann abbrechen. Caddy selbst gibt nach 90 s Wartezeit auf die DNS-Ausbreitung auf
+# und versucht es später erneut.
 ZEITGRENZE_START = 180
-ZEITGRENZE_HINTERGRUND = 600
-# So lange wartet lego, bis deSEC den TXT-Eintrag ausliefert. Klar unter jeder Zeitgrenze, damit lego selbst mit
-# einer Meldung aufgibt, statt abgeschossen zu werden.
-PROPAGATION_TIMEOUT = 90
 DNS_ZEITGRENZE = 3  # offline kann die Namensauflösung unter Windows Sekunden hängen
-# Let's Encrypt verkürzt die Laufzeit bis 2028 schrittweise auf 45 Tage. Der ELW-Rechner läuft unregelmäßig, deshalb
-# früh erneuern. Dieselbe Zahl entscheidet, ob lego überhaupt starten muss.
-ERNEUERN_TAGE = 30
+# Caddy erneuert ab einem Drittel Restlaufzeit. Bleiben weniger als 14 Tage, klappt die Erneuerung offenbar nicht.
 WARNEN_TAGE = 14
-# Im laufenden Einsatz kostet ein Neustart von Caddy die Handys kurz die Verbindung. Deshalb dort nur kurz vor dem
-# Ablauf erneuern, höchstens einmal je VERSUCH_ABSTAND.
-NOTFALL_TAGE = 7
-VERSUCH_ABSTAND = timedelta(days=1)
 _WARTE_TAKT = 0.2  # so schnell greifen Abbruch und Zeitgrenze
 # deSEC löscht Namen nach sechs Monaten ohne Änderung, nach einer Warnmail mit vier Wochen Frist. Jede Erneuerung
 # ändert den `_acme-challenge`-Eintrag und hält den Namen am Leben.
@@ -56,8 +42,11 @@ DESEC_HINWEIS_TAGE = 120
 
 _LABEL = r"(?!-)[a-z0-9-]{1,63}(?<!-)"
 _DNS_NAME = re.compile(rf"{_LABEL}(?:\.{_LABEL})+")
-_EMAIL = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")
-_SERVER = re.compile(r"[a-z0-9-]+|https://\S+")  # Kurzname wie `letsencrypt-staging` oder URL
+# Eng gefasst, weil die Adresse als Text in die Konfiguration von Caddy eingesetzt wird (`MELDI_EMAIL_OPTION`).
+_EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
+_PFAD = re.compile(r"[A-Za-z0-9._~/-]*")
+_IP = re.compile(r"\d{1,3}(?:\.\d{1,3}){3}")
+_KURZNAMEN = {"letsencrypt": ACME_PRODUKTION, "letsencrypt-staging": ACME_STAGING}
 
 Resolver = Callable[[str], tuple[str, list[str], list[str]]]
 
@@ -81,6 +70,13 @@ class Einstellungen:
     def staging(self) -> bool:
         return self.server is not None and "staging" in self.server.lower()
 
+    @property
+    def acme_ca(self) -> str:
+        """Das ACME-Verzeichnis, das Caddy nimmt: Let's Encrypt, mit Staging dessen Test-Server."""
+        if self.server is None:
+            return ACME_PRODUKTION
+        return _KURZNAMEN.get(self.server, self.server)
+
 
 @dataclass(frozen=True)
 class Zertifikatsdaten:
@@ -91,16 +87,9 @@ class Zertifikatsdaten:
 
 
 @dataclass(frozen=True)
-class Ergebnis:
-    erfolgreich: bool
-    meldung: str
-
-
-@dataclass(frozen=True)
 class Lage:
     brauchbar: bool  # Caddy kann damit ausliefern
-    erneuern: bool  # lego soll laufen
-    ursache: str | None = None  # warum nicht brauchbar bzw. warum erneuern
+    ursache: str | None = None  # warum nicht
 
 
 class Stufe(StrEnum):
@@ -131,6 +120,22 @@ def _text(daten: dict, schluessel: str) -> str | None:
     if not isinstance(wert, str):
         raise EinstellungsFehler(f"»{schluessel}« muss ein Text sein")
     return wert.strip() or None
+
+
+def _acme_adresse_ok(server: str) -> bool:
+    """Eine https-Adresse ohne Zeichen, die Caddy in `dir` als Platzhalter deuten würde (`{env.…}`, `{file.…}`): Der
+    Wert ginge sonst mit dem Token an einen fremden Host oder läse Dateien. Daher nur Host, Port und einfacher Pfad."""
+    try:
+        teile = urlsplit(server)
+        port = teile.port  # wirft ValueError bei `:abc` oder außerhalb 0-65535
+    except ValueError:
+        return False
+    host = teile.hostname or ""
+    if teile.scheme != "https" or teile.query or teile.fragment or "@" in teile.netloc or port == 0:
+        return False
+    if not (host == "localhost" or _IP.fullmatch(host) or (_DNS_NAME.fullmatch(host) and len(host) <= 253)):
+        return False
+    return _PFAD.fullmatch(teile.path) is not None and teile.netloc == host + (f":{port}" if port else "")
 
 
 def lade_einstellungen(data_dir: Path) -> Einstellungen | None:
@@ -173,51 +178,49 @@ def lade_einstellungen(data_dir: Path) -> Einstellungen | None:
     if email is not None and not _EMAIL.fullmatch(email):
         raise EinstellungsFehler("»email« ist keine gültige Adresse")
     server = _text(daten, "server")
-    if server is not None and not _SERVER.fullmatch(server):
-        raise EinstellungsFehler("»server« muss ein Kurzname wie letsencrypt-staging oder eine https-Adresse sein")
+    if server is not None and server not in _KURZNAMEN and not _acme_adresse_ok(server):
+        raise EinstellungsFehler("»server« muss letsencrypt, letsencrypt-staging oder eine https-Adresse sein")
     return Einstellungen(tuple(dict.fromkeys(bereinigt)), token, email, server)
 
 
-def zertifikat_pfade(data_dir: Path) -> tuple[Path, Path]:
-    """Fest über `--cert.name meldi`, unabhängig von den Namen. Die .crt enthält auch das Zwischenzertifikat."""
-    ordner = data_dir / "zertifikat" / "certificates"
-    return ordner / "meldi.crt", ordner / "meldi.key"
+
+def caddy_dir(data_dir: Path) -> Path:
+    return data_dir / "caddy"
 
 
-def lego_programm() -> list[str] | None:
-    gebuendelt = PROJECT_DIR / "deploy" / "bin" / "lego.exe"
-    gefunden = str(gebuendelt) if gebuendelt.is_file() else shutil.which("lego")
-    return [gefunden] if gefunden else None
+def _sicher(text: str) -> str:
+    """Wie `KeyBuilder.Safe` in certmagic (storage.go): kleingeschrieben, wenige Zeichen ersetzt, der Rest gefiltert."""
+    text = text.lower().strip()
+    for alt, neu in ((" ", "_"), ("+", "_plus_"), ("*", "wildcard_"), (":", "-"), ("..", "")):
+        text = text.replace(alt, neu)
+    return re.sub(r"[^A-Za-z0-9_@.-]", "", text)
 
 
+def ca_verzeichnis(acme_url: str) -> str:
+    """Der Ordner unter `certificates/`, in dem Caddy die Zertifikate dieser CA ablegt.
+
+    Nachgebaut nach `ACMEIssuer.issuerKey` (certmagic acmeissuer.go): Host (mit Port) der ACME-URL, dazu der Pfad mit
+    `-` statt `/` und ohne führende und folgende Bindestriche, danach `Safe`. Aus der Produktions-URL von Let's Encrypt
+    wird `acme-v02.api.letsencrypt.org-directory`. Ein Test hält die beiden bekannten Namen fest.
+    """
+    teile = urlsplit(acme_url)
+    schluessel = teile.hostname or acme_url
+    if teile.port:
+        schluessel += f":{teile.port}"
+    pfad = teile.path.replace("/", "-").replace("\\", "-").strip("-")
+    if pfad:
+        schluessel += f"-{pfad}"
+    return _sicher(schluessel)
 
 
-def lego_kommando(
-    einstellungen: Einstellungen, data_dir: Path, programm: list[str], *, erzwingen: bool = False
-) -> list[str]:
-    kommando = [
-        *programm, "--log.format", "text", "run", "--accept-tos",
-        "--path", str(data_dir / "zertifikat"), "--dns", "desec", "--cert.name", "meldi",
-    ]
-    for name in einstellungen.namen:
-        kommando += ["--domains", name]
-    if einstellungen.email:
-        kommando += ["--email", einstellungen.email]
-    if einstellungen.server:
-        kommando += ["--server", einstellungen.server]
-    # --force-cert-domains: Ändert sich die Namensliste, stellt lego neu aus. --no-random-sleep: Ohne Terminal
-    # schliefe lego vor einer Erneuerung sonst zufällig lange. ARI bleibt an, das darf früher erneuern.
-    kommando += ["--force-cert-domains", "--no-random-sleep", "--renew-days", str(ERNEUERN_TAGE)]
-    # Ein vorhandenes, aber unbrauchbares Zertifikat (Schlüssel fehlt, Staging, falscher Name) hielte lego sonst
-    # womöglich für noch gültig.
-    return kommando + ["--renew-force"] if erzwingen else kommando
+def zertifikat_pfad(data_dir: Path, einstellungen: Einstellungen) -> Path:
+    """Wo Caddy das Zertifikat für den WLAN-Namen ablegt: `certificates/<ca-verzeichnis>/<name>/<name>.crt`.
 
-
-def lego_umgebung(einstellungen: Einstellungen, basis: dict[str, str] | None = None) -> dict[str, str]:
-    umgebung = {k: v for k, v in (os.environ if basis is None else basis).items() if k != _STARTER_TOKEN}
-    umgebung[TOKEN_VARIABLE] = einstellungen.desec_token
-    umgebung["DESEC_PROPAGATION_TIMEOUT"] = str(PROPAGATION_TIMEOUT)
-    return umgebung
+    Die Datei enthält auch das Zwischenzertifikat. Mit Staging liegt sie in einem anderen Ordner als mit dem echten
+    Server, ein altes Test-Zertifikat stört den echten Betrieb also nicht.
+    """
+    name = _sicher(einstellungen.host)
+    return caddy_dir(data_dir) / "certificates" / ca_verzeichnis(einstellungen.acme_ca) / name / f"{name}.crt"
 
 
 def lies_zertifikat(pfad: Path) -> Zertifikatsdaten | None:
@@ -241,9 +244,8 @@ def gueltig_bis(pfad: Path) -> datetime | None:
     return daten.gueltig_bis if daten else None
 
 
-def vorhandenes_zertifikat(data_dir: Path) -> Zertifikatsdaten | None:
-    crt, key = zertifikat_pfade(data_dir)
-    return lies_zertifikat(crt) if key.is_file() else None
+def vorhandenes_zertifikat(data_dir: Path, einstellungen: Einstellungen) -> Zertifikatsdaten | None:
+    return lies_zertifikat(zertifikat_pfad(data_dir, einstellungen))
 
 
 def _datum(zeitpunkt: datetime) -> str:
@@ -252,126 +254,14 @@ def _datum(zeitpunkt: datetime) -> str:
 
 def lage(einstellungen: Einstellungen, zertifikat: Zertifikatsdaten | None, jetzt: datetime) -> Lage:
     if zertifikat is None:
-        return Lage(False, True, "noch keins geholt")
+        return Lage(False, "noch keins geholt")
     if zertifikat.gueltig_bis <= jetzt:
-        return Lage(False, True, f"abgelaufen am {_datum(zertifikat.gueltig_bis)}")
+        return Lage(False, f"abgelaufen am {_datum(zertifikat.gueltig_bis)}")
     if einstellungen.host not in zertifikat.namen:
-        return Lage(False, True, f"gilt nicht für {einstellungen.host}")
+        return Lage(False, f"gilt nicht für {einstellungen.host}")
     if zertifikat.staging and not einstellungen.staging:
-        return Lage(False, True, "Test-Zertifikat (Staging), in zertifikat.json steht kein Staging-Server")
-    if zertifikat.namen != frozenset(einstellungen.namen):
-        return Lage(True, True, "Namen passen nicht zu zertifikat.json")
-    if zertifikat.gueltig_bis - jetzt <= timedelta(days=ERNEUERN_TAGE):
-        return Lage(True, True, f"läuft am {_datum(zertifikat.gueltig_bis)} ab")
-    return Lage(True, False)
-
-
-def _grund(exc: OSError) -> str:
-    return exc.strerror or type(exc).__name__
-
-
-def _lauf(
-    kommando: list[str], umgebung: dict[str, str], cwd: Path, ausgabe, zeitgrenze: float,
-    abbruch: threading.Event | None,
-) -> int | str:
-    """Exitcode von lego, sonst „abgebrochen“ bzw. „zeitgrenze“. lego läuft danach in keinem Fall weiter."""
-    prozess = subprocess.Popen(
-        kommando,
-        cwd=cwd,
-        env=umgebung,
-        stdin=subprocess.DEVNULL,
-        stdout=ausgabe,
-        stderr=subprocess.STDOUT,
-        creationflags=subprocess.CREATE_NO_WINDOW if WINDOWS else 0,
-    )
-    job = None
-    if WINDOWS:
-        try:
-            job = Job(prozess)  # endet auch, wenn das Startfenster abstürzt
-        except OSError:
-            log.exception("Job-Objekt für lego nicht angelegt")
-    try:
-        ende = time.monotonic() + zeitgrenze
-        while True:
-            try:
-                return prozess.wait(_WARTE_TAKT)
-            except subprocess.TimeoutExpired:
-                if abbruch is not None and abbruch.is_set():
-                    return "abgebrochen"
-                if time.monotonic() >= ende:
-                    return "zeitgrenze"
-    finally:
-        if prozess.poll() is None:
-            if job is not None:
-                job.beende()
-            prozess.kill()
-            prozess.wait()
-        if job is not None:
-            job.schliesse()
-
-
-def besorgen(
-    einstellungen: Einstellungen,
-    data_dir: Path,
-    log_dir: Path,
-    zeitgrenze: float = ZEITGRENZE_START,
-    *,
-    programm: list[str] | None = None,
-    abbruch: threading.Event | None = None,
-    erzwingen: bool = False,
-) -> Ergebnis:
-    """Holt oder erneuert das Zertifikat. Scheitert nie mit einer Ausnahme, damit der Start weitergeht."""
-    programm = programm or lego_programm()
-    if programm is None:
-        return Ergebnis(False, "lego nicht gefunden")
-    logdatei = log_dir / "lego.log"
-    try:
-        (data_dir / "zertifikat").mkdir(parents=True, exist_ok=True)
-        log_dir.mkdir(parents=True, exist_ok=True)
-        ausgabe = logdatei.open("ab")
-    except OSError as exc:
-        log.warning("Log für lego nicht anlegbar: %s", exc)
-        return Ergebnis(False, f"Log für lego nicht anlegbar ({_grund(exc)})")
-    with ausgabe:
-        try:
-            ausgabe.write(f"\n--- Start {datetime.now():%Y-%m-%d %H:%M:%S} ---\n".encode())
-            ausgabe.flush()
-        except OSError as exc:
-            return Ergebnis(False, f"Log für lego nicht beschreibbar ({_grund(exc)})")
-        kommando = lego_kommando(einstellungen, data_dir, programm, erzwingen=erzwingen)
-        try:
-            ausgang = _lauf(kommando, lego_umgebung(einstellungen), data_dir, ausgabe, zeitgrenze, abbruch)
-        except OSError as exc:
-            log.warning("lego konnte nicht gestartet werden: %s", exc)
-            return Ergebnis(False, f"lego konnte nicht gestartet werden ({_grund(exc)})")
-        if isinstance(ausgang, str):
-            try:
-                ausgabe.write(f"--- {ausgang} ---\n".encode())
-            except OSError:
-                pass
-    if ausgang == "abgebrochen":
-        return Ergebnis(False, "abgebrochen")
-    if ausgang == "zeitgrenze":
-        return Ergebnis(False, f"keine Antwort nach {zeitgrenze:g} s, Internet prüfen")
-    if ausgang != 0:
-        log.warning("lego endete mit Code %s, Log: %s", ausgang, logdatei)
-        return Ergebnis(False, f"lego endete mit Code {ausgang}, Log: {logdatei}")
-    return Ergebnis(True, "Zertifikat geholt")
-
-
-def nach_lego(
-    einstellungen: Einstellungen, data_dir: Path, ergebnis: Ergebnis, jetzt: datetime
-) -> tuple[Ergebnis, Zertifikatsdaten | None]:
-    """Liest das Zertifikat neu. Meldet lego Erfolg, passt es aber noch nicht, ist das ein sichtbarer Fehlschlag."""
-    neu = vorhandenes_zertifikat(data_dir)
-    if not ergebnis.erfolgreich:
-        return ergebnis, neu
-    danach = lage(einstellungen, neu, jetzt)
-    if not danach.brauchbar:
-        return Ergebnis(False, f"lego meldet Erfolg, das Zertifikat ist aber nicht brauchbar ({danach.ursache})"), neu
-    if danach.erneuern:
-        return Ergebnis(False, f"lego meldet Erfolg, das Zertifikat passt aber noch nicht ({danach.ursache})"), neu
-    return ergebnis, neu
+        return Lage(False, "Test-Zertifikat (Staging), in zertifikat.json steht kein Staging-Server")
+    return Lage(True)
 
 
 def _dns_auswerten(name: str, resolver: Resolver | None) -> bool:
@@ -404,19 +294,18 @@ def dns_zeigt_hierher(name: str, resolver: Resolver | None = None, zeitgrenze: f
 
 @dataclass
 class Stand:
-    """Was das Startfenster in diesem Lauf über das Zertifikat weiß."""
+    """Was das Startfenster in diesem Lauf über das Zertifikat weiß. Gelesen wird immer aus dem Speicher von Caddy."""
 
     data_dir: Path
     log_dir: Path
     einstellungen: Einstellungen | None = None
     fehler: str | None = None  # zertifikat.json unbrauchbar
-    zertifikat: Zertifikatsdaten | None = None
-    aktiv: bool = False  # Caddy liefert das Datei-Zertifikat aus, fest ab dem Start
-    erneuerung: Ergebnis | None = None  # letzter Lauf von lego
-    letzter_versuch: datetime | None = None
-    erneuert_gerade: bool = False
+    aktiv: bool = False  # Caddy läuft mit dem deSEC-Caddyfile und bedient damit, nicht die lokale CA
+    rueckfall: str | None = None  # warum es auf die lokale CA zurückfiel
     dns_ok: bool | None = None
-    programm: list[str] | None = None  # lego, None: gebündelt oder aus PATH
+    _gelesen: tuple[tuple[int, int] | None, Zertifikatsdaten | None] = field(
+        default=(None, None), init=False, repr=False, compare=False
+    )
 
     @property
     def host(self) -> str:
@@ -427,46 +316,33 @@ class Stand:
     def konfiguriert(self) -> bool:
         return self.einstellungen is not None or self.fehler is not None
 
-    def erneuern_noetig(self, jetzt: datetime | None = None) -> bool:
-        """Kostet nichts und darf im Takt des Fensters laufen.
+    @property
+    def caddy_log(self) -> Path:
+        return self.log_dir / "caddy.log"
 
-        Einmal nach dem Start, wenn das Zertifikat ins Erneuerungsfenster fällt. Danach nur noch kurz vor dem Ablauf
-        und höchstens einmal je VERSUCH_ABSTAND.
-        """
-        if not self.aktiv or self.einstellungen is None or self.erneuert_gerade:
-            return False
-        jetzt = jetzt or _jetzt()
-        if self.letzter_versuch is None:
-            return lage(self.einstellungen, self.zertifikat, jetzt).erneuern
-        if jetzt - self.letzter_versuch < VERSUCH_ABSTAND:
-            return False
-        return self.zertifikat is None or self.zertifikat.gueltig_bis - jetzt <= timedelta(days=NOTFALL_TAGE)
-
-    def erneuere(
-        self,
-        abbruch: threading.Event | None = None,
-        jetzt: datetime | None = None,
-        zeitgrenze: float = ZEITGRENZE_HINTERGRUND,
-    ) -> bool:
-        """Läuft im Hintergrund im Betrieb. True, wenn Caddy ein neues, brauchbares Zertifikat laden soll."""
-        assert self.einstellungen is not None
-        jetzt = jetzt or _jetzt()
-        self.erneuert_gerade = True
-        self.letzter_versuch = jetzt
+    @property
+    def zertifikat(self) -> Zertifikatsdaten | None:
+        """Neu aus dem Speicher von Caddy, wenn sich die Datei geändert hat. Das Fenster fragt das im Takt ab."""
+        if self.einstellungen is None:
+            return None
+        pfad = zertifikat_pfad(self.data_dir, self.einstellungen)
         try:
-            erzwingen = not lage(self.einstellungen, self.zertifikat, jetzt).brauchbar
-            ergebnis = besorgen(
-                self.einstellungen, self.data_dir, self.log_dir, zeitgrenze,
-                programm=self.programm, abbruch=abbruch, erzwingen=erzwingen,
-            )
-            self.erneuerung, neu = nach_lego(self.einstellungen, self.data_dir, ergebnis, jetzt)
-            # Auch ein noch nicht ganz passendes, aber brauchbares neues Zertifikat ist besser als das alte.
-            if neu is None or neu == self.zertifikat or not lage(self.einstellungen, neu, jetzt).brauchbar:
-                return False
-            self.zertifikat = neu
-            return True
-        finally:
-            self.erneuert_gerade = False
+            stat = pfad.stat()
+            marke: tuple[int, int] | None = (stat.st_mtime_ns, stat.st_size)
+        except OSError:
+            marke = None
+        if marke is None:
+            return None
+        if marke != self._gelesen[0]:
+            daten = lies_zertifikat(pfad)
+            if daten is None:
+                return None  # nicht merken: Unter Windows ist die Datei kurz gesperrt, beim nächsten Mal geht es
+            self._gelesen = (marke, daten)
+        return self._gelesen[1]
+
+    def lage(self, jetzt: datetime | None = None) -> Lage:
+        assert self.einstellungen is not None
+        return lage(self.einstellungen, self.zertifikat, jetzt or _jetzt())
 
     def anzeige(self, jetzt: datetime | None = None) -> Anzeige:
         """Neu bewertet bei jedem Aufruf: Läuft das Zertifikat im Einsatz ab, wird die Anzeige rot."""
@@ -480,43 +356,40 @@ class Stand:
         if self.einstellungen is None:
             return Anzeige("lokale Zertifizierungsstelle")
 
-        meldungen = []
-        fehlgeschlagen = self.erneuerung is not None and not self.erneuerung.erfolgreich
-        if self.aktiv and self.zertifikat is not None:
-            bis = _datum(self.zertifikat.gueltig_bis)
-            rest = self.zertifikat.gueltig_bis - jetzt
-            if rest <= timedelta(0):
-                zeile = f"abgelaufen am {bis}"
-                meldungen.append(Meldung(
-                    Stufe.FEHLER, "Zertifikat abgelaufen: Die Handys zeigen eine Zertifikatswarnung. Internet prüfen."
-                ))
-            else:
-                zeile = f"gültig bis {bis}"
-                if rest < timedelta(days=WARNEN_TAGE):
-                    text = f"Zertifikat läuft am {bis} ab."
-                    if fehlgeschlagen:
-                        text = "Erneuerung fehlgeschlagen, Internet prüfen."
-                    meldungen.append(Meldung(Stufe.WARNUNG, text))
-            if self.erneuert_gerade:
-                zeile += ", wird erneuert..."
-            elif fehlgeschlagen:
-                zeile += f", Erneuerung fehlgeschlagen: {self.erneuerung.meldung}"
-            if self.zertifikat.staging:
-                meldungen.append(Meldung(Stufe.WARNUNG, "Test-Zertifikat (Staging): Handys vertrauen ihm nicht."))
-            if self.dns_ok is False:
-                meldungen.append(Meldung(
-                    Stufe.WARNUNG, f"DNS-Eintrag zeigt nicht auf diesen Rechner ({self.einstellungen.host})."
-                ))
-        else:
-            ursache = self.erneuerung.meldung if fehlgeschlagen else None
-            ursache = ursache or lage(self.einstellungen, self.zertifikat, jetzt).ursache
-            zeile = "keins, lokale Zertifizierungsstelle"
-            meldungen.append(Meldung(
+        zertifikat = self.zertifikat
+        if not self.aktiv:
+            ursache = self.rueckfall or lage(self.einstellungen, zertifikat, jetzt).ursache
+            return Anzeige("keins, lokale Zertifizierungsstelle", (Meldung(
                 Stufe.FEHLER,
                 "Kein Zertifikat: Handys ohne installiertes Zertifikat kommen nicht hinein"
-                + (f" ({ursache})." if ursache else "."),
+                + (f" ({ursache}, Log: {self.caddy_log})." if ursache else "."),
+            ),))
+        if zertifikat is None:
+            return Anzeige("Zertifikat wird geholt...")
+
+        meldungen = []
+        bis = _datum(zertifikat.gueltig_bis)
+        rest = zertifikat.gueltig_bis - jetzt
+        if rest <= timedelta(0):
+            zeile = f"abgelaufen am {bis}"
+            meldungen.append(Meldung(
+                Stufe.FEHLER, "Zertifikat abgelaufen: Die Handys zeigen eine Zertifikatswarnung. Internet prüfen."
             ))
-        if self.zertifikat is not None and jetzt - self.zertifikat.gueltig_ab > timedelta(days=DESEC_HINWEIS_TAGE):
+        else:
+            zeile = f"gültig bis {bis}"
+            if rest < timedelta(days=WARNEN_TAGE):
+                meldungen.append(Meldung(
+                    Stufe.WARNUNG,
+                    f"Zertifikat läuft am {bis} ab, die Erneuerung hat nicht geklappt. Internet prüfen, "
+                    f"Log: {self.caddy_log}.",
+                ))
+        if zertifikat.staging:
+            meldungen.append(Meldung(Stufe.WARNUNG, "Test-Zertifikat (Staging): Handys vertrauen ihm nicht."))
+        if self.dns_ok is False:
+            meldungen.append(Meldung(
+                Stufe.WARNUNG, f"DNS-Eintrag zeigt nicht auf diesen Rechner ({self.einstellungen.host})."
+            ))
+        if jetzt - zertifikat.gueltig_ab > timedelta(days=DESEC_HINWEIS_TAGE):
             meldungen.append(Meldung(
                 Stufe.WARNUNG,
                 "Das Zertifikat wurde seit über vier Monaten nicht erneuert. deSEC löscht den Namen nach sechs "
@@ -529,20 +402,16 @@ def beim_start(
     data_dir: Path,
     log_dir: Path,
     *,
-    melde: Callable[[str], None] | None = None,
-    programm: list[str] | None = None,
-    abbruch: threading.Event | None = None,
     resolver: Resolver | None = None,
     jetzt: datetime | None = None,
-    zeitgrenze: float = ZEITGRENZE_START,
     dns_zeitgrenze: float = DNS_ZEITGRENZE,
 ) -> Stand:
-    """Entscheidet vor dem Start von Caddy. lego läuft hier nur, wenn es kein brauchbares Zertifikat gibt.
+    """Liest `zertifikat.json` und den Speicher von Caddy. Wartet nie: Das Holen ist Sache von Caddy.
 
-    Ein gesetztes `abbruch` beendet lego sofort, gestartet wird dann mit der lokalen Zertifizierungsstelle.
+    `aktiv` heißt hier nur „brauchbar vorhanden“. Fehlt es, wartet `warte_auf_zertifikat` nach dem Start von Caddy.
     """
     jetzt = jetzt or _jetzt()
-    stand = Stand(data_dir, log_dir, programm=programm)
+    stand = Stand(data_dir, log_dir)
     try:
         stand.einstellungen = lade_einstellungen(data_dir)
     except EinstellungsFehler as exc:
@@ -551,18 +420,42 @@ def beim_start(
         return stand
     if stand.einstellungen is None:
         return stand
-
-    stand.zertifikat = vorhandenes_zertifikat(data_dir)
-    if not lage(stand.einstellungen, stand.zertifikat, jetzt).brauchbar:
-        if melde is not None:
-            melde("Zertifikat wird geholt...")
-        stand.letzter_versuch = jetzt
-        ergebnis = besorgen(
-            stand.einstellungen, data_dir, log_dir, zeitgrenze, programm=programm, abbruch=abbruch,
-            erzwingen=zertifikat_pfade(data_dir)[0].exists(),
-        )
-        stand.erneuerung, stand.zertifikat = nach_lego(stand.einstellungen, data_dir, ergebnis, jetzt)
-    stand.aktiv = lage(stand.einstellungen, stand.zertifikat, jetzt).brauchbar
-    if stand.aktiv:
-        stand.dns_ok = dns_zeigt_hierher(stand.einstellungen.host, resolver, dns_zeitgrenze)
+    if stand.lage(jetzt).brauchbar:
+        uebernehmen(stand, resolver, dns_zeitgrenze)
     return stand
+
+
+def uebernehmen(stand: Stand, resolver: Resolver | None = None, dns_zeitgrenze: float = DNS_ZEITGRENZE) -> None:
+    """Ab hier bedient Caddy mit dem deSEC-Zertifikat: Anzeige „aktiv“ und einmalig die DNS-Prüfung."""
+    stand.aktiv = True
+    stand.rueckfall = None
+    stand.dns_ok = dns_zeigt_hierher(stand.host, resolver, dns_zeitgrenze)
+
+
+def warte_auf_zertifikat(
+    stand: Stand,
+    zeitgrenze: float | None = None,
+    *,
+    abbruch: threading.Event | None = None,
+    laeuft: Callable[[], bool] | None = None,
+    resolver: Resolver | None = None,
+    dns_zeitgrenze: float = DNS_ZEITGRENZE,
+) -> str | None:
+    """Wartet, bis Caddy ein brauchbares Zertifikat in seinen Speicher gelegt hat. None bei Erfolg, sonst der Grund.
+
+    Endet sofort, wenn `abbruch` gesetzt wird („Ohne Zertifikat starten“, Fenster schließen) oder `laeuft` False
+    meldet (Caddy ist abgestürzt: Dann kommt nichts mehr).
+    """
+    zeitgrenze = ZEITGRENZE_START if zeitgrenze is None else zeitgrenze
+    ende = time.monotonic() + zeitgrenze
+    while True:
+        if stand.lage().brauchbar:
+            uebernehmen(stand, resolver, dns_zeitgrenze)
+            return None
+        if abbruch is not None and abbruch.is_set():
+            return "abgebrochen"
+        if laeuft is not None and not laeuft():
+            return "Caddy läuft nicht mehr"
+        if time.monotonic() >= ende:
+            return f"keine Antwort nach {zeitgrenze:g} s, Internet prüfen"
+        time.sleep(_WARTE_TAKT)

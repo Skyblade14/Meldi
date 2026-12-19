@@ -33,7 +33,7 @@ nicht als fertigen Download gibt. Er liegt als Go-Modul in `deploy/caddy/`:
 
 ```bash
 python tools/caddy_bauen.py                # Linux: deploy/bin/caddy, Windows: deploy/bin/caddy.exe
-python tools/caddy_bauen.py --validiere    # prüft zusätzlich Caddyfile und Caddyfile.zertifikat (braucht openssl)
+python tools/caddy_bauen.py --validiere    # prüft zusätzlich Caddyfile, Caddyfile.desec und das Beispiel für einen eigenen Caddy
 python tools/caddy_bauen.py --ziel windows # für das Paket, geht auch unter Linux (dort nur über `go version -m` geprüft)
 # beide schreiben daneben die Lizenztexte aller eingebundenen Module nach deploy/bin/caddy-lizenzen-<system>.txt
 ```

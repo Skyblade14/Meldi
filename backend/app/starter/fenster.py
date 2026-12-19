@@ -55,9 +55,9 @@ class Fenster:
         self._kennung_laeuft = False
         self._fortschritt: str | None = None  # aus dem Start-Thread, angezeigt im Hauptthread
         self._hinweis_vor_fortschritt: str | None = None
-        self._start_abbruch = threading.Event()  # beendet lego vor dem Start
+        self._start_abbruch = threading.Event()  # beendet das Warten auf das Zertifikat vor dem Start
+        self._start_schliessen = threading.Event()  # Fenster wurde beim Start geschlossen: nichts mehr starten
         self._schliessen_nach_start = False
-        self._erneuerung_laeuft = False
         self._titel_schrift = ctk.CTkFont(size=22, weight="bold")
         self._feld_schrift = ctk.CTkFont(weight="bold")
 
@@ -172,7 +172,7 @@ class Fenster:
             rahmen, text="Einsatz starten", command=self._starten_klick, state="disabled"
         )
         self.start_knopf.grid(row=9, column=1, columnspan=2, sticky="e")
-        # Nur sichtbar, solange vor dem Start lego läuft.
+        # Nur sichtbar, solange vor dem Start auf das Zertifikat gewartet wird.
         self.ohne_zertifikat_knopf = self._knopf(rahmen, "Ohne Zertifikat starten", self._ohne_zertifikat)
         self.ohne_zertifikat_knopf.grid(row=9, column=0, columnspan=2, sticky="w")
         self.ohne_zertifikat_knopf.grid_remove()
@@ -298,6 +298,7 @@ class Fenster:
             return
         self._startet = True
         self._start_abbruch = threading.Event()
+        self._start_schliessen = threading.Event()
         self.start_knopf.configure(state="disabled")
         self._generation += 1
         pfad = Path(text)
@@ -320,6 +321,7 @@ class Fenster:
             self._start_abbrechen()
             return
         umzug, bezeichnung, abbruch = self.umzug, self.name_var.get(), self._start_abbruch
+        schliessen = self._start_schliessen
         art = self._gewaehlte_verbindung()
 
         def melde(text: str) -> None:
@@ -332,8 +334,10 @@ class Fenster:
                 verb.speichere_wahl(self.data_dir, art)  # gemerkt für den nächsten Start
             except OSError:
                 log.exception("Verbindungsart nicht gespeichert")
-            dienste = prozesse.dienste_fuer(self.data_dir, auftrag, melde=melde, abbruch=abbruch, verbindung=art)
-            if not self._schliessen_nach_start:  # Fenster wurde während lego geschlossen
+            dienste = prozesse.dienste_fuer(
+                self.data_dir, auftrag, melde=melde, abbruch=abbruch, schliessen=schliessen, verbindung=art
+            )
+            if not self._schliessen_nach_start:  # Fenster wurde während des Wartens geschlossen
                 dienste.starten()
             return auftrag, dienste
 
@@ -444,7 +448,6 @@ class Fenster:
             return
         self._hole_health()
         self._hole_zugang()
-        self._zertifikat_erneuern()
         self._aktualisiere()
         self.root.after(_TAKT_MS, self._takt)
 
@@ -538,20 +541,6 @@ class Fenster:
         else:
             self.neu_knopf.pack_forget()
 
-    def _zertifikat_erneuern(self) -> None:
-        """Im Takt. Ob nötig, entscheidet `Stand.erneuern_noetig`: nach dem Start, im Einsatz nur im Notfall."""
-        dienste = self.dienste
-        if self._erneuerung_laeuft or dienste is None or not dienste.erneuerung_noetig():
-            return
-        self._erneuerung_laeuft = True
-
-        def fertig(_: object) -> None:
-            self._erneuerung_laeuft = False
-            if not self._wird_beendet:
-                self._aktualisiere()
-
-        self._im_hintergrund(dienste.zertifikat_erneuern, fertig, fertig)
-
     def _kennung_takt(self) -> None:
         if self._wird_beendet or self.auftrag is None:
             return
@@ -590,8 +579,9 @@ class Fenster:
         if self._wird_beendet:
             return
         if self._startet:
-            # Bricht ein laufendes lego ab. Der Start-Thread endet dann rasch, danach schließt das Fenster.
+            # Bricht das Warten auf das Zertifikat ab. Der Start-Thread endet dann rasch, danach schließt das Fenster.
             self._schliessen_nach_start = True
+            self._start_schliessen.set()
             self._start_abbruch.set()
             self.hinweis_var.set("Wird beendet...")
             self.ohne_zertifikat_knopf.grid_remove()
