@@ -17,7 +17,7 @@ from app.services.notifier import Notifier
 from app.services.technik import Technik
 from app.services.zugang_service import Fehlversuche
 from app.stt.base import SpeechToText
-from app.stt.whisper import FasterWhisperEngine
+from app.stt.fabrik import ModellNichtVerfuegbar, erzeuge
 
 log = logging.getLogger("meldi")
 
@@ -43,18 +43,10 @@ SECURITY_HEADERS = {
 
 
 def build_stt(settings: Settings) -> SpeechToText | None:
+    """Ohne Spracherkennung, wenn das Modell unbekannt ist oder sein Extra fehlt. Tippen geht immer."""
     if not settings.stt_enabled:
         return None
-    return FasterWhisperEngine(
-        settings.stt_model,
-        device=settings.stt_device,
-        compute_type=settings.stt_compute_type,
-        cpu_threads=settings.stt_cpu_threads,
-        beam_size=settings.stt_beam_size,
-        download_root=settings.models_dir,
-        local_files_only=settings.stt_local_files_only,
-        max_audio_seconds=settings.stt_max_audio_seconds,
-    )
+    return erzeuge(settings.stt_modell, settings)
 
 
 def _load_stt(stt: SpeechToText, zustand: Technik) -> None:
@@ -62,7 +54,7 @@ def _load_stt(stt: SpeechToText, zustand: Technik) -> None:
         stt.load()
     except Exception:
         zustand.stt_ladefehler = True
-        log.exception("Whisper-Modell konnte nicht geladen werden – Spracheingabe nicht verfügbar")
+        log.exception("Sprachmodell konnte nicht geladen werden – Spracheingabe nicht verfügbar")
 
 
 def _einsatz_vorbereiten(settings: Settings) -> None:
@@ -105,9 +97,14 @@ def create_app(settings: Settings | None = None, stt: SpeechToText | None = None
         yield
 
     app = FastAPI(title="Meldi", lifespan=lifespan, docs_url="/api/docs", openapi_url="/api/openapi.json")
-    app.state.stt = stt if stt is not None else build_stt(settings)
-    app.state.notifier = Notifier()
     app.state.technik = Technik()
+    try:
+        app.state.stt = stt if stt is not None else build_stt(settings)
+    except ModellNichtVerfuegbar as exc:
+        app.state.stt = None
+        app.state.technik.stt_ladefehler = True
+        log.error("Sprachmodell nicht verfügbar, Spracheingabe aus: %s", exc)
+    app.state.notifier = Notifier()
     app.state.fehlversuche = Fehlversuche()
 
     @app.middleware("http")

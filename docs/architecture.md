@@ -95,7 +95,7 @@ Handys einen Namen bei deSEC allerdings nur über einen lokalen DNS-Eintrag im R
 |---|---|---|
 | `api/` | Ein-/Ausgabe: Request-Validierung, Rechteprüfung, Umwandlung in Schemas. **Keine Fachlogik.** | `deps.py` (Session aus Cookie, Rollen: `ElwAnmeldung`, `LeseAnmeldung`, `MeldeAnmeldung`, Prüfung des Zugangscodes), `auth.py`, `messages.py`, `speech.py`, `technik.py`, `uploads.py`, `ws.py`, `zugang.py` (Links und QR-Codes), `zertifikat.py` (Root-Zertifikat der lokalen CA für die Handys, außerhalb von `/api`) |
 | `services/` | Fachlogik und Transaktionen | `auth_service.py` (Login, Sessions), `zugang_service.py` (Zugangscodes, Ersetzen, Fehlversuche), `message_service.py` (lfd. Nr., Audit, Anhänge), `ablage.py` (Einsatzablage im Dateisystem), `foto.py` (Fotos prüfen, neu kodieren, GPS in EXIF), `notifier.py` (WebSocket-Verteilung), `technik.py` (Zustand der Technik und Ampelstufen, Prüfung der Einsatzablage im Thread), `ca.py` (Root-Zertifikat und Fingerabdruck der lokalen CA), `seed.py` (Standard-Funktionen) |
-| `stt/` | Spracherkennung hinter einer Schnittstelle, unabhängig von Web und Datenbank | `base.py` (`SpeechToText`-Protokoll, `Transcript`), `whisper.py` (Engine, Audio-Dekodierung), `vocabulary.py` (Prompts), `postprocess.py` (Filter, Empfänger-Zuordnung) |
+| `stt/` | Spracherkennung hinter einer Schnittstelle, unabhängig von Web und Datenbank | `base.py` (`SpeechToText`-Protokoll, `TranscribeHint`, `Transcript`, Fehler, `Faehigkeiten`), `engine.py` (Basisklasse `Engine`), `audio.py` (Audio-Dekodierung), `katalog.py` (Modelleinträge mit gepinnter Revision und SHA-256, Vorgabe `whisper-turbo`), `fabrik.py` (`erzeuge(kennung, settings)`), `engines/` (eine Datei je Engine, z. B. `whisper.py`; schwere Bibliotheken nur dort und erst beim Laden), `vocabulary.py` (Prompts), `postprocess.py` (Filter, Empfänger-Zuordnung) |
 | `models/` | Datenbankmodelle | `einsatz.py`, `user.py`, `zugang.py`, `message.py`, `anhang.py`, `audit.py` |
 | `schemas/` | Pydantic-Modelle der API (Ein-/Ausgabe) | `auth.py`, `zugang.py`, `message.py`, `speech.py`, `technik.py` |
 | `starter/` | Startfenster (CustomTkinter): Einsatzordner wählen, Server und Caddy als Kindprozesse, Verbindungsart (lokal oder deSEC), Zertifikat über lego, Bestätigung beim Schließen. Kennt weder FastAPI noch die Datenbankmodelle | `ordner.py`, `prozesse.py`, `verbindung.py`, `zertifikat.py` (ohne Oberfläche), `fenster.py`, `farben.py` |
@@ -396,7 +396,7 @@ automatisch (`upgrade_database()`).
 | Schritt | Umsetzung |
 |---|---|
 | Aufnahme | `MediaRecorder` im Browser, mono, **ohne** Echo-/Rauschunterdrückung und AGC (Rohaudio), 64 kbit/s. Android: webm/opus, iOS: mp4/aac. Stille-Stopp relativ zum Grundrauschen. Zum Vergleich: `?audio=verarbeitet`. |
-| Dekodierung | `whisper.decode_audio()` mit PyAV (bringt FFmpeg mit) → 16 kHz mono float32. Eigene Implementierung, weil `faster_whisper.decode_audio` mit PyAV ≥ 15 nicht läuft. |
+| Dekodierung | `audio.decode_audio()` mit PyAV (bringt FFmpeg mit) → 16 kHz mono float32. Eigene Implementierung, weil `faster_whisper.decode_audio` mit PyAV ≥ 15 nicht läuft. |
 | Erkennung | `language="de"`, `beam_size=5`, Silero-VAD, `condition_on_previous_text=False`, feldspezifischer `initial_prompt` (+ `hotwords` für „An“) |
 | Prompt „An“ | Funktionsnamen **und Aliase** des Einsatzes. Ohne Aliase zieht der Prompt z.B. „Einsatzleitwagen“ zum ähnlichen „Einsatzleitung“. |
 | Prompt „Inhalt“ | Beispielmeldung mit Fachbegriffen (PA, C-Rohr, RTW, NEF, DLK, Hydrant …) |
@@ -407,7 +407,8 @@ automatisch (`upgrade_database()`).
 
 ### 7.3 Austauschbarkeit
 
-Alles hinter dem Protokoll `SpeechToText` (`load()`, `transcribe(audio, hint) -> Transcript`). Andere Engines
+Alles hinter dem Protokoll `SpeechToText` (`load()`, `transcribe(audio, hint) -> Transcript`). Engines erben von `Engine`
+(`engine.py`) und werden über die Kennung aus dem Katalog (`katalog.py`) durch die Fabrik (`fabrik.py`) erzeugt. Andere Engines
 (whisper.cpp, eigenes Fine-Tuning, GPU-Rechner) lassen sich einsetzen, ohne API oder Frontend zu ändern.
 
 ### 7.4 Messung
@@ -477,7 +478,8 @@ Umgebungsvariablen mit Präfix `MELDI_` oder `backend/.env` (Vorlage: `backend/.
 | `MELDI_COOKIE_SECURE` | `true` | nur für lokale Entwicklung ohne HTTPS `false` |
 | `MELDI_SESSION_HOURS` | `24` | Gültigkeit einer Anmeldung |
 | `MELDI_STT_ENABLED` | `true` | Spracherkennung an/aus |
-| `MELDI_STT_MODEL` | `large-v3-turbo` | Name oder Pfad zu einem CTranslate2-Modell |
+| `MELDI_STT_MODELL` | `whisper-turbo` | Kennung eines Modells aus dem Katalog (`stt/katalog.py`) |
+| `MELDI_STT_MODEL` | ungesetzt | veraltet, gilt nur ohne `MELDI_STT_MODELL`: Name oder Pfad zu einem CTranslate2-Modell, ungepinnt (Übergang, ein Jahr) |
 | `MELDI_STT_DEVICE` / `_COMPUTE_TYPE` | `cpu` / `int8` | |
 | `MELDI_STT_CPU_THREADS` | `0` (alle) | |
 | `MELDI_STT_BEAM_SIZE` | `5` | |

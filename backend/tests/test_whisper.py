@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from app.stt.vocabulary import hint_for_field
-from app.stt.whisper import FasterWhisperEngine
+from app.stt.engines.whisper import FasterWhisperEngine
 
 SYNTH = Path(__file__).resolve().parents[2] / "tools" / "stt_bench" / "audio" / "synth"
 

@@ -42,12 +42,21 @@ def cmd_zugang(args: argparse.Namespace) -> None:
 
 
 def cmd_download_model(args: argparse.Namespace) -> None:
-    from faster_whisper import WhisperModel
+    """Lädt dieselbe gepinnte Revision, die die Engine später mit local_files_only liest."""
+    from pathlib import Path
+
+    from app.stt import fabrik
 
     settings = get_settings()
-    for model in args.models or [settings.stt_model]:
-        print(f"Lade {model} nach {settings.models_dir} …")
-        WhisperModel(model, device="cpu", compute_type="int8", download_root=str(settings.models_dir))
+    for name in args.models or [fabrik.gewaehltes_modell(settings)]:
+        if Path(name).is_dir():
+            print(f"{name} ist ein lokaler Modellordner, da gibt es nichts herunterzuladen.")
+            continue
+        print(f"Lade {name} nach {settings.models_dir} …")
+        try:
+            fabrik.lade_herunter(name, settings)
+        except (fabrik.ModellNichtVerfuegbar, ValueError) as exc:
+            sys.exit(f"Modell {name!r} lässt sich nicht herunterladen: {exc}")
     print("Fertig. Für den Einsatzbetrieb MELDI_STT_LOCAL_FILES_ONLY=true setzen.")
 
 
@@ -72,7 +81,7 @@ def main(argv: list[str] | None = None) -> None:
     p.set_defaults(func=cmd_zugang)
 
     p = sub.add_parser("download-model", help="Whisper-Modell(e) für den Offline-Betrieb herunterladen")
-    p.add_argument("models", nargs="*", help="Standard: das konfigurierte Modell (MELDI_STT_MODEL)")
+    p.add_argument("models", nargs="*", help="Kennung oder Whisper-Name, Standard: MELDI_STT_MODELL")
     p.set_defaults(func=cmd_download_model)
 
     args = parser.parse_args(argv)
