@@ -18,7 +18,7 @@ from pathlib import Path
 from urllib.parse import urljoin, urlsplit
 
 from app.config import BACKEND_DIR, PROJECT_DIR
-from app.starter import job, zertifikat
+from app.starter import job, modelle, zertifikat
 from app.starter import proxy as proxy_modul
 from app.starter import verbindung as verb
 from app.starter.job import Job
@@ -293,6 +293,7 @@ def server_umgebung(
         "MELDI_EINSATZ_BEZEICHNUNG": auftrag.bezeichnung,
         "MELDI_ABLAGE_DIR": str(auftrag.ordner),
         "MELDI_STT_MODEL_DIR": str(data_dir / "models"),
+        "MELDI_STT_MODELL": modelle.lade_wahl(data_dir),
         "MELDI_STT_LOCAL_FILES_ONLY": "true",
         "HF_HUB_OFFLINE": "1",
         "HF_HUB_DISABLE_TELEMETRY": "1",

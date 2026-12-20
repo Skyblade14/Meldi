@@ -7,7 +7,7 @@ from pathlib import Path
 
 from app.stt.base import Faehigkeiten
 
-VORGABE = "whisper-turbo"
+VORGABE = "cohere-2-nano"  # seit dem Startfenster mit Download (Entscheidung 19.12.2026), vorher whisper-turbo
 
 
 @dataclass(frozen=True)
@@ -88,6 +88,15 @@ KATALOG: tuple[Modell, ...] = (
 
 def finde(kennung: str) -> Modell | None:
     return next((m for m in KATALOG if m.kennung == kennung), None)
+
+
+def anzeigename_fuer(modellname: str) -> str | None:
+    """Anzeigename zu dem Namen, den eine Engine meldet (`model_name`: Repo mit Revision, bei Whisper der bisherige
+    Name oder das Repo). None, wenn der Katalog das Modell nicht kennt, etwa bei einem eigenen Whisper-Pfad."""
+    for m in KATALOG:
+        if modellname in (f"{m.repo}@{m.revision[:12]}", m.bisheriger_name, m.repo):
+            return m.anzeigename
+    return None
 
 
 def vorhanden(kennung: str, models_dir: Path) -> bool:

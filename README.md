@@ -72,7 +72,7 @@ und neu geladen wurde, nicht im privaten Tab (siehe [Hinweise für die Melder](d
 - **WLAN im Fahrzeug**, in das sich die Handys einbuchen.
 - **Smartphones** mit aktuellem Browser (Chrome unter Android, Safari auf dem iPhone).
 
-Internet braucht nur die Installation, weil sie das Sprachmodell (rund 1,6 GB) herunterlädt.
+Internet braucht nur die Einrichtung: die Installation und der Download des Sprachmodells (0,9 bis 4,3 GB) im Startfenster, nur auf Klick.
 
 ## Installation
 

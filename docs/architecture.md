@@ -49,7 +49,7 @@ Das leistet die Einsatzleitsoftware. Neue Funktionen in diese Richtung werden ni
 
 Externe Verbindungen gibt es **nur zur Einrichtung und für das Zertifikat**:
 
-- Sprachmodelle herunterladen (`meldi modell laden <kennung>`, Quelle huggingface.co, gepinnte Revision, SHA-256-Prüfung der Gewichte, Telemetrie aus). Das ist die einzige Stelle, die Modelle lädt. Der Installer lädt keines, der Server bleibt offline (`HF_HUB_OFFLINE=1`). Dazu kommen bei der Installation die Pakete aus `uv.lock` (auch `cohere` mit torch).
+- Sprachmodelle herunterladen (`meldi modell laden <kennung>`, Quelle huggingface.co, gepinnte Revision, SHA-256-Prüfung der Gewichte, Telemetrie aus). Das ist die einzige Stelle, die Modelle lädt, aufgerufen vom Startfenster auf ausdrücklichen Klick (E17). Der Installer lädt keines, der Server bleibt offline (`HF_HUB_OFFLINE=1`). Dazu kommen bei der Installation die Pakete aus `uv.lock` (auch `cohere` mit torch).
 - **Zertifikatserneuerung**, nur mit `zertifikat.json` im Datenordner: `lego` spricht mit Let's Encrypt (ACME) und mit
   der DNS-API von deSEC e.V., um den Challenge-Eintrag `_acme-challenge` zu setzen. Das passiert beim Start eines
   Einsatzes, im laufenden Einsatz nur bei höchstens 7 Tagen Rest (einmal am Tag), und nur, wenn das Zertifikat fällig
@@ -95,7 +95,7 @@ Handys einen Namen bei deSEC allerdings nur über einen lokalen DNS-Eintrag im R
 |---|---|---|
 | `api/` | Ein-/Ausgabe: Request-Validierung, Rechteprüfung, Umwandlung in Schemas. **Keine Fachlogik.** | `deps.py` (Session aus Cookie, Rollen: `ElwAnmeldung`, `LeseAnmeldung`, `MeldeAnmeldung`, Prüfung des Zugangscodes), `auth.py`, `messages.py`, `speech.py`, `technik.py`, `uploads.py`, `ws.py`, `zugang.py` (Links und QR-Codes), `zertifikat.py` (Root-Zertifikat der lokalen CA für die Handys, außerhalb von `/api`) |
 | `services/` | Fachlogik und Transaktionen | `auth_service.py` (Login, Sessions), `zugang_service.py` (Zugangscodes, Ersetzen, Fehlversuche), `message_service.py` (lfd. Nr., Audit, Anhänge), `ablage.py` (Einsatzablage im Dateisystem), `foto.py` (Fotos prüfen, neu kodieren, GPS in EXIF), `notifier.py` (WebSocket-Verteilung), `technik.py` (Zustand der Technik und Ampelstufen, Prüfung der Einsatzablage im Thread), `ca.py` (Root-Zertifikat und Fingerabdruck der lokalen CA), `seed.py` (Standard-Funktionen) |
-| `stt/` | Spracherkennung hinter einer Schnittstelle, unabhängig von Web und Datenbank | `base.py` (`SpeechToText`-Protokoll, `TranscribeHint`, `Transcript`, Fehler, `Faehigkeiten`), `engine.py` (Basisklasse `Engine`), `audio.py` (Audio-Dekodierung), `katalog.py` (Modelleinträge mit gepinnter Revision und SHA-256, Vorgabe `whisper-turbo`), `laden.py` (Download mit Prüfsumme und Fortschritt, `meldi modell laden`), `fabrik.py` (`erzeuge(kennung, settings)`), `engines/` (eine Datei je Engine, z. B. `whisper.py`; schwere Bibliotheken nur dort und erst beim Laden), `vocabulary.py` (Prompts), `postprocess.py` (Filter, Empfänger-Zuordnung) |
+| `stt/` | Spracherkennung hinter einer Schnittstelle, unabhängig von Web und Datenbank | `base.py` (`SpeechToText`-Protokoll, `TranscribeHint`, `Transcript`, Fehler, `Faehigkeiten`), `engine.py` (Basisklasse `Engine`), `audio.py` (Audio-Dekodierung), `katalog.py` (Modelleinträge mit gepinnter Revision und SHA-256, Vorgabe `cohere-2-nano`), `laden.py` (Download mit Prüfsumme und Fortschritt, `meldi modell laden`), `fabrik.py` (`erzeuge(kennung, settings)`), `engines/` (eine Datei je Engine, z. B. `whisper.py`; schwere Bibliotheken nur dort und erst beim Laden), `vocabulary.py` (Prompts), `postprocess.py` (Filter, Empfänger-Zuordnung) |
 | `models/` | Datenbankmodelle | `einsatz.py`, `user.py`, `zugang.py`, `message.py`, `anhang.py`, `audit.py` |
 | `schemas/` | Pydantic-Modelle der API (Ein-/Ausgabe) | `auth.py`, `zugang.py`, `message.py`, `speech.py`, `technik.py` |
 | `starter/` | Startfenster (CustomTkinter): Einsatzordner wählen, Server und Caddy als Kindprozesse, Verbindungsart (lokal oder deSEC), Zertifikat über lego, Bestätigung beim Schließen. Kennt weder FastAPI noch die Datenbankmodelle | `ordner.py`, `prozesse.py`, `verbindung.py`, `zertifikat.py` (ohne Oberfläche), `fenster.py`, `farben.py` |
@@ -389,7 +389,7 @@ automatisch (`upgrade_database()`).
 - **Push-to-Talk pro Feld** statt freiem Gesamtdiktat: Die Zuordnung zu Von/An/Inhalt ist eindeutig, der Prompt
   kann je Feld passen, Fehler bleiben lokal. „Von“ ergibt sich aus der Anmeldung. Eine Priorität gibt es bewusst nicht (entfallen in Phase 3).
 - **Mensch bestätigt immer:** Der erkannte Text landet editierbar im Feld, erst „Absenden“ erzeugt die Nachricht.
-- **Lokal:** faster-whisper (CTranslate2, int8 auf der CPU). Modell `large-v3-turbo`.
+- **Lokal:** Modelle aus einem Katalog (`stt/katalog.py`): Cohere Transcribe 2.0 Nano (Vorgabe, transformers + torch auf der CPU), Cohere Transcribe 2.0 und Whisper `large-v3-turbo` (faster-whisper, CTranslate2, int8). Der Betreiber wählt im Startfenster.
 
 ### 7.2 Pipeline (`stt/`)
 
@@ -436,9 +436,9 @@ funktioniert. Mit echter Stimme und `large-v3-turbo` liegt die Wortfehlerrate be
 | Thema | Maßnahme |
 |---|---|
 | Datenfluss | Handy → HTTPS → ELW-Rechner → NAS daneben (Kabel). Sonst nichts. Auf dem Handy liegt nur der Offline-Puffer (4.4). |
-| Spracherkennung | Lokal mit Whisper. **Keine Web Speech API** (Chrome/Android sendet an Google, Safari an Apple). |
+| Spracherkennung | Lokal, Modelle aus dem Katalog. **Keine Web Speech API** (Chrome/Android sendet an Google, Safari an Apple). |
 | Externe Ressourcen | Keine CDNs, Schriften oder Telemetrie; erzwungen per CSP `default-src 'self'`. |
-| Offline | `MELDI_STT_LOCAL_FILES_ONLY=true`, `HF_HUB_OFFLINE=1` (in der Dienstkonfiguration gesetzt). |
+| Offline | `MELDI_STT_LOCAL_FILES_ONLY=true`, `HF_HUB_OFFLINE=1` (in der Dienstkonfiguration gesetzt). Einzige Ausnahme ist der Modell-Download (E17), nur auf Klick im Startfenster. |
 | Netz | uvicorn nur auf `127.0.0.1`; von außen ausschließlich über Caddy/HTTPS. Mit `zertifikat.json` ein Let's-Encrypt-Zertifikat für den WLAN-Namen (`meldi.<name>.dedyn.io`, zeigt auf die private WLAN-Adresse), sonst die lokale CA. Im Zertifikat-Betrieb stehen in den QR-Links immer der erste Name, nie eine IP. |
 | Zertifikat | `lego` holt es per DNS-01 über deSEC, kein offener Port. Der deSEC-Token steht nur in `zertifikat.json` und als `DESEC_TOKEN` in der Umgebung von lego, nie bei Server oder Caddy, nie auf der Kommandozeile oder im Log. Token-Richtlinie nur für TXT unter `_acme-challenge.meldi.<name>`. CAA-Eintrag: nur Let's Encrypt, nur das eigene ACME-Konto, nur `dns-01`. Der echte Name steht in keiner versionierten Datei (`tools/leak_check.py`). |
 | Anmeldung | **Zugang per QR-Code** je Einsatz und Rolle (4.1), serverseitig in `zugang_service` geprüft, auch für `GET /auth/funktionen`. Codes stehen nie im Log, in der Ablage oder im Browser-Speicher und nach dem Laden nicht mehr in der Adressleiste. Fehlversuche werden gezählt und geloggt. Das ELW sieht unter „Angemeldet“, wer im System ist, und kann jeden Code ersetzen. Namen sind weiter nicht geprüft. |
@@ -478,7 +478,7 @@ Umgebungsvariablen mit Präfix `MELDI_` oder `backend/.env` (Vorlage: `backend/.
 | `MELDI_COOKIE_SECURE` | `true` | nur für lokale Entwicklung ohne HTTPS `false` |
 | `MELDI_SESSION_HOURS` | `24` | Gültigkeit einer Anmeldung |
 | `MELDI_STT_ENABLED` | `true` | Spracherkennung an/aus |
-| `MELDI_STT_MODELL` | `whisper-turbo` | Kennung eines Modells aus dem Katalog (`stt/katalog.py`) |
+| `MELDI_STT_MODELL` | `cohere-2-nano` (das Startfenster setzt die gewählte Kennung) | Kennung eines Modells aus dem Katalog (`stt/katalog.py`) |
 | `MELDI_STT_MODEL` | ungesetzt | veraltet, gilt nur ohne `MELDI_STT_MODELL`: Name oder Pfad zu einem CTranslate2-Modell, ungepinnt (Übergang, ein Jahr) |
 | `MELDI_STT_DEVICE` / `_COMPUTE_TYPE` | `cpu` / `int8` | |
 | `MELDI_STT_CPU_THREADS` | `0` (alle) | |
@@ -654,6 +654,7 @@ Ablauf beim Start eines Einsatzes:
 | E14 | **Zugang per QR-Code je Einsatz und Rolle** | Nichts zu merken oder zu verwalten, Codes verfallen mit dem Einsatz, das ELW gibt sie aus und kann sie ersetzen. Funktioniert ohne Benutzerliste auch mit Kräften anderer Wehren | PIN je Benutzer (bis Phase 4, Benutzerverwaltung nötig), freie Rollenwahl ohne Prüfung (Phase 5) |
 | E15 | **lego mit Datei-Zertifikat** statt Caddy-Build mit DNS-Modul | Das offizielle Caddy-Release enthält kein deSEC-Modul. Ein eigenes Build mit `xcaddy` bräuchte Go und ließe sich nicht als offizielles Release mit fester Prüfsumme in `WERKZEUGE` halten. lego (Provider `desec`) kommt wie Caddy und uv als offizielles Release mit Prüfsumme ins Paket. Nur lego sieht den deSEC-Token. Preis: Caddy liest Datei-Zertifikate nur beim Start, nach einer Erneuerung startet das Startfenster Caddy neu | Caddy mit DNS-Modul (`xcaddy` oder Download mit Plugin von caddyserver.com), Challenge per `http-01`/`tls-alpn-01` (offener Port, im ELW-WLAN von außen nicht erreichbar) |
 | E16 | **Verbindungsart im Startfenster, ELW-Rechner über `localhost`** | Ohne Internet bleibt nur die lokale CA. Damit sie nicht lästig ist: CA im Datenordner statt im Benutzerprofil (sonst je Benutzer, Rechner oder Startart eine neue CA mit gleichem Namen, Firefox meldet dann `SEC_ERROR_BAD_SIGNATURE`), Root per QR-Code auf die Handys, der ELW-Rechner braucht über `localhost` gar keins | Reines HTTP für die Handys (kein Mikrofon, kein Service Worker, Klartext im WLAN), `https://localhost` am ELW-Rechner mit `hosts`-Eintrag |
+| E17 | **Modelle lädt nur das Startfenster, nur auf Klick** | Der Betreiber wählt das Modell und lädt es bei der Einrichtung, ohne Kommandozeile. Erlaubt sind nur `huggingface.co` (Modelle, gepinnte Revision, SHA-256 geprüft) und der Paketindex aus `uv.lock`, ohne Telemetrie, ohne automatischen Download und ohne Update-Prüfung. Der Download läuft als Kindprozess (`meldi modell laden`, Job-Objekt wie Server und Caddy), Server und Frontend bleiben ohne externe Requests (`HF_HUB_OFFLINE=1`). Vorgabe ist Cohere 2.0 Nano, ein Wechsel geschieht über „Server beenden“ und Neustart | Download im Installer (keine Wahl, kein Klick), Offline-Zusatzpaket per USB-Stick, automatische Updates der Modelle |
 
 ---
 

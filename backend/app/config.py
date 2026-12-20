@@ -26,7 +26,7 @@ class Settings(BaseSettings):
 
     # Spracherkennung
     stt_enabled: bool = True
-    stt_modell: str = "whisper-turbo"  # Kennung aus stt/katalog.py
+    stt_modell: str = "cohere-2-nano"  # Kennung aus stt/katalog.py (= katalog.VORGABE)
     # Übergang (veraltet): Whisper-Name oder Pfad. Gilt nur, wenn stt_modell nicht ausdrücklich gesetzt ist.
     stt_model: str | None = None
     stt_device: Literal["cpu", "cuda", "auto"] = "cpu"

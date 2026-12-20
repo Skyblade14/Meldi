@@ -153,7 +153,7 @@ def test_server_startet_ohne_spracherkennung_bei_unbekannter_modell_kennung(db_u
     assert app.state.technik.stt_ladefehler is True
     assert "gibt-es-nicht" in caplog.text
     with TestClient(app) as c:
-        assert c.get("/api/health").json() == {"ok": True, "stt_bereit": False, "stt_fehler": True}
+        assert c.get("/api/health").json() == {"ok": True, "stt_bereit": False, "stt_fehler": True, "stt_modell": None}
 
 
 def test_herunterladen_nutzt_dieselbe_revision_wie_das_laden(monkeypatch, tmp_path):
@@ -168,7 +168,7 @@ def test_herunterladen_nutzt_dieselbe_revision_wie_das_laden(monkeypatch, tmp_pa
 
 
 def test_gewaehltes_modell_stt_modell_gewinnt_vor_dem_uebergang():
-    assert fabrik.gewaehltes_modell(Settings(_env_file=None)) == "whisper-turbo"
+    assert fabrik.gewaehltes_modell(Settings(_env_file=None)) == "cohere-2-nano"
     assert fabrik.gewaehltes_modell(Settings(_env_file=None, stt_model="small")) == "small"
     assert fabrik.gewaehltes_modell(Settings(_env_file=None, stt_model="small", stt_modell="whisper-turbo")) == "whisper-turbo"
 

@@ -365,7 +365,7 @@ def test_elw_sieht_in_der_melder_ansicht_nur_eigene(melder, elw):
 
 def test_health_ohne_anmeldung(app):
     with TestClient(app) as c:
-        assert c.get("/api/health").json() == {"ok": True, "stt_bereit": True, "stt_fehler": False}
+        assert c.get("/api/health").json() == {"ok": True, "stt_bereit": True, "stt_fehler": False, "stt_modell": "fake"}
 
 
 def test_technik_fuer_elw_vollstaendig_mit_bereiter_spracherkennung(viel_platz, elw):

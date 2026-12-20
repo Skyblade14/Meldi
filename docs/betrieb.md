@@ -18,7 +18,7 @@ müssen nicht vorhanden sein.
 2. `installieren.cmd` doppelklicken. Windows kann davor warnen, weil das Paket nicht signiert ist. Der Installer
    - legt `C:\Meldi` an (anderer Ort: `installieren.cmd -Ziel D:\Meldi`),
    - lädt Python 3.12 und die Bibliotheken, geprüft gegen die Hashes aus `uv.lock`,
-   - lädt das Sprachmodell (`large-v3-turbo`, ~1,6 GB),
+   - installiert auch die Pakete für alle Sprachmodelle (das Modell selbst lädst du danach im Startfenster),
    - legt die Verknüpfung „Meldi“ auf dem Desktop an,
    - fragt nach der Firewall-Regel: eingehend TCP 443 und 80, **nur für das private Netz**.
 3. Wird der Rechner unter einer anderen Adresse erreicht als seiner ersten IP, die Umgebungsvariable `MELDI_HOST` setzen.
@@ -38,13 +38,25 @@ müssen nicht vorhanden sein.
 | `C:\Meldi\data\einstellungen.json` | Zuletzt gewählte Verbindungsart im Startfenster. Nur ohne Caddy (eigener Reverse Proxy) zusätzlich `adresse` (öffentliche Adresse für die QR-Codes, ohne sie gibt es keine QR-Codes, auch nicht unter „Zugang“ im ELW), `lauschadresse` (Vorgabe `127.0.0.1`), `port` (Vorgabe `8000`) und `proxy_adressen` (Liste, Vorgabe `["127.0.0.1"]`, nie `*`). Mit Caddy werden diese vier ignoriert. Ohne Vorbau läuft Meldi nur, wenn weder `deploy\bin\caddy.exe` noch ein `caddy` im `PATH` liegt, siehe Seite „Eigener Reverse Proxy“ in der Nutzerdoku |
 | `C:\Meldi\python\`, `C:\Meldi\uv-cache\` | Python und Paket-Zwischenspeicher, lassen sich neu herunterladen |
 
-**Sprachmodell und Visual-C++-Runtime:** Der Installer lädt kein Sprachmodell, aber immer die Pakete für alle Modelle
-(Extra `cohere` mit torch). Das Modell wird danach geladen, bis das Startfenster das übernimmt (Folgeschritt) von Hand
-im Ordner `C:\Meldi\aktiv\backend`: `.venv\Scripts\python.exe -m app.cli modell laden <kennung>` (Kennungen:
-`whisper-turbo`, `cohere-2`, `cohere-2-nano`). Auch das braucht Internet (Hugging Face, nur dieser Befehl, ohne
-Telemetrie), und es gibt keinen Weg ohne Internet: Die Einrichtung braucht immer eine Verbindung, im Einsatz nicht.
-Der Befehl prüft die SHA-256-Prüfsumme der Gewichte und löscht sie bei Abweichung wieder. Ein abgebrochener Download
-wird beim nächsten Aufruf fortgesetzt. Voraussetzung ist die **Microsoft Visual C++ Redistributable (x64)**. Fehlt sie,
+**Sprachmodell wählen und herunterladen:** Der Installer lädt kein Sprachmodell. Im Startfenster steht unter der
+Verbindungsart der Abschnitt „Spracherkennung“ mit drei Modellen: Cohere Transcribe 2.0 Nano (Vorgabe, ~0,9 GB,
+braucht etwa 2 GB Arbeitsspeicher), Cohere Transcribe 2.0 (~4,3 GB, etwa 8,6 GB Arbeitsspeicher) und Whisper
+large-v3-turbo (~1,6 GB, etwa 2 GB). Whisper versteht Funktionsnamen und Feuerwehrkürzel (RTW, C-Rohr) am besten, die
+Cohere-Modelle erkennen ganze Sätze und Ortsnamen genauer, kennen aber keine Kürzel. Darunter steht, ob das Modell
+„vorhanden“, „nicht geladen“ oder „beschädigt“ ist. Fehlt es, erscheint **Herunterladen**. Der Fortschritt steht in
+Prozent daneben, **Abbrechen** hält den Download an, und der nächste Versuch macht dort weiter. Die Wahl wird gemerkt
+(`modell` in `einstellungen.json`). Ist der Arbeitsspeicher kleiner als der des Modells plus 4 GB Reserve, zeigt das
+Fenster einen gelben Hinweis, sperrt die Wahl aber nicht. Wird mit fehlendem Modell gestartet, fragt das Fenster
+„Ohne Spracherkennung starten?“ (tippen geht immer) und bietet ein vorhandenes Whisper an. Im Betrieb zeigt die Zeile
+„Spracherkennung“ „bereit (Modellname)“. Gewechselt wird über „Server beenden“ und neu starten.
+
+Der Download ist die einzige Verbindung nach außen, die Meldi von sich aus aufbaut, und nur auf deinen Klick: Er holt
+das Modell von `huggingface.co` (ohne Telemetrie) und prüft die SHA-256-Prüfsumme der Gewichte, bei Abweichung werden sie
+gelöscht. Es gibt keinen automatischen Download und keine Update-Prüfung, der Server bleibt offline. Die Einrichtung
+braucht also immer Internet, der Einsatz nicht. Alternative ohne Fenster, im Ordner `C:\Meldi\aktiv\backend`:
+`.venv\Scripts\python.exe -m app.cli modell laden <kennung>` (Kennungen: `whisper-turbo`, `cohere-2`, `cohere-2-nano`).
+
+**Visual-C++-Runtime:** Die Cohere-Modelle brauchen die **Microsoft Visual C++ Redistributable (x64)**. Fehlt sie,
 weist der Installer darauf hin und installiert trotzdem weiter. Fehlerbild: Spracherkennung rot, im Startfenster „Modell
 konnte nicht geladen werden“, im Log `WinError 126` bei `import torch`. Abhilfe: die Redistributable von Microsoft
 installieren und Meldi neu starten.
@@ -64,7 +76,7 @@ Stand bleibt unter `data\sicherung\vor-rueckweg-<Zeit>\` liegen.
 
 ### Aus dem Quellcode (Entwicklung)
 
-Braucht uv und Node.js: `npm ci; npm run build` in `frontend\`, `uv sync --extra cohere` und `uv run meldi modell laden whisper-turbo` in `backend\`,
+Braucht uv und Node.js: `npm ci; npm run build` in `frontend\`, `uv sync --extra cohere` und `uv run meldi modell laden cohere-2-nano` in `backend\`,
 Meldis Caddy mit `python tools\caddy_bauen.py` bauen (braucht Go, Version in `deploy\caddy\go.mod`, landet in
 `deploy\bin\caddy.exe`), für das Zertifikat über deSEC auch `lego.exe` (oder lego im `PATH`). Gestartet wird
 über `backend\.venv\Scripts\meldi-start.exe`.
@@ -118,8 +130,8 @@ Grau bedeutet: Der Server antwortet nicht, das Panel zeigt die letzten Werte.
 - **Spracherkennung gelb („lädt“):** Nach dem Start dauert das Laden des Modells etwas. Bis dahin tippen die Melder.
   Bleibt es gelb, im Startfenster nachsehen.
 - **Spracherkennung rot:** Die Melder müssen tippen, Absenden und Anzeigen laufen weiter. Beim Ladefehler steht im
-  Startfenster „Modell konnte nicht geladen werden“ mit dem Pfad zum Log. Meist fehlt der Ordner `data\models`: Das Modell
-  mit `meldi modell laden <kennung>` laden, das braucht Internet. Steht `WinError 126` im Log, fehlt die Visual-C++-Runtime
+  Startfenster „Modell konnte nicht geladen werden“ mit dem Pfad zum Log. Meist fehlt das Modell: Im Startfenster
+  „Herunterladen“ klicken (oder `meldi modell laden <kennung>`), das braucht Internet. Steht `WinError 126` im Log, fehlt die Visual-C++-Runtime
   (siehe Installation). Danach Meldi neu starten.
 - **Spracherkennung gelb (Warteschlange, Antwortzeit):** Es sprechen viele gleichzeitig, oder der Rechner ist
   ausgelastet. Andere Programme schließen.
@@ -236,8 +248,8 @@ Für Privathandys im Dauerbetrieb ist die Installation lästig, dafür gibt es V
 - Caddy liefert das Zertifikat als Datei aus (`deploy/Caddyfile.zertifikat`). Der ELW-Rechner selbst geht über
   `http://localhost:8000` und braucht weder den Namen noch einen `hosts`-Eintrag.
 - Internet braucht nur lego, und nur, wenn das Zertifikat fällig ist. Dabei gehen keine Einsatzdaten hinaus, nur die
-  Namen und der Challenge-Eintrag. Im Betrieb ist das die einzige Verbindung nach außen, das Sprachmodell kommt nur
-  bei der Installation. Auf Updates prüft Meldi nie.
+  Namen und der Challenge-Eintrag. Im Betrieb ist das die einzige Verbindung nach außen, das Sprachmodell lädt das Startfenster nur
+  auf deinen Klick bei der Einrichtung. Auf Updates prüft Meldi nie.
 
 #### Einrichtung (einmalig)
 
