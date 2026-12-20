@@ -263,6 +263,8 @@ def _notiere_kosten(lauf: Lauf, step_id: str, agent: str, ergebnis: opencode.Erg
             daten = {}
         daten["tokens"] = int(daten.get("tokens", 0)) + int(ergebnis.tokens)
         daten["kosten"] = float(daten.get("kosten", 0.0)) + float(ergebnis.kosten)
+        daten["cache_lesen"] = int(daten.get("cache_lesen", 0)) + int(ergebnis.cache_lesen)
+        daten["cache_schreiben"] = int(daten.get("cache_schreiben", 0)) + int(ergebnis.cache_schreiben)
         aufrufe = daten.get("aufrufe")
         if not isinstance(aufrufe, list):
             aufrufe = []
@@ -275,6 +277,8 @@ def _notiere_kosten(lauf: Lauf, step_id: str, agent: str, ergebnis: opencode.Erg
                 "dauer_s": ergebnis.dauer_s,
                 "ok": ergebnis.ok,
                 "timeout": ergebnis.timeout,
+                "cache_lesen": ergebnis.cache_lesen,
+                "cache_schreiben": ergebnis.cache_schreiben,
             }
         )
         daten["aufrufe"] = aufrufe
@@ -448,6 +452,17 @@ def _eskalation_ergebnis(ausloeser: str, step_id: str, auszug: str) -> dict:
     return {"eskalation": True, "ausloeser": ausloeser, "step": step_id, "auszug": auszug}
 
 
+_ZEITANGABE = re.compile(r"\bin \d+(?:[.,]\d+)?\s*s\b")
+_TMP_PFAD = re.compile(
+    r"/tmp/[^\s:]+|/(?:private/)?var/folders/[^\s:]+|[A-Za-z]:\\[^\s:]*\\Temp\\[^\s:]*"
+)
+
+
+def _normalisiere_auszug(auszug: str) -> str:
+    ohne_pfade = _TMP_PFAD.sub("<tmp>", auszug)
+    return _ZEITANGABE.sub("", ohne_pfade)
+
+
 def _step_ausfuehren(
     lauf: Lauf,
     step: Step,
@@ -569,6 +584,15 @@ def _step_ausfuehren(
             with lauf.lock:
                 eintrag["letzter_auszug"] = auszug
                 lauf.speichere()
+            # Strukturelle Verstöße (Scope, geänderte Testdatei) verbrauchen wie bisher die Runden;
+            # wiederholte Fehler der Prüfungen selbst eskalieren dagegen sofort.
+            pruefungsfehler = any(not p.ok for p in ergebnisse)
+            if (
+                pruefungsfehler
+                and letzter_auszug
+                and _normalisiere_auszug(auszug) == _normalisiere_auszug(letzter_auszug)
+            ):
+                return _eskalation_ergebnis("Gleicher Fehler zweimal", step.id, auszug)
             letzter_auszug = auszug
             continue
         break
