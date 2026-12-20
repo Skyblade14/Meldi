@@ -386,6 +386,43 @@ def test_mit_sitzungs_id_enthaelt_resume_und_fork_session_ohne_nicht(tmp_path, m
         assert "s1-a" in aufrufe[0]["eskalation_md"]
 
 
+def test_claude_befehl_gibt_erlaubte_aktionen_frei(tmp_path, monkeypatch):
+    ablauf = lade_ablauf()
+    gates = lade_gates()
+    slug = "erlaubnis"
+    steps = [step_daten("s1-a", dateien=["tools/a.py"], tests=["backend/tests/test_a.py"])]
+    umgebung = repo_bauen(
+        tmp_path,
+        slug,
+        steps,
+        einfache_konfig(),
+        claude_aktionen=[{"art": "abbrechen", "grund": "Ende", "ausgabe": "OK"}],
+    )
+    fake_umgebung(monkeypatch, umgebung, slug)
+
+    rc = ablauf.run(
+        umgebung.plan,
+        None,
+        root=umgebung.repo,
+        einrichten=lambda worktree: None,
+        pruefe=lambda worktree, basis_commit, step: [gates.Pruefung(True, "Fake-Prüfung")],
+        pruefe_rot=lambda worktree, testdateien: gates.Pruefung(False, "Tests rot", "grün"),
+    )
+
+    assert rc != 0
+    argumente = claude_aufrufe(umgebung.claude_log)[0]["argv"]
+    assert "--allowedTools" in argumente
+    freigaben = [
+        "Bash(python tools/harness/harness.py hinweis:*)",
+        "Bash(python tools/harness/harness.py abbrechen:*)",
+        "Bash(python tools/harness/harness.py check:*)",
+        f"Edit(docs/plaene/{slug}.md)",
+    ]
+    for freigabe in freigaben:
+        assert freigabe in argumente
+    assert argumente.index("--allowedTools") < min(argumente.index(f) for f in freigaben)
+
+
 def test_nach_gesetztem_hinweis_laeuft_der_step_weiter(tmp_path, monkeypatch):
     ablauf = lade_ablauf()
     gates = lade_gates()

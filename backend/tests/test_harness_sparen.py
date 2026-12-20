@@ -387,6 +387,38 @@ def test_gleicher_fehler_in_zwei_runden_eskaliert_sofort_ohne_dritte_runde(tmp_p
     assert "s1-a" in text
 
 
+def test_nach_hinweis_eskaliert_gleicher_fehler_nicht_sofort(tmp_path, monkeypatch):
+    ablauf = lade_ablauf()
+    gates = lade_gates()
+    repo, plan_pfad, konfig_pfad, log_dir = repo_bauen(tmp_path, "hinweis-fehler")
+    fake_umgebung(monkeypatch, konfig_pfad, log_dir)
+
+    def pruefe(worktree, basis, step):
+        return [gates.Pruefung(False, "Regression (schnell)", "AssertionError: IMMER-DERSELBE-FEHLER")]
+
+    def laufen():
+        return ablauf.run(
+            plan_pfad,
+            None,
+            root=repo,
+            einrichten=lambda worktree: None,
+            pruefe=pruefe,
+            pruefe_rot=lambda worktree, testdateien: gates.Pruefung(True, "Tests rot"),
+        )
+
+    assert laufen() == 10
+    vorher = len(aufrufe(log_dir, agent="implementierer"))
+    assert vorher == 2
+    assert ablauf.setze_hinweis(repo, "hinweis-fehler", "s1-a", "HINWEIS-NEUSTART") == 0
+
+    assert laufen() == 10
+    nachher = len(aufrufe(log_dir, agent="implementierer"))
+    assert nachher == vorher + 2
+    implementierer = aufrufe(log_dir, agent="implementierer")
+    assert "IMMER-DERSELBE-FEHLER" in implementierer[-1]["auftrag"]
+    assert "HINWEIS-NEUSTART" in implementierer[-1]["auftrag"]
+
+
 def test_verschiedene_fehler_in_zwei_runden_fuehren_zu_einer_dritten_runde(tmp_path, monkeypatch):
     ablauf = lade_ablauf()
     gates = lade_gates()

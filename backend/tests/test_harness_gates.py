@@ -172,6 +172,33 @@ def test_tests_rot_bestaetigt_fehlschlag_und_lehnt_gruenen_test_ab(gates):
         gruen.unlink(missing_ok=True)
 
 
+def test_tests_rot_ohne_pytest_im_lauf_ist_nicht_rot(gates, tmp_path, monkeypatch):
+    worktree = tmp_path / "worktree"
+    (worktree / "backend" / "tests").mkdir(parents=True)
+    (worktree / "backend" / "tests" / "test_x.py").write_text(
+        "def test_absichtlich_rot():\n    assert False\n", encoding="utf-8"
+    )
+    skript = tmp_path / "fake_uv.py"
+    skript.write_text(
+        "import sys\n"
+        "print('No module named pytest', file=sys.stderr)\n"
+        "sys.exit(1)\n",
+        encoding="utf-8",
+    )
+    if os.name == "nt":
+        fake_uv = tmp_path / "uv.cmd"
+        fake_uv.write_text(f'@"{sys.executable}" "{skript}" %*\r\n', encoding="utf-8")
+    else:
+        fake_uv = tmp_path / "uv"
+        fake_uv.write_text(f"#!{sys.executable}\n{skript.read_text(encoding='utf-8')}", encoding="utf-8")
+        fake_uv.chmod(0o755)
+    monkeypatch.setenv("PATH", str(tmp_path) + os.pathsep + os.environ.get("PATH", ""))
+
+    ergebnis = gates.tests_rot(worktree, ["backend/tests/test_x.py"])
+
+    assert ergebnis.ok is False
+
+
 def test_regression_gibt_fehlschlag_mit_hoechstens_80_zeilen_auszug_zurueck(gates, tmp_path):
     skript = tmp_path / "tools" / "regression.py"
     skript.parent.mkdir(parents=True)

@@ -249,7 +249,9 @@ def _eskaliere(root: Path, plan, branch: str, ausloeser: str, auszug: str) -> in
     if not zustand:
         zustand = {"slug": slug, "branch": branch, "steps": {}, "wellen": {}, "hinweise": {}}
     lauf = ablauf.Lauf(slug, plan, root, branch, zustand)
-    return ablauf.eskaliere(lauf, ausloeser, None, auszug)
+    rc = ablauf.eskaliere(lauf, ausloeser, None, auszug)
+    # Für Review gibt es keinen Step, der mit einem Hinweis weiterlaufen könnte.
+    return rc if rc != 0 else 10
 
 
 def review(plan_pfad: Path, *, root: Path | None = None) -> int:

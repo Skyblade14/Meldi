@@ -228,6 +228,58 @@ def test_ueberschneidende_tests_in_einer_welle_werden_gemeldet(plan_modul, tmp_p
     assert "s1-a" in text or "s1-b" in text
 
 
+def test_glob_ueberschneidung_in_einer_welle_wird_gemeldet(plan_modul, tmp_path, repo):
+    pfad = schreibe_plan(
+        tmp_path / "plan.md",
+        step_daten(
+            "s1-a",
+            dateien=[".opencode/agents/*.md"],
+            tests=["backend/tests/test_a.py"],
+        ),
+        step_daten(
+            "s1-b",
+            dateien=[".opencode/agents/tester.md"],
+            tests=["backend/tests/test_b.py"],
+        ),
+    )
+    fehler = pruefe(plan_modul, pfad, repo)
+    text = "\n".join(fehler)
+    assert ".opencode/agents/" in text
+    assert "s1-a" in text and "s1-b" in text
+
+
+def test_dateien_eines_steps_treffen_tests_eines_anderen_steps(plan_modul, tmp_path, repo):
+    pfad = schreibe_plan(
+        tmp_path / "plan.md",
+        step_daten(
+            "s1-a",
+            dateien=["backend/tests/test_gemeinsam.py"],
+            tests=["backend/tests/test_a.py"],
+        ),
+        step_daten(
+            "s1-b",
+            dateien=["tools/b.py"],
+            tests=["backend/tests/test_gemeinsam.py"],
+        ),
+    )
+    fehler = pruefe(plan_modul, pfad, repo)
+    text = "\n".join(fehler)
+    assert "backend/tests/test_gemeinsam.py" in text
+    assert "s1-a" in text and "s1-b" in text
+
+
+def test_zwei_steps_einer_welle_mit_funktionen_werden_abgelehnt(plan_modul, tmp_path, repo):
+    pfad = schreibe_plan(
+        tmp_path / "plan.md",
+        step_daten("s1-a", funktionen="Funktion A", funktionen_abschnitt="Bereich"),
+        step_daten("s1-b", funktionen="Funktion B", funktionen_abschnitt="Bereich"),
+    )
+    fehler = pruefe(plan_modul, pfad, repo)
+    text = "\n".join(fehler)
+    assert "funktionen" in text.lower()
+    assert "s1-a" in text and "s1-b" in text
+
+
 def test_gleiche_datei_in_verschiedenen_wellen_ist_erlaubt(plan_modul, tmp_path, repo):
     pfad = schreibe_plan(
         tmp_path / "plan.md",

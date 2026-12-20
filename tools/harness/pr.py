@@ -4,9 +4,11 @@
 Nie Labels setzen, nie mergen, kein Auto-Merge. Der Merge bleibt beim Nutzer.
 """
 
+import json
 import os
 import re
 import subprocess
+import time
 from pathlib import Path, PurePosixPath
 
 try:
@@ -185,6 +187,67 @@ def _log_auszug(text: str) -> str:
     return "\n".join(text.splitlines()[-MAX_LOG_ZEILEN:])
 
 
+def _checks_json(worktree: Path) -> list[dict]:
+    ergebnis = _gh(worktree, ["pr", "checks", "--json", "name,state,link"])
+    try:
+        daten = json.loads(ergebnis.stdout)
+    except (TypeError, ValueError):
+        return []
+    if not isinstance(daten, list):
+        return []
+    return [eintrag for eintrag in daten if isinstance(eintrag, dict)]
+
+
+def _warte_auf_checks(worktree: Path) -> list[dict]:
+    ende = time.monotonic() + min(_timeout(), 300)
+    while True:
+        checks = _checks_json(worktree)
+        if checks:
+            return checks
+        if time.monotonic() >= ende:
+            return []
+        time.sleep(2)
+
+
+def _run_id(worktree: Path, branch: str, checks: list[dict]) -> str | None:
+    def zuerst_fehlerhaft(eintrag: dict) -> bool:
+        zustand = str(eintrag.get("state", "")).upper()
+        return zustand not in {"FAILURE", "ERROR", "TIMED_OUT", "CANCELLED"}
+
+    for check in sorted(checks, key=zuerst_fehlerhaft):
+        treffer = re.search(r"/runs/(\d+)", str(check.get("link") or ""))
+        if treffer:
+            return treffer.group(1)
+    ergebnis = _gh(
+        worktree, ["run", "list", "--branch", branch, "--limit", "5", "--json", "databaseId,conclusion"]
+    )
+    try:
+        laeufe = json.loads(ergebnis.stdout)
+    except (TypeError, ValueError):
+        return None
+    if not isinstance(laeufe, list):
+        return None
+    for lauf in laeufe:
+        if (
+            isinstance(lauf, dict)
+            and lauf.get("databaseId") is not None
+            and str(lauf.get("conclusion", "")).lower() in {"failure", "timed_out", "cancelled"}
+        ):
+            return str(lauf["databaseId"])
+    for lauf in laeufe:
+        if isinstance(lauf, dict) and lauf.get("databaseId") is not None:
+            return str(lauf["databaseId"])
+    return None
+
+
+def _ci_log(worktree: Path, branch: str, checks: list[dict]) -> str:
+    run_id = _run_id(worktree, branch, checks)
+    if not run_id:
+        return ""
+    log = _gh(worktree, ["run", "view", run_id, "--log-failed"])
+    return _log_auszug(_ausgabe(log))
+
+
 def _fixer_auftrag(plan: Plan, plan_rel: str, auszug: str, runde: int) -> str:
     return "\n".join(
         [
@@ -225,7 +288,9 @@ def _eskaliere(root: Path, plan: Plan, branch: str, ausloeser: str, auszug: str)
     if not zustand:
         zustand = {"slug": plan.slug, "branch": branch, "steps": {}, "wellen": {}, "hinweise": {}}
     lauf = ablauf.Lauf(plan.slug, plan, root, branch, zustand)
-    return ablauf.eskaliere(lauf, ausloeser, None, auszug)
+    rc = ablauf.eskaliere(lauf, ausloeser, None, auszug)
+    # Für den PR-Schritt gibt es keinen Step, der mit einem Hinweis weiterlaufen könnte.
+    return rc if rc != 0 else 10
 
 
 def fuehre_pr_aus(plan_pfad: Path, root: Path | None = None) -> int:
@@ -273,11 +338,11 @@ def fuehre_pr_aus(plan_pfad: Path, root: Path | None = None) -> int:
 
     letzter_auszug = ""
     for runde in range(1, MAX_CI_RUNDEN + 1):
+        checks = _warte_auf_checks(worktree)
         if _gh(worktree, ["pr", "checks", "--watch"]).returncode == 0:
             return 0
         if not letzter_auszug:
-            log = _gh(worktree, ["run", "view", "--log-failed"])
-            letzter_auszug = _log_auszug(_ausgabe(log)) or "Die CI ist rot (kein Log erhalten)."
+            letzter_auszug = _ci_log(worktree, branch, checks) or "Die CI ist rot (kein Log erhalten)."
 
         auftrag = _fixer_auftrag(plan, plan_rel, letzter_auszug, runde)
         log_pfad = root / ".harness" / plan.slug / "logs" / f"ci-fixer-{runde}.log"
@@ -305,10 +370,10 @@ def fuehre_pr_aus(plan_pfad: Path, root: Path | None = None) -> int:
         _commit_und_push(worktree, branch, runde)
         letzter_auszug = ""
 
+    checks = _warte_auf_checks(worktree)
     if _gh(worktree, ["pr", "checks", "--watch"]).returncode == 0:
         return 0
-    log = _gh(worktree, ["run", "view", "--log-failed"])
-    auszug = _log_auszug(_ausgabe(log)) or "Die CI blieb nach drei Runden rot."
+    auszug = _ci_log(worktree, branch, checks) or "Die CI blieb nach drei Runden rot."
     return _eskaliere(root, plan, branch, "CI nach drei Runden rot", auszug)
 
 

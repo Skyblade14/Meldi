@@ -87,6 +87,25 @@ else:
 PR_URL = CONFIG.get("pr_url", "https://github.invalid/beispiel/meldi/pull/7")
 
 if "pr" in ARGV and "checks" in ARGV:
+    if "--json" in ARGV:
+        zustand = (
+            "FAILURE"
+            if int(daten.get("checks", 0)) < int(CONFIG.get("rot_runden", 0))
+            else "SUCCESS"
+        )
+        print(
+            json.dumps(
+                [
+                    {
+                        "name": "Tests (ubuntu-latest)",
+                        "state": zustand,
+                        "link": "https://github.invalid/beispiel/meldi/actions/runs/4242/job/7",
+                    }
+                ]
+            ),
+            flush=True,
+        )
+        sys.exit(0)
     daten["checks"] = int(daten.get("checks", 0)) + 1
     STATE.write_text(json.dumps(daten), encoding="utf-8")
     if daten["checks"] <= int(CONFIG.get("rot_runden", 0)):
@@ -95,7 +114,15 @@ if "pr" in ARGV and "checks" in ARGV:
     print("Tests (ubuntu-latest)\\tpass\\tCI grün", flush=True)
     sys.exit(0)
 
+if "run" in ARGV and "list" in ARGV:
+    print(json.dumps([{"databaseId": 4242, "conclusion": "failure"}]), flush=True)
+    sys.exit(0)
+
 if "run" in ARGV and "view" in ARGV:
+    stelle = ARGV.index("view")
+    if stelle + 1 >= len(ARGV) or ARGV[stelle + 1].startswith("-"):
+        print("run or job ID required when not running interactively", file=sys.stderr, flush=True)
+        sys.exit(1)
     zeilen = int(CONFIG.get("log_zeilen", 200))
     for nr in range(1, zeilen + 1):
         ende = " FEHLER-MARKE" if nr == zeilen else ""
@@ -116,6 +143,38 @@ if "pr" in ARGV and "view" in ARGV:
     sys.exit(0)
 
 sys.exit(0)
+'''
+
+FAKE_CLAUDE = '''\
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+CONFIG = json.loads(Path(os.environ["FAKE_GH_CONFIG"]).read_text(encoding="utf-8"))
+aktion = CONFIG.get("claude_aktion") or {}
+if aktion.get("art") == "hinweis":
+    repo = Path(os.environ["FAKE_REPO"])
+    slug = os.environ["FAKE_SLUG"]
+    erg = subprocess.run(
+        [
+            sys.executable,
+            str(repo / "tools" / "harness" / "harness.py"),
+            "hinweis",
+            slug,
+            aktion.get("step", "s1-a"),
+            aktion.get("text", "HINWEIS"),
+        ],
+        cwd=repo,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+    )
+    if erg.returncode != 0:
+        print(erg.stdout + erg.stderr, file=sys.stderr, flush=True)
+        sys.exit(3)
+print(aktion.get("ausgabe", "OK"), flush=True)
 '''
 
 PLAN_STEPS = [
@@ -184,21 +243,31 @@ def plan_markdown(steps: list[dict]) -> str:
     return "\n".join(bloecke)
 
 
-def fake_gh_anlegen(bin_dir: Path) -> Path:
+def fake_programm_anlegen(bin_dir: Path, name: str, inhalt: str) -> Path:
     bin_dir.mkdir(parents=True, exist_ok=True)
     if os.name == "nt":
-        skript = bin_dir / "gh_fake.py"
-        skript.write_text(FAKE_GH, encoding="utf-8")
-        wrapper = bin_dir / "gh.cmd"
+        skript = bin_dir / f"{name}_fake.py"
+        skript.write_text(inhalt, encoding="utf-8")
+        wrapper = bin_dir / f"{name}.cmd"
         wrapper.write_text(f'@"{sys.executable}" "{skript}" %*\r\n', encoding="utf-8")
         return wrapper
-    wrapper = bin_dir / "gh"
-    wrapper.write_text(f"#!{sys.executable}\n" + FAKE_GH, encoding="utf-8")
+    wrapper = bin_dir / name
+    wrapper.write_text(f"#!{sys.executable}\n" + inhalt, encoding="utf-8")
     os.chmod(wrapper, 0o755)
     return wrapper
 
 
-def repo_bauen(tmp_path: Path, *, rot_runden: int = 0, log_zeilen: int = 200):
+def fake_gh_anlegen(bin_dir: Path) -> Path:
+    return fake_programm_anlegen(bin_dir, "gh", FAKE_GH)
+
+
+def repo_bauen(
+    tmp_path: Path,
+    *,
+    rot_runden: int = 0,
+    log_zeilen: int = 200,
+    claude_aktion: dict | None = None,
+):
     repo = tmp_path / "repo"
     repo.mkdir()
     shutil.copytree(
@@ -278,9 +347,17 @@ def repo_bauen(tmp_path: Path, *, rot_runden: int = 0, log_zeilen: int = 200):
 
     bin_dir = tmp_path / "bin"
     gh = fake_gh_anlegen(bin_dir)
+    claude = fake_programm_anlegen(bin_dir, "claude", FAKE_CLAUDE)
     konfig = tmp_path / "gh_config.json"
     konfig.write_text(
-        json.dumps({"rot_runden": rot_runden, "log_zeilen": log_zeilen}), encoding="utf-8"
+        json.dumps(
+            {
+                "rot_runden": rot_runden,
+                "log_zeilen": log_zeilen,
+                "claude_aktion": claude_aktion or {},
+            }
+        ),
+        encoding="utf-8",
     )
     gh_log = tmp_path / "gh.log"
     gh_state = tmp_path / "gh_state.json"
@@ -289,12 +366,15 @@ def repo_bauen(tmp_path: Path, *, rot_runden: int = 0, log_zeilen: int = 200):
     umgebung = dict(os.environ)
     umgebung["PATH"] = str(bin_dir) + os.pathsep + umgebung.get("PATH", "")
     umgebung["MELDI_HARNESS_GH"] = str(gh)
+    umgebung["MELDI_HARNESS_CLAUDE"] = str(claude)
     umgebung["MELDI_HARNESS_OPENCODE"] = sys.executable
     umgebung["GH_TOKEN"] = "testtoken"
     umgebung["FAKE_GH_LOG"] = str(gh_log)
     umgebung["FAKE_GH_CONFIG"] = str(konfig)
     umgebung["FAKE_GH_STATE"] = str(gh_state)
     umgebung["FAKE_OPENCODE_LOG"] = str(opencode_log)
+    umgebung["FAKE_REPO"] = str(repo)
+    umgebung["FAKE_SLUG"] = "probeplan"
     return repo, remote, plan_pfad, umgebung, gh_log, opencode_log
 
 
@@ -403,7 +483,9 @@ def test_rote_ci_ruft_fixer_mit_log_auszug_und_fuehrt_zum_gruenen_pr(tmp_path):
     eintraege = log_lesen(gh_log)
     checks = [e for e in eintraege if "pr" in e["argv"] and "checks" in e["argv"]]
     assert len(checks) >= 2
-    assert any("run" in e["argv"] and "view" in e["argv"] for e in eintraege)
+    views = [e for e in eintraege if "run" in e["argv"] and "view" in e["argv"]]
+    assert views
+    assert "4242" in views[0]["argv"]
     assert "Runde" in git(remote, "show", "refs/heads/harness/probeplan:tools/gefixt.txt")
 
 
@@ -423,6 +505,26 @@ def test_nach_drei_roten_runden_wird_eskaliert(tmp_path):
     assert eskalation.is_file()
     text = eskalation.read_text(encoding="utf-8")
     assert "CI" in text or "FAKE-CI-ZEILE-" in text
+
+
+def test_hinweis_nach_drei_roten_runden_endet_nicht_erfolgreich(tmp_path):
+    repo, _, plan_pfad, umgebung, gh_log, opencode_log = repo_bauen(
+        tmp_path,
+        rot_runden=100,
+        claude_aktion={
+            "art": "hinweis",
+            "step": "s1-a",
+            "text": "CI-HINWEIS-Q",
+        },
+    )
+    ergebnis = pr_ausfuehren(repo, plan_pfad, umgebung)
+    assert ergebnis.returncode == 10, ergebnis.stdout + ergebnis.stderr
+
+    zustand = json.loads(
+        (repo / ".harness" / "probeplan" / "state.json").read_text(encoding="utf-8")
+    )
+    assert zustand.get("hinweise", {}).get("s1-a") == "CI-HINWEIS-Q"
+    assert (repo / ".harness" / "probeplan" / "eskalation.md").is_file()
 
 
 def test_harness_cli_kennt_pr_unterbefehl():

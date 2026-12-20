@@ -94,6 +94,23 @@ def _pfad_fehler(roh, feld: str, kennung: str, root: Path) -> list[str]:
     return []
 
 
+def _muster_praefix(muster: str) -> str:
+    stellen = [i for i in (muster.find("*"), muster.find("?"), muster.find("[")) if i != -1]
+    return muster[: min(stellen)] if stellen else muster
+
+
+def _muster_ueberschneiden(a: str, b: str) -> bool:
+    if a == b:
+        return True
+    if fnmatch.fnmatchcase(a, b) or fnmatch.fnmatchcase(b, a):
+        return True
+    pa = _muster_praefix(a)
+    pb = _muster_praefix(b)
+    if not pa or not pb:
+        return pa == pb
+    return pa.startswith(pb) or pb.startswith(pa)
+
+
 def _zyklische_knoten(graph: dict[str, list[str]]) -> list[str]:
     zustand: dict[str, int] = {}
     gefunden: list[str] = []
@@ -232,6 +249,50 @@ def pruefe_plan(plan: Plan, root: Path) -> list[str]:
                         )
                     else:
                         besitzer[norm] = kennung
+        funktion_steps = [
+            step.id or "(ohne id)"
+            for step in gruppe
+            if isinstance(step.funktionen, str) and step.funktionen.strip()
+        ]
+        if len(funktion_steps) > 1:
+            fehler.append(
+                f"Welle {welle}: funktionen nur für einen Step je Welle "
+                f"(sonst Konflikt in docs/funktionen.md: {', '.join(funktion_steps)})"
+            )
+        for i, step_a in enumerate(gruppe):
+            for step_b in gruppe[i + 1 :]:
+                for feld_a in ("dateien", "tests"):
+                    werte_a = getattr(step_a, feld_a)
+                    if not isinstance(werte_a, list):
+                        continue
+                    for feld_b in ("dateien", "tests"):
+                        werte_b = getattr(step_b, feld_b)
+                        if not isinstance(werte_b, list):
+                            continue
+                        for pfad_a in werte_a:
+                            if not isinstance(pfad_a, str):
+                                continue
+                            norm_a = PurePosixPath(pfad_a.replace("\\", "/")).as_posix()
+                            for pfad_b in werte_b:
+                                if not isinstance(pfad_b, str):
+                                    continue
+                                norm_b = PurePosixPath(pfad_b.replace("\\", "/")).as_posix()
+                                if feld_a == feld_b and norm_a == norm_b:
+                                    continue
+                                if not _muster_ueberschneiden(norm_a, norm_b):
+                                    continue
+                                kennung_a = step_a.id or "(ohne id)"
+                                kennung_b = step_b.id or "(ohne id)"
+                                felder = feld_a if feld_a == feld_b else f"{feld_a}/{feld_b}"
+                                pfade_text = (
+                                    f"'{pfad_a}'"
+                                    if norm_a == norm_b
+                                    else f"'{pfad_a}' und '{pfad_b}'"
+                                )
+                                fehler.append(
+                                    f"Welle {welle}: überschneidende {felder} {pfade_text} "
+                                    f"in {kennung_a} und {kennung_b}"
+                                )
 
     # Kernmodule verlangen mindestens mutation
     kernmodule = _kernmodule(root)

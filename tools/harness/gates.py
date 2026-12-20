@@ -168,8 +168,11 @@ def tests_rot(worktree: Path, testdateien: list[str]) -> Pruefung:
     laeufe: list[tuple[str, list[str], Path]] = []
     if py_dateien:
         backend = worktree / "backend"
+        uv = shutil.which("uv")
+        if uv is None:
+            return Pruefung(False, "Tests rot", "uv nicht gefunden")
         pfade = [_relativ(worktree, "backend", p) for p in py_dateien]
-        laeufe.append(("pytest", [sys.executable, "-m", "pytest", "-q", *pfade], backend))
+        laeufe.append(("pytest", [uv, "run", "pytest", "-q", *pfade], backend))
     if ts_dateien:
         frontend = worktree / "frontend"
         npm = shutil.which("npm")
@@ -183,6 +186,10 @@ def tests_rot(worktree: Path, testdateien: list[str]) -> Pruefung:
         rc, text = _ausfuehren(befehl, ordner)
         if rc != 1:
             ausgaben.append(f"{name}: Tests fehlgeschlagen erwartet, Rückgabewert {rc}\n{text}")
+        elif not re.search(r"\b\d+\s+failed\b", text):
+            ausgaben.append(
+                f"{name}: Rückgabewert 1, aber kein fehlgeschlagener Test in der Ausgabe\n{text}"
+            )
     if ausgaben:
         return Pruefung(False, "Tests rot", _auszug("\n".join(ausgaben)))
     return Pruefung(True, "Tests rot")

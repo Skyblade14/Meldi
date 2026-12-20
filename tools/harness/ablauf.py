@@ -154,6 +154,23 @@ def _branch_vorbereiten(root: Path, branch: str, basis_ref: str) -> Path:
     return pfad
 
 
+def _plan_in_branch(root: Path, worktree: Path, plan_pfad: Path, slug: str) -> None:
+    quelle = Path(plan_pfad)
+    text = quelle.read_text(encoding="utf-8")
+    try:
+        ziel_rel = quelle.resolve().relative_to(root.resolve()).as_posix()
+    except ValueError:
+        ziel_rel = f"docs/plaene/{slug}.md"
+    ziel = worktree / ziel_rel
+    if ziel.is_file() and ziel.read_text(encoding="utf-8") == text:
+        return
+    ziel.parent.mkdir(parents=True, exist_ok=True)
+    ziel.write_text(text, encoding="utf-8")
+    _git(worktree, "add", ziel_rel)
+    if _git_ausgabe(worktree, "status", "--porcelain"):
+        _git(worktree, "commit", "-m", f"harness: Plan {slug}")
+
+
 def _parallel_anzahl() -> int:
     roh = os.environ.get("MELDI_HARNESS_PARALLEL", str(STANDARD_PARALLEL))
     try:
@@ -205,7 +222,7 @@ def _pruefe_standard(worktree: Path, basis: str, step: Step) -> list[gates.Pruef
     ]
 
 
-def _auftrag_tester(step: Step) -> str:
+def _auftrag_tester(step: Step, hinweis: str = "") -> str:
     teile = [f"# Auftrag: {step.titel} ({step.id})", "", (step.auftrag or "").strip(), ""]
     teile.append("## Akzeptanzkriterien")
     teile.extend(f"- {punkt}" for punkt in (step.akzeptanz or []))
@@ -221,6 +238,10 @@ def _auftrag_tester(step: Step) -> str:
     if step.ohne_tests and not step.tests:
         teile.append(f"Keine Tests: {step.ohne_tests}")
     teile.append("")
+    if hinweis.strip():
+        teile.append("## Hinweis")
+        teile.append(hinweis.strip())
+        teile.append("")
     return "\n".join(teile)
 
 
@@ -488,9 +509,15 @@ def _step_ausfuehren(
             eintrag["eingerichtet"] = True
             lauf.speichere()
 
+    hinweis = ""
+    with lauf.lock:
+        hinweise = lauf.zustand.get("hinweise")
+        if isinstance(hinweise, dict):
+            hinweis = str(hinweise.get(step.id, "") or "")
+
     if phase == "offen":
         if step.tests:
-            auftrag = _auftrag_tester(step)
+            auftrag = _auftrag_tester(step, hinweis)
             ergebnis = _rufe_agent(lauf, "tester", auftrag, worktree, step, 1)
             if not ergebnis.ok:
                 auszug = ergebnis.text or ("Timeout" if ergebnis.timeout else "Agent ohne Ausgabe")
@@ -531,12 +558,8 @@ def _step_ausfuehren(
             lauf.speichere()
             phase = "tester_fertig"
 
-    hinweis = ""
-    with lauf.lock:
-        hinweise = lauf.zustand.get("hinweise")
-        if isinstance(hinweise, dict):
-            hinweis = str(hinweise.get(step.id, "") or "")
     letzter_auszug = str(eintrag.get("letzter_auszug", "") or "")
+    vergleich_auszug = str(eintrag.get("vergleich_auszug", "") or "")
 
     while True:
         with lauf.lock:
@@ -581,18 +604,22 @@ def _step_ausfuehren(
             auszug = "\n\n".join(
                 f"{p.name}:\n{p.auszug}".strip() if p.auszug else p.name for p in fehlgeschlagen
             )
-            with lauf.lock:
-                eintrag["letzter_auszug"] = auszug
-                lauf.speichere()
             # Strukturelle Verstöße (Scope, geänderte Testdatei) verbrauchen wie bisher die Runden;
             # wiederholte Fehler der Prüfungen selbst eskalieren dagegen sofort.
             pruefungsfehler = any(not p.ok for p in ergebnisse)
-            if (
+            wiederholt = (
                 pruefungsfehler
-                and letzter_auszug
-                and _normalisiere_auszug(auszug) == _normalisiere_auszug(letzter_auszug)
-            ):
+                and bool(vergleich_auszug)
+                and _normalisiere_auszug(auszug) == _normalisiere_auszug(vergleich_auszug)
+            )
+            with lauf.lock:
+                eintrag["letzter_auszug"] = auszug
+                if not wiederholt:
+                    eintrag["vergleich_auszug"] = auszug
+                lauf.speichere()
+            if wiederholt:
                 return _eskalation_ergebnis("Gleicher Fehler zweimal", step.id, auszug)
+            vergleich_auszug = auszug
             letzter_auszug = auszug
             continue
         break
@@ -602,6 +629,7 @@ def _step_ausfuehren(
     with lauf.lock:
         eintrag["phase"] = "fertig"
         eintrag.pop("letzter_auszug", None)
+        eintrag.pop("vergleich_auszug", None)
         hinweise = lauf.zustand.get("hinweise")
         if isinstance(hinweise, dict):
             hinweise.pop(step.id, None)
@@ -693,6 +721,7 @@ def run(
     lauf = Lauf(slug, plan, root, branch, zustand)
     lauf.speichere()
     lauf_worktree = _branch_vorbereiten(root, branch, basis_ref)
+    _plan_in_branch(root, lauf_worktree, plan_pfad, slug)
     lauf_eingerichtet = False
 
     def _neu_laden() -> bool:
@@ -729,6 +758,7 @@ def run(
             return rc
         if not _neu_laden():
             return 1
+        _plan_in_branch(root, lauf_worktree, plan.pfad, slug)
         return None
 
     while True:
@@ -830,6 +860,9 @@ def setze_hinweis(root: Path, slug: str, step: str, text: str) -> int:
     steps = zustand.setdefault("steps", {})
     eintrag = steps.setdefault(step, {"phase": "offen", "runden": 0})
     eintrag["runden"] = 0
+    if eintrag.get("phase") == "tests_geschrieben":
+        eintrag["phase"] = "offen"
+    eintrag.pop("vergleich_auszug", None)
     _speichere_zustand(root, slug, zustand)
     print(f"Hinweis für {slug}/{step} gespeichert.")
     return 0

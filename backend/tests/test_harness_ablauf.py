@@ -13,6 +13,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[2]
 
 FAKE_RUN = '''#!/usr/bin/env python3
@@ -242,6 +244,7 @@ def fake_umgebung(monkeypatch, konfig_pfad: Path, log_dir: Path) -> None:
     monkeypatch.setenv("MELDI_HARNESS_OPENCODE", sys.executable)
     monkeypatch.setenv("FAKE_CONFIG", str(konfig_pfad))
     monkeypatch.setenv("FAKE_LOG", str(log_dir))
+    monkeypatch.setenv("MELDI_HARNESS_CLAUDE", sys.executable)
 
 
 def aufrufe(log_dir: Path, *, step: str | None = None, agent: str | None = None) -> list[dict]:
@@ -627,8 +630,255 @@ def test_hinweis_erscheint_im_naechsten_auftrag_an_den_implementierer(tmp_path, 
     assert implementierer
     assert "Achte auf Sonderregel Q7" in implementierer[-1]["auftrag"]
     tester = aufrufe(log_dir, step="s1-a", agent="tester")
-    assert tester
-    assert all("Achte auf Sonderregel Q7" not in aufruf["auftrag"] for aufruf in tester)
+    assert len(tester) == 2
+    assert "Achte auf Sonderregel Q7" not in tester[0]["auftrag"]
+    assert "Achte auf Sonderregel Q7" in tester[-1]["auftrag"]
+
+
+def test_hinweis_nach_nicht_rotem_tester_setzt_phase_zurueck_und_ruft_tester_erneut(
+    tmp_path, monkeypatch
+):
+    ablauf = lade_ablauf()
+    gates = lade_gates()
+    steps = [step_daten("s1-a", dateien=["tools/a.py"], tests=["backend/tests/test_a.py"])]
+    konfig = {
+        "steps": {
+            "s1-a": schritt_konfig(
+                {"backend/tests/test_a.py": "def test_a_rot():\n    assert False\n"},
+                {"tools/a.py": "A = 1\n"},
+            )
+        }
+    }
+    repo, plan_pfad, konfig_pfad, log_dir = repo_bauen(tmp_path, "testerhinweis", steps, konfig)
+    fake_umgebung(monkeypatch, konfig_pfad, log_dir)
+
+    def pruefe_rot(worktree, testdateien):
+        if len(aufrufe(log_dir, step="s1-a", agent="tester")) < 2:
+            return gates.Pruefung(False, "Tests rot", "Die Tests laufen sofort grün durch")
+        return gates.Pruefung(True, "Tests rot")
+
+    erster = ablauf.run(
+        plan_pfad,
+        None,
+        root=repo,
+        einrichten=lambda worktree: None,
+        pruefe=lambda worktree, basis, step: [gates.Pruefung(True, "Fake-Prüfung")],
+        pruefe_rot=pruefe_rot,
+    )
+    assert erster == 10
+    assert len(aufrufe(log_dir, step="s1-a", agent="tester")) == 1
+
+    cli = repo / "tools" / "harness" / "harness.py"
+    hinweis = subprocess.run(
+        [sys.executable, str(cli), "hinweis", "testerhinweis", "s1-a", "TESTER-HINWEIS-Q3"],
+        cwd=repo,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+    )
+    assert hinweis.returncode == 0, hinweis.stdout + hinweis.stderr
+
+    zweiter = ablauf.run(
+        plan_pfad,
+        None,
+        root=repo,
+        einrichten=lambda worktree: None,
+        pruefe=lambda worktree, basis, step: [gates.Pruefung(True, "Fake-Prüfung")],
+        pruefe_rot=pruefe_rot,
+    )
+
+    assert zweiter == 0
+    tester = aufrufe(log_dir, step="s1-a", agent="tester")
+    assert len(tester) == 2
+    assert "TESTER-HINWEIS-Q3" in tester[-1]["auftrag"]
+    assert len(aufrufe(log_dir, step="s1-a", agent="implementierer")) == 1
+
+
+def test_merge_konflikt_zwischen_steps_einer_welle_eskaliert(tmp_path, monkeypatch):
+    ablauf = lade_ablauf()
+    gates = lade_gates()
+    slug = "mergekonflikt"
+    steps = [
+        step_daten("s1-a", dateien=["tools/a.py"], tests=["backend/tests/test_a.py"]),
+        step_daten("s1-b", dateien=["tools/b.py"], tests=["backend/tests/test_b.py"]),
+    ]
+    repo, plan_pfad, konfig_pfad, log_dir = repo_bauen(tmp_path, slug, steps, {"steps": {}})
+    fake_umgebung(monkeypatch, konfig_pfad, log_dir)
+    for kennung, inhalt in (("s1-a", "A = 1\n"), ("s1-b", "B = 2\n")):
+        zweig = f"harness-step/{slug}/{kennung}"
+        git(repo, "checkout", "-q", "-b", zweig)
+        (repo / "tools").mkdir(exist_ok=True)
+        (repo / "tools" / "streit.py").write_text(inhalt, encoding="utf-8")
+        git(repo, "add", "tools/streit.py")
+        git(repo, "commit", "-q", "-m", f"streit {kennung}")
+        git(repo, "checkout", "-q", "main")
+    basis = git(repo, "rev-parse", "origin/main").strip()
+    zustand = {
+        "slug": slug,
+        "branch": f"harness/{slug}",
+        "steps": {
+            "s1-a": {"phase": "fertig", "runden": 0, "basis": basis},
+            "s1-b": {"phase": "fertig", "runden": 0, "basis": basis},
+        },
+        "wellen": {},
+        "hinweise": {},
+    }
+    zustand_pfad = repo / ".harness" / slug / "state.json"
+    zustand_pfad.parent.mkdir(parents=True, exist_ok=True)
+    zustand_pfad.write_text(json.dumps(zustand), encoding="utf-8")
+
+    rc = ablauf.run(
+        plan_pfad,
+        None,
+        root=repo,
+        einrichten=lambda worktree: None,
+        pruefe=lambda worktree, basis_commit, step: [gates.Pruefung(True, "Fake-Prüfung")],
+        pruefe_rot=lambda worktree, testdateien: gates.Pruefung(True, "Tests rot"),
+    )
+
+    assert rc == 10
+    eskalation = repo / ".harness" / slug / "eskalation.md"
+    assert eskalation.is_file()
+    assert "Merge-Konflikt" in eskalation.read_text(encoding="utf-8")
+
+
+def test_regression_voll_nach_dem_merge_eskaliert(tmp_path, monkeypatch):
+    ablauf = lade_ablauf()
+    gates = lade_gates()
+    slug = "regrot"
+    steps = [step_daten("s1-a", dateien=["tools/a.py"], tests=["backend/tests/test_a.py"])]
+    konfig = {
+        "steps": {
+            "s1-a": schritt_konfig(
+                {"backend/tests/test_a.py": "def test_a_rot():\n    assert False\n"},
+                {"tools/a.py": "A = 1\n"},
+            )
+        }
+    }
+    repo, plan_pfad, konfig_pfad, log_dir = repo_bauen(tmp_path, slug, steps, konfig)
+    fake_umgebung(monkeypatch, konfig_pfad, log_dir)
+    (repo / "tools" / "regression.py").write_text("import sys\nsys.exit(1)\n", encoding="utf-8")
+    git(repo, "add", "tools/regression.py")
+    git(repo, "commit", "-q", "-m", "regression rot")
+    git(repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+
+    rc = ablauf.run(
+        plan_pfad,
+        None,
+        root=repo,
+        einrichten=lambda worktree: None,
+        pruefe=lambda worktree, basis_commit, step: [gates.Pruefung(True, "Fake-Prüfung")],
+        pruefe_rot=lambda worktree, testdateien: gates.Pruefung(True, "Tests rot"),
+    )
+
+    assert rc == 10
+    text = (repo / ".harness" / slug / "eskalation.md").read_text(encoding="utf-8")
+    assert "Regression (voll)" in text
+
+
+@pytest.mark.parametrize(
+    ("fehler_feld", "ausloeser"),
+    [
+        ("tester_fehler", "Agent-Fehler (Tester)"),
+        ("implementierer_fehler", "Agent-Fehler (Implementierer)"),
+    ],
+)
+def test_agent_fehler_fuehrt_zur_eskalation(tmp_path, monkeypatch, fehler_feld, ausloeser):
+    ablauf = lade_ablauf()
+    gates = lade_gates()
+    slug = f"fehler-{fehler_feld.replace('_', '-')}"
+    steps = [step_daten("s1-a", dateien=["tools/a.py"], tests=["backend/tests/test_a.py"])]
+    einstellung = schritt_konfig(
+        {"backend/tests/test_a.py": "def test_a_rot():\n    assert False\n"},
+        {"tools/a.py": "A = 1\n"},
+    )
+    einstellung[fehler_feld] = True
+    konfig = {"steps": {"s1-a": einstellung}}
+    repo, plan_pfad, konfig_pfad, log_dir = repo_bauen(tmp_path, slug, steps, konfig)
+    fake_umgebung(monkeypatch, konfig_pfad, log_dir)
+
+    rc = ablauf.run(
+        plan_pfad,
+        None,
+        root=repo,
+        einrichten=lambda worktree: None,
+        pruefe=lambda worktree, basis_commit, step: [gates.Pruefung(True, "Fake-Prüfung")],
+        pruefe_rot=lambda worktree, testdateien: gates.Pruefung(True, "Tests rot"),
+    )
+
+    assert rc == 10
+    text = (repo / ".harness" / slug / "eskalation.md").read_text(encoding="utf-8")
+    assert ausloeser in text
+    assert "s1-a" in text
+
+
+def test_tester_ausserhalb_der_tests_eskaliert(tmp_path, monkeypatch):
+    ablauf = lade_ablauf()
+    gates = lade_gates()
+    slug = "testerscope"
+    steps = [step_daten("s1-a", dateien=["tools/a.py"], tests=["backend/tests/test_a.py"])]
+    konfig = {
+        "steps": {
+            "s1-a": schritt_konfig(
+                {
+                    "backend/tests/test_a.py": "def test_a_rot():\n    assert False\n",
+                    "tools/fremd.py": "FREMD = 1\n",
+                },
+                {"tools/a.py": "A = 1\n"},
+            )
+        }
+    }
+    repo, plan_pfad, konfig_pfad, log_dir = repo_bauen(tmp_path, slug, steps, konfig)
+    fake_umgebung(monkeypatch, konfig_pfad, log_dir)
+
+    rc = ablauf.run(
+        plan_pfad,
+        None,
+        root=repo,
+        einrichten=lambda worktree: None,
+        pruefe=lambda worktree, basis_commit, step: [gates.Pruefung(True, "Fake-Prüfung")],
+        pruefe_rot=lambda worktree, testdateien: gates.Pruefung(True, "Tests rot"),
+    )
+
+    assert rc == 10
+    text = (repo / ".harness" / slug / "eskalation.md").read_text(encoding="utf-8")
+    assert "Scope des Testers verletzt" in text
+    assert "tools/fremd.py" in text
+
+
+def test_lauf_nimmt_den_plan_in_den_branch_auf(tmp_path, monkeypatch):
+    ablauf = lade_ablauf()
+    gates = lade_gates()
+    slug = "planbranch"
+    steps = [step_daten("s1-a", dateien=["tools/a.py"], tests=["backend/tests/test_a.py"])]
+    konfig = {
+        "steps": {
+            "s1-a": schritt_konfig(
+                {"backend/tests/test_a.py": "def test_a_rot():\n    assert False\n"},
+                {"tools/a.py": "A = 1\n"},
+            )
+        }
+    }
+    repo, plan_pfad, konfig_pfad, log_dir = repo_bauen(tmp_path, slug, steps, konfig)
+    fake_umgebung(monkeypatch, konfig_pfad, log_dir)
+    inhalt = plan_pfad.read_text(encoding="utf-8")
+    git(repo, "rm", "-q", f"docs/plaene/{slug}.md")
+    git(repo, "commit", "-q", "-m", "Plan entfernen")
+    git(repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+    plan_pfad.parent.mkdir(parents=True, exist_ok=True)
+    plan_pfad.write_text(inhalt, encoding="utf-8")
+
+    rc = ablauf.run(
+        plan_pfad,
+        None,
+        root=repo,
+        einrichten=lambda worktree: None,
+        pruefe=lambda worktree, basis_commit, step: [gates.Pruefung(True, "Fake-Prüfung")],
+        pruefe_rot=lambda worktree, testdateien: gates.Pruefung(True, "Tests rot"),
+    )
+
+    assert rc == 0
+    assert git(repo, "show", f"harness/{slug}:docs/plaene/{slug}.md") == inhalt
 
 
 def test_auftrag_enthaelt_nie_text_anderer_steps_oder_den_ganzen_plan(tmp_path, monkeypatch):

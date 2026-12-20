@@ -19,6 +19,7 @@ ROOT = Path(__file__).resolve().parents[2]
 FAKE_CLAUDE = '''
 import json
 import os
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -75,11 +76,33 @@ if ist_reviewer:
         "structured_output": obj,
     }
 else:
+    config = json.loads(Path(os.environ["FAKE_CLAUDE_CONFIG"]).read_text(encoding="utf-8"))
+    aktion = config.get("eskalation") or {}
+    if aktion.get("art") == "hinweis":
+        repo = Path(os.environ["FAKE_REPO"])
+        slug = os.environ["FAKE_SLUG"]
+        erg = subprocess.run(
+            [
+                sys.executable,
+                str(repo / "tools" / "harness" / "harness.py"),
+                "hinweis",
+                slug,
+                aktion.get("step", "s1-a"),
+                aktion.get("text", "HINWEIS"),
+            ],
+            cwd=repo,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+        )
+        if erg.returncode != 0:
+            print(erg.stdout + erg.stderr, file=sys.stderr, flush=True)
+            sys.exit(3)
     ausgabe = {
         "type": "result",
         "subtype": "success",
         "is_error": False,
-        "result": "keine Aktion",
+        "result": aktion.get("ausgabe", "keine Aktion"),
         "structured_output": {},
     }
 print(json.dumps(ausgabe, ensure_ascii=False), flush=True)
@@ -199,6 +222,7 @@ def repo_bauen(
     slug: str,
     *,
     claude_antworten: list[dict] | None = None,
+    claude_eskalation: dict | None = None,
     opencode_config: dict | None = None,
 ) -> dict:
     repo = tmp_path / "repo"
@@ -249,7 +273,13 @@ def repo_bauen(
 
     konfig_claude = tmp_path / "claude_config.json"
     konfig_claude.write_text(
-        json.dumps({"antworten": claude_antworten or [{"befunde": []}]}, ensure_ascii=False),
+        json.dumps(
+            {
+                "antworten": claude_antworten or [{"befunde": []}],
+                "eskalation": claude_eskalation or {},
+            },
+            ensure_ascii=False,
+        ),
         encoding="utf-8",
     )
     konfig_opencode = tmp_path / "opencode_config.json"
@@ -282,6 +312,8 @@ def starte_review(monkeypatch, umgebung: dict) -> subprocess.CompletedProcess:
     monkeypatch.setenv("MELDI_HARNESS_CLAUDE", str(umgebung["claude_prog"]))
     monkeypatch.setenv("FAKE_CLAUDE_CONFIG", str(umgebung["claude_config"]))
     monkeypatch.setenv("FAKE_CLAUDE_LOG", str(umgebung["claude_log"]))
+    monkeypatch.setenv("FAKE_REPO", str(umgebung["repo"]))
+    monkeypatch.setenv("FAKE_SLUG", str(umgebung["slug"]))
     monkeypatch.setenv("MELDI_HARNESS_OPENCODE", str(umgebung["opencode_prog"]))
     monkeypatch.setenv("FAKE_OPENCODE_CONFIG", str(umgebung["opencode_config"]))
     monkeypatch.setenv("FAKE_OPENCODE_LOG", str(umgebung["opencode_log"]))
@@ -456,3 +488,33 @@ def test_nach_zwei_runden_mit_offenen_befunden_wird_eskaliert(tmp_path, monkeypa
     assert eskalation.read_text(encoding="utf-8").strip()
     assert len(log_aufrufe(umgebung["claude_log"])) >= 2
     assert (umgebung["repo"] / ".harness" / "eskalprobe" / "review.json").is_file()
+
+
+def test_hinweis_der_eskalation_beendet_review_mit_exit_10(tmp_path, monkeypatch):
+    offen = {
+        "befunde": [
+            {
+                "datei": "tools/quelle.py",
+                "zeile": 1,
+                "schwere": "hoch",
+                "text": "OFFENER-BEFUND-H",
+                "vorschlag": "korrigieren",
+            }
+        ]
+    }
+    umgebung = repo_bauen(
+        tmp_path,
+        "hinweiseskal",
+        claude_antworten=[offen] * 5,
+        claude_eskalation={"art": "hinweis", "step": "s1-a", "text": "HINWEIS-REVIEW"},
+        opencode_config={"fixer": {"anhaengen": {"tools/quelle.py": "\nKORREKTUR-H\n"}}},
+    )
+
+    ergebnis = starte_review(monkeypatch, umgebung)
+
+    assert ergebnis.returncode == 10, ergebnis.stdout + ergebnis.stderr
+    zustand = json.loads(
+        (umgebung["repo"] / ".harness" / "hinweiseskal" / "state.json").read_text(encoding="utf-8")
+    )
+    assert zustand.get("hinweise", {}).get("s1-a") == "HINWEIS-REVIEW"
+    assert (umgebung["repo"] / ".harness" / "hinweiseskal" / "eskalation.md").is_file()
