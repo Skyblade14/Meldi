@@ -88,6 +88,8 @@ def test_sensible_dateien_sind_nicht_lesbar(pfad):
         ".github/workflows/tests.yml",
         "tools/testschutz.py",
         "tools/mutation_schwellen.json",
+        "tools/regression.py",
+        "tools/leak_check.py",
     ],
 )
 def test_eigene_regeln_und_schutz_sind_nicht_aenderbar(pfad):
