@@ -8,6 +8,7 @@ offen, wird eskaliert.
 """
 
 import json
+import re
 import os
 import subprocess
 import sys
@@ -131,8 +132,11 @@ def _befunde_aus_ausgabe(text: str) -> list[dict]:
     if not isinstance(objekt, dict) or "befunde" not in objekt:
         inhalt = daten.get("result")
         if isinstance(inhalt, str):
+            # Mit --agent liefert claude -p kein structured_output, das Modell verpackt das JSON
+            # dann oft in einen Codeblock mit Text drumherum.
+            block = re.search(r"```(?:json)?\s*(\{.*\})\s*```", inhalt, re.S)
             try:
-                objekt = json.loads(inhalt)
+                objekt = json.loads(block.group(1) if block else inhalt)
             except json.JSONDecodeError as fehler:
                 raise ValueError("Reviewer-Ergebnis ist kein gültiges JSON") from fehler
         elif isinstance(inhalt, dict):
