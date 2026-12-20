@@ -5,6 +5,8 @@ Abschnitt mit Version und Datum.
 
 ## Unveröffentlicht
 
+- Sicherheitsupdate für Caddy: Die Bibliotheken der lokalen Zertifizierungsstelle (smallstep/certificates v0.31.0)
+  brauchen go-jose v3 nicht mehr, für das es gegen drei DoS-Lücken keinen Fix gibt. Für Nutzer ändert sich nichts.
 - Sprachmodell im Startfenster wählen und herunterladen: Unter der Verbindungsart steht der Abschnitt „Spracherkennung“
   mit Cohere Transcribe 2.0 Nano (neue Vorgabe), Cohere Transcribe 2.0 und Whisper large-v3-turbo. Fehlt das Modell,
   lädt „Herunterladen“ es mit Fortschritt (nur auf Klick, von huggingface.co, mit Prüfsumme), „Abbrechen“ hält es
