@@ -11,8 +11,10 @@ from pathlib import Path
 from typing import Callable
 
 if __package__:
+    from . import ablauf
     from .plan import lade_plan, pruefe_plan
 else:  # direkt als Skript gestartet (python tools/harness/harness.py)
+    import ablauf
     from plan import lade_plan, pruefe_plan
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -33,8 +35,53 @@ def einrichten_check(parser: argparse.ArgumentParser) -> None:
     parser.set_defaults(func=_befehl_check)
 
 
+def _befehl_run(args: argparse.Namespace) -> int:
+    return ablauf.run(args.plan_pfad, args.sitzung, args.ab_welle, root=ROOT)
+
+
+def einrichten_run(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("plan_pfad", type=Path, help="Pfad der Plan-Markdown-Datei")
+    parser.add_argument("--sitzung", default=None, help="Sitzungs-ID der Planung für Eskalationen")
+    parser.add_argument("--ab-welle", type=int, default=1, help="ab dieser Welle starten")
+    parser.set_defaults(func=_befehl_run)
+
+
+def _befehl_status(args: argparse.Namespace) -> int:
+    return ablauf.gib_status(ROOT, args.slug)
+
+
+def einrichten_status(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("slug", help="Kurzname des Plans")
+    parser.set_defaults(func=_befehl_status)
+
+
+def _befehl_hinweis(args: argparse.Namespace) -> int:
+    return ablauf.setze_hinweis(ROOT, args.slug, args.step, args.text)
+
+
+def einrichten_hinweis(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("slug", help="Kurzname des Plans")
+    parser.add_argument("step", help="Step-ID")
+    parser.add_argument("text", help="Hinweis für den nächsten Versuch")
+    parser.set_defaults(func=_befehl_hinweis)
+
+
+def _befehl_abbrechen(args: argparse.Namespace) -> int:
+    return ablauf.brich_ab(ROOT, args.slug, args.grund)
+
+
+def einrichten_abbrechen(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("slug", help="Kurzname des Plans")
+    parser.add_argument("grund", help="Grund für den Abbruch")
+    parser.set_defaults(func=_befehl_abbrechen)
+
+
 BEFEHLE: dict[str, Callable[[argparse.ArgumentParser], None]] = {
     "check": einrichten_check,
+    "run": einrichten_run,
+    "status": einrichten_status,
+    "hinweis": einrichten_hinweis,
+    "abbrechen": einrichten_abbrechen,
 }
 
 
