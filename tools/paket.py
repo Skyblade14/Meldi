@@ -288,7 +288,7 @@ def _soll(bedingung: object, text: str) -> None:
 def _installiere(quelle: Path, ziel: Path, *argumente: str) -> None:
     # /s mit äußerem Anführungszeichenpaar: Sonst zerlegt cmd.exe Pfade mit Leerzeichen.
     zusatz = " ".join(argumente)
-    befehl = f'cmd.exe /d /s /c ""{quelle / "installieren.cmd"}" -Ziel "{ziel}" -Still -OhneModell {zusatz}"'
+    befehl = f'cmd.exe /d /s /c ""{quelle / "installieren.cmd"}" -Ziel "{ziel}" -Still {zusatz}"'
     umgebung = {k: v for k, v in os.environ.items() if k not in {"VIRTUAL_ENV", "UV_PYTHON"}}
     ergebnis = subprocess.run(befehl, env=umgebung)
     _soll(ergebnis.returncode == 0, f"Installer endete mit Code {ergebnis.returncode}")

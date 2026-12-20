@@ -19,7 +19,7 @@ Voraussetzungen: [uv](https://docs.astral.sh/uv/), Node.js ≥ 20.
 cd frontend && npm ci && npm run build && cd ..
 cd backend
 uv sync
-uv run meldi download-model            # einmalig, large-v3-turbo, ~1,6 GB
+uv run meldi modell laden whisper-turbo   # einmalig, ~1,6 GB, prüft die Prüfsumme
 uv run meldi demo                      # Übungseinsatz anlegen
 uv run meldi zugang                    # Links mit den Zugangscodes
 MELDI_COOKIE_SECURE=false uv run uvicorn --factory app.main:create_app --port 8000

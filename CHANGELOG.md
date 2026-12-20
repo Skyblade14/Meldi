@@ -5,6 +5,10 @@ Abschnitt mit Version und Datum.
 
 ## Unveröffentlicht
 
+- Sprachmodelle laden und prüfen: `meldi modell laden <kennung>` holt ein Modell in der gepinnten Revision und prüft die
+  SHA-256-Prüfsumme der Gewichte (bei Abweichung werden sie gelöscht). Der Installer lädt kein Modell mehr, installiert
+  aber immer die Pakete für alle Modelle (Extra `cohere`) und weist darauf hin, wenn die Microsoft Visual C++ Runtime
+  fehlt. Bis das Startfenster das Laden übernimmt, wird das Modell mit dem Befehl geladen (siehe `docs/betrieb.md`).
 - Caddy im Paket ist jetzt Meldis eigener Build (offizielles Caddy v2.11.7 plus deSEC-Modul) statt des Downloads von
   caddyserver.com. Für Nutzer ändert sich nichts. Gebaut wird mit `python tools/caddy_bauen.py` (siehe `docs/entwicklung.md`).
 - Alle QR-Codes an einer Stelle: Die ELW-Ansicht zeigt unter „Zugang“ jetzt auch den Code für das Zertifikat (nur mit

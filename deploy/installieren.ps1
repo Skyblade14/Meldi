@@ -1,13 +1,13 @@
 # Meldi unter Windows installieren, aktualisieren oder auf die vorige Version zurueckstellen.
 #   installieren.cmd                  installiert oder aktualisiert nach C:\Meldi
 #   installieren.cmd -Zurueck         stellt die vorige Version wieder her
-# Weitere Schalter: -Ziel <Ordner>, -OhneModell, -Still (keine Rueckfragen).
+# Weitere Schalter: -Ziel <Ordner>, -Still (keine Rueckfragen).
+# Der Installer laedt kein Sprachmodell. Das laedt das Startfenster auf Klick (meldi modell laden).
 #
 # Nur PowerShell 5.1 und nur ASCII in dieser Datei: PowerShell 5.1 liest Skripte ohne BOM als ANSI.
 param(
     [string]$Ziel = "C:\Meldi",
     [switch]$Zurueck,
-    [switch]$OhneModell,
     [switch]$Still
 )
 $ErrorActionPreference = "Stop"
@@ -73,8 +73,9 @@ function Installiere-Abhaengigkeiten([string]$Ordner) {
     $env:VIRTUAL_ENV = $null
     $env:UV_PYTHON = $null
     # --no-build: Auf dem ELW-Rechner wird nichts kompiliert, es kommen nur die Dateien mit den Hashes aus uv.lock.
+    # --extra cohere immer: Jede Version hat ihr eigenes venv, und alle Sprachmodelle sollen ohne weiteren Schritt waehlbar sein.
     # --no-install-project: Die App laeuft aus dem Quellordner, sonst muesste uv ein Build-Werkzeug nachladen.
-    $argumente = @("sync", "--frozen", "--no-dev", "--no-install-project", "--no-build", "--managed-python")
+    $argumente = @("sync", "--frozen", "--no-dev", "--extra", "cohere", "--no-install-project", "--no-build", "--managed-python")
     Starte-Programm (Join-Path $Ordner "deploy\bin\uv.exe") $argumente (Join-Path $Ordner "backend")
 }
 
@@ -85,15 +86,20 @@ function Schreibe-Einstellungen([string]$Ordner) {
     [IO.File]::WriteAllText((Join-Path $Ordner "backend\.env"), "MELDI_DATA_DIR='$pfad'`r`n")
 }
 
-function Lade-Modell([string]$Ordner) {
-    $vorhanden = Join-Path $data "models\models--*large-v3-turbo\snapshots\*\model.bin"
-    if ($OhneModell -or (Test-Path -Path $vorhanden)) {
+function Pruefe-VcRuntime {
+    # torch (Spracherkennung mit Cohere) braucht die Visual-C++-Runtime. Fehlt sie, scheitert "import torch" mit WinError 126
+    # und der Server startet ohne Spracherkennung. Wir weisen nur darauf hin: nichts herunterladen, nicht abbrechen.
+    $system = Join-Path $env:SystemRoot "System32"
+    $dateien = (Test-Path -LiteralPath (Join-Path $system "vcruntime140.dll")) -and (Test-Path -LiteralPath (Join-Path $system "msvcp140.dll"))
+    $schluessel = Get-ItemProperty -Path "HKLM:\SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes\x64" -ErrorAction SilentlyContinue
+    $eingetragen = $null -ne $schluessel -and $schluessel.PSObject.Properties.Name -contains "Installed" -and $schluessel.Installed -eq 1
+    if ($dateien -or $eingetragen) {
         return
     }
-    Meldung "Lade das Sprachmodell (etwa 1,6 GB), das dauert einige Minuten ..."
-    $env:HF_HUB_DISABLE_TELEMETRY = "1"
-    $backend = Join-Path $Ordner "backend"
-    Starte-Programm (Join-Path $backend ".venv\Scripts\python.exe") @("-m", "app.cli", "download-model") $backend
+    Meldung "ACHTUNG: Die Microsoft Visual C++ Runtime (x64) fehlt."
+    Meldung "Ohne sie kann das Sprachmodell nicht geladen werden (Meldung: Modell konnte nicht geladen werden, WinError 126)."
+    Meldung "Bitte 'Microsoft Visual C++ Redistributable x64' von Microsoft installieren, dann Meldi neu starten."
+    Meldung "Die Installation von Meldi wird fortgesetzt."
 }
 
 function Sichere-Einsaetze([string]$Version) {
@@ -192,7 +198,7 @@ function Installieren {
         Copy-Item -LiteralPath $quelle -Destination $ordner -Recurse
         Schreibe-Einstellungen $ordner
         Installiere-Abhaengigkeiten $ordner
-        Lade-Modell $ordner
+        Pruefe-VcRuntime
         [IO.File]::WriteAllText($fertig, $version)
     }
 
