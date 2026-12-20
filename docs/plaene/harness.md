@@ -318,7 +318,15 @@ akzeptanz = [
   "der funktionen.md-Eintrag nennt die neuen Testnamen im Katalogformat",
 ]
 schnittstellen = """
-def run(plan_pfad: Path, sitzung: str | None, ab_welle: int = 1) -> int    # Exit: 0 fertig, 10 Eskalation, 1 Fehler
+def run(plan_pfad: Path, sitzung: str | None, ab_welle: int = 1, *, root: Path | None = None,
+        basis_ref: str = "origin/main", einrichten: Callable[[Path], None] | None = None,
+        pruefe: Callable[[Path, str, Step], list[Pruefung]] | None = None,
+        pruefe_rot: Callable[[Path, list[str]], Pruefung] | None = None) -> int
+    # Exit: 0 fertig, 10 Eskalation, 1 Fehler. root: Repository (Standard: dieses).
+    # einrichten(worktree): Standard uv sync + npm ci. pruefe(worktree, basis, step): Standard testschutz, leak,
+    # regression aus gates. Tests ersetzen beide, damit sie in einem temporären Git-Repo ohne Backend laufen.
+    # Ebenso pruefe_rot(worktree, testdateien) -> Pruefung (Standard gates.tests_rot), Schlüsselwort-Parameter.
+    # Scope-Prüfung und Hash der Testdateien bleiben immer echt.
 def eskaliere(lauf: Lauf, ausloeser: str, step: str | None, auszug: str) -> int   # s8 ersetzt die Umsetzung
 class Lauf: slug, plan, root, branch, zustand (dict), speichere()
 """
@@ -431,3 +439,5 @@ akzeptanz = [
   gesperrt: Ändern von `.github/`, `.pre-commit-config.yaml`, `tools/testschutz.py`, `tools/mutation_schwellen.json`.
 - 20.12., Bootstrap Welle 1: Step-Branches heißen `harness-step/<slug>/<step>`. `harness/<slug>/<step>` geht nicht neben
   dem Lauf-Branch `harness/<slug>` (Git legt Branches als Pfade ab).
+- 20.12., vor Welle 2: Schnittstelle von `run` in s5 um `root`, `basis_ref`, `einrichten` und `pruefe` erweitert, damit
+  der Ablauf in temporären Repos testbar ist.
