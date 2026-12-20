@@ -31,6 +31,26 @@ def _auszug(text: str) -> str:
     return "\n".join(text.splitlines()[-MAX_ZEILEN:])
 
 
+_FAILURES_ZEILE = re.compile(r"^=+\s*(?:FAILURES|ERRORS)\s*=+$")
+
+
+def _auszug_regression(text: str) -> str:
+    """Kürzt eine Regression-Ausgabe auf den pytest-Fehlerabschnitt samt Zusammenfassung."""
+    zeilen = text.splitlines()
+    start = next((i for i, z in enumerate(zeilen) if _FAILURES_ZEILE.match(z.strip())), None)
+    if start is None:
+        return _auszug(text)
+    ende = len(zeilen)
+    zusammenfassung = next(
+        (i for i in range(start, len(zeilen)) if "short test summary info" in zeilen[i]), None
+    )
+    if zusammenfassung is not None:
+        ende = zusammenfassung + 1
+        while ende < len(zeilen) and zeilen[ende].strip():
+            ende += 1
+    return "\n".join(zeilen[start:ende][-MAX_ZEILEN:])
+
+
 def _umgebung() -> dict[str, str]:
     # Der Harness entscheidet nie über eine Freigabe von Test-Entfernungen; auch die Umgebung darf sie nicht
     # durchreichen.
@@ -191,7 +211,7 @@ def regression(worktree: Path, stufe: str) -> Pruefung:
     rc, text = _ausfuehren([sys.executable, str(skript), stufe], worktree)
     if rc == 0:
         return Pruefung(True, f"Regression ({stufe})")
-    return Pruefung(False, f"Regression ({stufe})", _auszug(text))
+    return Pruefung(False, f"Regression ({stufe})", _auszug_regression(text))
 
 
 def stufe_fuer(stufe: str, geaendert: list[str]) -> str:

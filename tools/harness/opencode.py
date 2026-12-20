@@ -21,6 +21,8 @@ class Ergebnis:
     kosten: float
     dauer_s: float
     timeout: bool
+    cache_lesen: int = 0
+    cache_schreiben: int = 0
 
 
 def _titel(agent: str, auftrag: str) -> str:
@@ -109,6 +111,8 @@ def rufe_auf(
     ausgabe = _dekodiere(roh)
     text_teile: list[str] = []
     tokens = 0
+    cache_lesen = 0
+    cache_schreiben = 0
     kosten = 0.0
     fehler_ereignis = False
 
@@ -140,6 +144,15 @@ def rufe_auf(
                     wert = tok.get(schluessel, 0)
                     if isinstance(wert, (int, float)):
                         tokens += int(wert)
+                cache = tok.get("cache") or {}
+                if isinstance(cache, dict):
+                    for schluessel, ziel in (("read", "lesen"), ("write", "schreiben")):
+                        wert = cache.get(schluessel, 0)
+                        if isinstance(wert, (int, float)):
+                            if ziel == "lesen":
+                                cache_lesen += int(wert)
+                            else:
+                                cache_schreiben += int(wert)
         elif typ == "error":
             fehler_ereignis = True
             wert = part.get("text")
@@ -155,4 +168,6 @@ def rufe_auf(
         kosten=kosten,
         dauer_s=dauer_s,
         timeout=timeout,
+        cache_lesen=cache_lesen,
+        cache_schreiben=cache_schreiben,
     )
