@@ -38,8 +38,16 @@ müssen nicht vorhanden sein.
 | `C:\Meldi\data\einstellungen.json` | Zuletzt gewählte Verbindungsart im Startfenster. Nur ohne Caddy (eigener Reverse Proxy) zusätzlich `adresse` (öffentliche Adresse für die QR-Codes, ohne sie gibt es keine QR-Codes, auch nicht unter „Zugang“ im ELW), `lauschadresse` (Vorgabe `127.0.0.1`), `port` (Vorgabe `8000`) und `proxy_adressen` (Liste, Vorgabe `["127.0.0.1"]`, nie `*`). Mit Caddy werden diese vier ignoriert. Ohne Vorbau läuft Meldi nur, wenn weder `deploy\bin\caddy.exe` noch ein `caddy` im `PATH` liegt, siehe Seite „Eigener Reverse Proxy“ in der Nutzerdoku |
 | `C:\Meldi\python\`, `C:\Meldi\uv-cache\` | Python und Paket-Zwischenspeicher, lassen sich neu herunterladen |
 
-**Modell ohne Internet:** Den Ordner `data\models\` eines anderen Rechners vor der Installation nach `C:\Meldi\data\models\`
-kopieren. Der Installer lädt dann nichts nach.
+**Sprachmodell und Visual-C++-Runtime:** Der Installer lädt kein Sprachmodell, aber immer die Pakete für alle Modelle
+(Extra `cohere` mit torch). Das Modell wird danach geladen, bis das Startfenster das übernimmt (Folgeschritt) von Hand
+im Ordner `C:\Meldi\aktiv\backend`: `.venv\Scripts\python.exe -m app.cli modell laden <kennung>` (Kennungen:
+`whisper-turbo`, `cohere-2`, `cohere-2-nano`). Auch das braucht Internet (Hugging Face, nur dieser Befehl, ohne
+Telemetrie), und es gibt keinen Weg ohne Internet: Die Einrichtung braucht immer eine Verbindung, im Einsatz nicht.
+Der Befehl prüft die SHA-256-Prüfsumme der Gewichte und löscht sie bei Abweichung wieder. Ein abgebrochener Download
+wird beim nächsten Aufruf fortgesetzt. Voraussetzung ist die **Microsoft Visual C++ Redistributable (x64)**. Fehlt sie,
+weist der Installer darauf hin und installiert trotzdem weiter. Fehlerbild: Spracherkennung rot, im Startfenster „Modell
+konnte nicht geladen werden“, im Log `WinError 126` bei `import torch`. Abhilfe: die Redistributable von Microsoft
+installieren und Meldi neu starten.
 
 ### Update
 
@@ -56,7 +64,7 @@ Stand bleibt unter `data\sicherung\vor-rueckweg-<Zeit>\` liegen.
 
 ### Aus dem Quellcode (Entwicklung)
 
-Braucht uv und Node.js: `npm ci; npm run build` in `frontend\`, `uv sync` und `uv run meldi download-model` in `backend\`,
+Braucht uv und Node.js: `npm ci; npm run build` in `frontend\`, `uv sync --extra cohere` und `uv run meldi modell laden whisper-turbo` in `backend\`,
 Meldis Caddy mit `python tools\caddy_bauen.py` bauen (braucht Go, Version in `deploy\caddy\go.mod`, landet in
 `deploy\bin\caddy.exe`), für das Zertifikat über deSEC auch `lego.exe` (oder lego im `PATH`). Gestartet wird
 über `backend\.venv\Scripts\meldi-start.exe`.
@@ -110,8 +118,9 @@ Grau bedeutet: Der Server antwortet nicht, das Panel zeigt die letzten Werte.
 - **Spracherkennung gelb („lädt“):** Nach dem Start dauert das Laden des Modells etwas. Bis dahin tippen die Melder.
   Bleibt es gelb, im Startfenster nachsehen.
 - **Spracherkennung rot:** Die Melder müssen tippen, Absenden und Anzeigen laufen weiter. Beim Ladefehler steht im
-  Startfenster „Modell konnte nicht geladen werden“ mit dem Pfad zum Log. Meist fehlt der Ordner `data\models`, und ohne
-  Internet lässt sich das Modell nicht nachladen. Danach Meldi neu starten.
+  Startfenster „Modell konnte nicht geladen werden“ mit dem Pfad zum Log. Meist fehlt der Ordner `data\models`: Das Modell
+  mit `meldi modell laden <kennung>` laden, das braucht Internet. Steht `WinError 126` im Log, fehlt die Visual-C++-Runtime
+  (siehe Installation). Danach Meldi neu starten.
 - **Spracherkennung gelb (Warteschlange, Antwortzeit):** Es sprechen viele gleichzeitig, oder der Rechner ist
   ausgelastet. Andere Programme schließen.
 - **Einsatzablage rot:** NAS prüfen: Kabel, Strom, Laufwerk verbunden? Nach dem Beheben „Jetzt prüfen“. Ist das letzte

@@ -89,6 +89,7 @@ uv run pytest                                          # schnelle Tests (FakeSTT
 MELDI_TEST_WHISPER=1 uv run pytest -m slow             # mit echtem Whisper-Modell
 uv run --group ui playwright install chromium webkit   # einmalig für die UI-Tests
 uv run --group ui pytest -m ui                         # UI-Tests, braucht ein aktuelles frontend/dist
+uv run meldi modell laden whisper-turbo                # Modell laden (Internet), prüft SHA-256; download-model bleibt als Alias
 uv run meldi demo                                      # Übungseinsatz anlegen
 uv run meldi zugang --adresse http://localhost:5173    # Links mit den Zugangscodes (hier für npm run dev)
 MELDI_COOKIE_SECURE=false uv run uvicorn --factory app.main:create_app --port 8000

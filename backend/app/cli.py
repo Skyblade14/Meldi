@@ -45,12 +45,16 @@ def cmd_download_model(args: argparse.Namespace) -> None:
     """Lädt dieselbe gepinnte Revision, die die Engine später mit local_files_only liest."""
     from pathlib import Path
 
-    from app.stt import fabrik
+    from app.stt import fabrik, katalog
 
     settings = get_settings()
     for name in args.models or [fabrik.gewaehltes_modell(settings)]:
         if Path(name).is_dir():
             print(f"{name} ist ein lokaler Modellordner, da gibt es nichts herunterzuladen.")
+            continue
+        eintrag = katalog.finde(name)
+        if eintrag is not None and eintrag.engine != "whisper":
+            _modell_laden(name, settings.models_dir)  # Alias: Cohere gibt es nur über den neuen Weg, mit Prüfsumme
             continue
         print(f"Lade {name} nach {settings.models_dir} …")
         try:
@@ -58,6 +62,21 @@ def cmd_download_model(args: argparse.Namespace) -> None:
         except (fabrik.ModellNichtVerfuegbar, ValueError) as exc:
             sys.exit(f"Modell {name!r} lässt sich nicht herunterladen: {exc}")
     print("Fertig. Für den Einsatzbetrieb MELDI_STT_LOCAL_FILES_ONLY=true setzen.")
+
+
+def _modell_laden(kennung: str, models_dir) -> None:
+    from app.stt import laden
+
+    try:
+        laden.lade(kennung, models_dir)
+    except laden.LadeFehler as exc:
+        sys.exit(f"Fehler: {exc}")
+
+
+def cmd_modell_laden(args: argparse.Namespace) -> None:
+    """Einziger Weg, ein Modell aus dem Katalog zu laden. Stdout: Zeilen `FORTSCHRITT <prozent>` für das Startfenster."""
+    _modell_laden(args.kennung, get_settings().models_dir)
+    print(f"Fertig: {args.kennung} liegt in {get_settings().models_dir}.")
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -84,8 +103,14 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("models", nargs="*", help="Kennung oder Whisper-Name, Standard: MELDI_STT_MODELL")
     p.set_defaults(func=cmd_download_model)
 
+    p = sub.add_parser("modell", help="Sprachmodelle verwalten")
+    modell_sub = p.add_subparsers(required=True)
+    p = modell_sub.add_parser("laden", help="Modell aus dem Katalog herunterladen und die Prüfsumme prüfen")
+    p.add_argument("kennung", help="Kennung aus dem Katalog, z. B. whisper-turbo oder cohere-2-nano")
+    p.set_defaults(func=cmd_modell_laden)
+
     args = parser.parse_args(argv)
-    if args.func is not cmd_download_model:
+    if args.func not in (cmd_download_model, cmd_modell_laden):
         init_engine()
         upgrade_database()
     args.func(args)
