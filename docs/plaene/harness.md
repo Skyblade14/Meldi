@@ -340,7 +340,8 @@ welle = 3
 haengt_ab = ["s5-ablauf"]
 titel = "harness.py review"
 auftrag = """
-Lege tools/harness/review.py an und registriere den Unterbefehl review. Er ruft `claude -p --agent reviewer --model
+Lege tools/harness/review.py an und definiere dort `BEFEHL = ("review", einrichten)`, harness.py findet den
+Unterbefehl darüber selbst (harness.py nicht ändern). Er ruft `claude -p --agent reviewer --model
 opus --output-format json --json-schema <schema>` mit Plan und `git diff origin/main...harness/<slug>` auf (Befehl aus
 MELDI_HARNESS_CLAUDE, Standard "claude"). Befunde mit schwere "hoch" oder "mittel" gehen gesammelt an den opencode-
 Agent fixer, danach Prüfungen wie in s5 (testschutz, leak, regression voll). Zweite Runde: Review nur über den
@@ -363,7 +364,8 @@ welle = 3
 haengt_ab = ["s5-ablauf"]
 titel = "harness.py pr"
 auftrag = """
-Lege tools/harness/pr.py an und registriere den Unterbefehl pr. Ablauf: git push -u origin harness/<slug>, gh pr create
+Lege tools/harness/pr.py an und definiere dort `BEFEHL = ("pr", einrichten)`, harness.py findet den
+Unterbefehl darüber selbst (harness.py nicht ändern). Ablauf: git push -u origin harness/<slug>, gh pr create
 --base main mit Titel aus dem Plan und Body aus: Ziel des Plans, Liste der Steps, neue Einträge in docs/funktionen.md,
 geänderte Testinfrastruktur (conftest.py, waechter, addopts, Vitest-Konfiguration, wie CLAUDE.md verlangt), Link auf
 den Plan, Attributionszeile. Danach CI verfolgen (gh pr checks --watch). Rot: Log-Auszug des fehlgeschlagenen Jobs
@@ -387,7 +389,9 @@ haengt_ab = ["s5-ablauf"]
 titel = "Eskalation an Opus"
 auftrag = """
 Lege tools/harness/eskalation.py an und ersetze darin die Umsetzung von eskaliere aus s5 (ablauf.py ruft
-eskalation.eskaliere, falls vorhanden, nur diese Zeile in ablauf.py ist erlaubt). Mit Sitzungs-ID:
+eskalation.eskaliere, falls vorhanden). In ablauf.py außerdem: run() setzt den Lauf fort, wenn eskaliere 0 liefert
+(Hinweis gesetzt oder Plan geändert): Zustand und Plan neu laden und mit denselben Argumenten weitermachen, statt mit
+0 zu enden. Sonst nichts an ablauf.py ändern. Mit Sitzungs-ID:
 `claude -p --resume <id> --fork-session --model opus` mit dem Text von eskalation.md und den erlaubten Aktionen aus
 „Eskalation“ in docs/plaene/harness.md. Ohne ID: frisches `claude -p --model opus` mit Plan und eskalation.md. Danach
 liest eskaliere den Zustand neu: hinweis gesetzt oder Plan geändert (check muss grün sein, sonst abbrechen) → weiter,
@@ -441,3 +445,7 @@ akzeptanz = [
   dem Lauf-Branch `harness/<slug>` (Git legt Branches als Pfade ab).
 - 20.12., vor Welle 2: Schnittstelle von `run` in s5 um `root`, `basis_ref`, `einrichten` und `pruefe` erweitert, damit
   der Ablauf in temporären Repos testbar ist.
+- 20.12., Eskalation in Welle 3 (Planfehler): s6 und s7 sollten Unterbefehle in harness.py registrieren, durften die
+  Datei aber nicht ändern. Neu: Module melden sich über `BEFEHL = (name, einrichter)` selbst an (harness.py,
+  `test_harness_befehle.py`, außerhalb der Steps umgesetzt). s8: run() endete nach jeder Eskalation, auch nach
+  einem Hinweis; s8 darf run() dafür ändern. s6 bis s8 neu gestartet, s9 blieb fertig.
