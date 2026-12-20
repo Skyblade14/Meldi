@@ -26,6 +26,14 @@ except ImportError:  # direkt als Skript oder über harness.py gestartet
     import opencode
     from plan import Step, lade_plan, pruefe_plan, wellen
 
+try:
+    from . import eskalation as _eskalation
+except ImportError:
+    try:
+        import eskalation as _eskalation
+    except ImportError:
+        _eskalation = None
+
 STANDARD_TIMEOUT_S = 1200
 STANDARD_PARALLEL = 3
 MAX_RUNDEN = 3
@@ -578,7 +586,9 @@ def _step_ausfuehren(
 
 
 def eskaliere(lauf: Lauf, ausloeser: str, step: str | None, auszug: str) -> int:
-    """Platzhalter bis s8: schreibt eskalation.md und endet mit Exit 10."""
+    """Delegiert an eskalation.eskaliere; ohne dieses Modul gilt der Platzhalter."""
+    if _eskalation is not None and hasattr(_eskalation, "eskaliere"):
+        return _eskalation.eskaliere(lauf, ausloeser, step, auszug)
     with lauf.lock:
         lauf.zustand["status"] = "eskaliert"
         lauf.zustand["eskalation"] = {"ausloeser": ausloeser, "step": step, "auszug": auszug}
@@ -661,66 +671,124 @@ def run(
     lauf_worktree = _branch_vorbereiten(root, branch, basis_ref)
     lauf_eingerichtet = False
 
-    for gruppe in wellen(plan):
-        welle = gruppe[0].welle
-        if not isinstance(welle, int) or welle < ab_welle:
-            continue
-        if zustand.get("wellen", {}).get(str(welle), {}).get("gemergt"):
-            continue
-        basis = _git_ausgabe(root, "rev-parse", branch)
-        offene = [
-            step
-            for step in gruppe
-            if zustand["steps"].get(step.id, {}).get("phase") != "fertig"
-        ]
-        eskalation: dict | None = None
-        if offene:
-            anzahl = min(_parallel_anzahl(), len(offene))
-            with ThreadPoolExecutor(max_workers=anzahl) as ausfuehrer:
-                zukunft = {
-                    ausfuehrer.submit(
-                        _step_ausfuehren, lauf, step, basis, einrichten, pruefe, pruefe_rot
-                    ): step
-                    for step in offene
-                }
-                for fertig in as_completed(zukunft):
-                    ergebnis = fertig.result()
-                    if ergebnis and ergebnis.get("eskalation") and eskalation is None:
-                        eskalation = ergebnis
-        if eskalation is not None:
-            return eskaliere(
-                lauf,
-                str(eskalation["ausloeser"]),
-                str(eskalation["step"]),
-                str(eskalation.get("auszug", "")),
-            )
-
-        if not lauf_eingerichtet:
-            einrichten(lauf_worktree)
-            lauf_eingerichtet = True
-
-        for step in sorted(gruppe, key=lambda s: s.id):
-            if zustand["steps"].get(step.id, {}).get("phase") != "fertig":
-                return eskaliere(
-                    lauf,
-                    "Step nicht abgeschlossen",
-                    step.id,
-                    "Der Step hat keinen fertigen Stand im Zustand.",
-                )
-            step_branch = f"harness-step/{slug}/{step.id}"
-            rc, ausgabe = _merge(lauf_worktree, step_branch, f"{step.id} {step.titel}")
-            if rc != 0:
-                _git(lauf_worktree, "merge", "--abort", check=False)
-                return eskaliere(lauf, "Merge-Konflikt", step.id, ausgabe)
-
-        pruefung = gates.regression(lauf_worktree, "voll")
-        if not pruefung.ok:
-            auszug = f"{pruefung.name}:\n{pruefung.auszug}".strip()
-            return eskaliere(lauf, "Regression (voll) nach dem Merge", None, auszug)
-
+    def _neu_laden() -> bool:
+        nonlocal plan, zustand
+        neuer_plan = lade_plan(Path(plan_pfad))
+        fehler = pruefe_plan(neuer_plan, root)
+        if fehler:
+            for text in fehler:
+                print(text, file=sys.stderr)
+            return False
+        neuer_zustand = _lade_zustand_optional(root, slug)
+        if not neuer_zustand:
+            neuer_zustand = {"slug": slug, "branch": branch, "steps": {}, "wellen": {}, "hinweise": {}}
+        neuer_zustand.setdefault("slug", slug)
+        neuer_zustand.setdefault("branch", branch)
+        neuer_zustand.setdefault("steps", {})
+        neuer_zustand.setdefault("wellen", {})
+        neuer_zustand.setdefault("hinweise", {})
+        neuer_zustand["status"] = "laeuft"
+        neuer_zustand["sitzung"] = sitzung
+        for step in neuer_plan.steps:
+            neuer_zustand["steps"].setdefault(step.id, {"phase": "offen", "runden": 0})
         with lauf.lock:
-            zustand.setdefault("wellen", {})[str(welle)] = {"gemergt": True}
-            lauf.speichere()
+            lauf.plan = neuer_plan
+            lauf.zustand = neuer_zustand
+        plan = neuer_plan
+        zustand = neuer_zustand
+        lauf.speichere()
+        return True
+
+    def _eskaliere_und_weiter(ausloeser: str, step_id: str | None, auszug: str) -> int | None:
+        rc = eskaliere(lauf, ausloeser, step_id, auszug)
+        if rc != 0:
+            return rc
+        if not _neu_laden():
+            return 1
+        return None
+
+    while True:
+        neu_starten = False
+        for gruppe in wellen(plan):
+            welle = gruppe[0].welle
+            if not isinstance(welle, int) or welle < ab_welle:
+                continue
+            if zustand.get("wellen", {}).get(str(welle), {}).get("gemergt"):
+                continue
+            basis = _git_ausgabe(root, "rev-parse", branch)
+            offene = [
+                step
+                for step in gruppe
+                if zustand["steps"].get(step.id, {}).get("phase") != "fertig"
+            ]
+            eskalation: dict | None = None
+            if offene:
+                anzahl = min(_parallel_anzahl(), len(offene))
+                with ThreadPoolExecutor(max_workers=anzahl) as ausfuehrer:
+                    zukunft = {
+                        ausfuehrer.submit(
+                            _step_ausfuehren, lauf, step, basis, einrichten, pruefe, pruefe_rot
+                        ): step
+                        for step in offene
+                    }
+                    for fertig in as_completed(zukunft):
+                        ergebnis = fertig.result()
+                        if ergebnis and ergebnis.get("eskalation") and eskalation is None:
+                            eskalation = ergebnis
+            if eskalation is not None:
+                ergebnis_rc = _eskaliere_und_weiter(
+                    str(eskalation["ausloeser"]),
+                    str(eskalation["step"]),
+                    str(eskalation.get("auszug", "")),
+                )
+                if ergebnis_rc is not None:
+                    return ergebnis_rc
+                neu_starten = True
+                break
+
+            if not lauf_eingerichtet:
+                einrichten(lauf_worktree)
+                lauf_eingerichtet = True
+
+            for step in sorted(gruppe, key=lambda s: s.id):
+                if zustand["steps"].get(step.id, {}).get("phase") != "fertig":
+                    ergebnis_rc = _eskaliere_und_weiter(
+                        "Step nicht abgeschlossen",
+                        step.id,
+                        "Der Step hat keinen fertigen Stand im Zustand.",
+                    )
+                    if ergebnis_rc is not None:
+                        return ergebnis_rc
+                    neu_starten = True
+                    break
+                step_branch = f"harness-step/{slug}/{step.id}"
+                rc, ausgabe = _merge(lauf_worktree, step_branch, f"{step.id} {step.titel}")
+                if rc != 0:
+                    _git(lauf_worktree, "merge", "--abort", check=False)
+                    ergebnis_rc = _eskaliere_und_weiter("Merge-Konflikt", step.id, ausgabe)
+                    if ergebnis_rc is not None:
+                        return ergebnis_rc
+                    neu_starten = True
+                    break
+            if neu_starten:
+                break
+
+            pruefung = gates.regression(lauf_worktree, "voll")
+            if not pruefung.ok:
+                auszug = f"{pruefung.name}:\n{pruefung.auszug}".strip()
+                ergebnis_rc = _eskaliere_und_weiter("Regression (voll) nach dem Merge", None, auszug)
+                if ergebnis_rc is not None:
+                    return ergebnis_rc
+                neu_starten = True
+                break
+
+            with lauf.lock:
+                zustand.setdefault("wellen", {})[str(welle)] = {"gemergt": True}
+                lauf.speichere()
+
+        if neu_starten:
+            continue
+        break
 
     with lauf.lock:
         zustand["status"] = "fertig"
