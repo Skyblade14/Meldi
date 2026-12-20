@@ -16,7 +16,7 @@ from tkinter import filedialog, messagebox, ttk
 import customtkinter as ctk
 
 from app.config import Settings, installierte_version
-from app.starter import farben, prozesse, zertifikat
+from app.starter import farben, modelle, prozesse, zertifikat
 from app.starter import ordner as ordner_modul
 from app.starter import proxy as proxy_modul
 from app.starter import verbindung as verb
@@ -30,7 +30,7 @@ _KENNUNG_TAKT_MS = 5000
 _KEIN_ORDNER = "Bitte einen Ordner wählen."
 _FELD_HOEHE = 40
 _TEXTBREITE = 680
-_GROESSE_START = "780x650"
+_GROESSE_START = "780x780"
 _GROESSE_BETRIEB = "780x560"
 _GROESSE_BETRIEB_ZERTIFIKAT = "780x620"
 _FORTSCHRITT_MS = 200
@@ -58,6 +58,11 @@ class Fenster:
         self._start_abbruch = threading.Event()  # beendet lego vor dem Start
         self._schliessen_nach_start = False
         self._erneuerung_laeuft = False
+        self._modell_zustand: modelle.Zustand | None = None  # None: wird noch geprüft
+        self._modell_generation = 0  # Ergebnisse älterer Prüfungen verwerfen
+        self._ladevorgang: modelle.Ladevorgang | None = None
+        self._modell_startet_download = False
+        self._ram_mb = modelle.gesamter_ram_mb()
         self._titel_schrift = ctk.CTkFont(size=22, weight="bold")
         self._feld_schrift = ctk.CTkFont(weight="bold")
 
@@ -163,18 +168,19 @@ class Fenster:
             rahmen, textvariable=self.verbindung_var, wraplength=_TEXTBREITE, justify="left", text_color=farben.MUTED
         ).grid(row=7, column=0, columnspan=3, sticky="w", pady=(4, 0))
         self._verbindung_gewaehlt()
+        self._baue_spracherkennung(rahmen, 8)
 
         self.hinweis_var = tk.StringVar(value=_KEIN_ORDNER)
         ctk.CTkLabel(
             rahmen, textvariable=self.hinweis_var, wraplength=_TEXTBREITE, justify="left", text_color=farben.MUTED
-        ).grid(row=8, column=0, columnspan=3, sticky="w", pady=(12, 12))
+        ).grid(row=11, column=0, columnspan=3, sticky="w", pady=(12, 12))
         self.start_knopf = farben.HauptKnopf(
             rahmen, text="Einsatz starten", command=self._starten_klick, state="disabled"
         )
-        self.start_knopf.grid(row=9, column=1, columnspan=2, sticky="e")
+        self.start_knopf.grid(row=12, column=1, columnspan=2, sticky="e")
         # Nur sichtbar, solange vor dem Start lego läuft.
         self.ohne_zertifikat_knopf = self._knopf(rahmen, "Ohne Zertifikat starten", self._ohne_zertifikat)
-        self.ohne_zertifikat_knopf.grid(row=9, column=0, columnspan=2, sticky="w")
+        self.ohne_zertifikat_knopf.grid(row=12, column=0, columnspan=2, sticky="w")
         self.ohne_zertifikat_knopf.grid_remove()
         self._im_hintergrund(
             lambda: ordner_modul.bekannte_einsaetze(self.data_dir), self._zeige_bekannte, lambda _: None
@@ -192,6 +198,165 @@ class Fenster:
             self.verbindung_wahl.set(Verbindung.LOKAL.titel)
             art = Verbindung.LOKAL
         self.verbindung_var.set(verb.erklaerung(art, self._desec_gesperrt))
+
+    # --- Spracherkennung (Logik in modelle.py) --------------------------------------------------------------
+
+    def _baue_spracherkennung(self, rahmen: ctk.CTkFrame, zeile: int) -> None:
+        self._modell_kennungen = {farben.darstellbar(n): k for n, k in modelle.auswahl_namen().items()}
+        gewaehlt = modelle.lade_wahl(self.data_dir)
+        self._feld_titel(rahmen, "Spracherkennung").grid(row=zeile, column=0, sticky="w", padx=(0, 12), pady=(8, 0))
+        self.modell_menue = ctk.CTkOptionMenu(
+            rahmen, values=list(self._modell_kennungen), command=lambda _: self._modell_gewaehlt(),
+            height=_FELD_HOEHE, width=300, dynamic_resizing=False,
+        )
+        self.modell_menue.grid(row=zeile, column=1, sticky="w", pady=(8, 0))
+        self.modell_menue.set(next(n for n, k in self._modell_kennungen.items() if k == gewaehlt))
+        self.modell_knopf = self._knopf(rahmen, "Herunterladen", self._modell_knopf_klick)
+        self.modell_knopf.grid(row=zeile, column=2, padx=(8, 0), pady=(8, 0))
+        self.modell_var = tk.StringVar()
+        ctk.CTkLabel(
+            rahmen, textvariable=self.modell_var, wraplength=_TEXTBREITE, justify="left", text_color=farben.MUTED
+        ).grid(row=zeile + 1, column=0, columnspan=3, sticky="w", pady=(4, 0))
+        self.modell_ram = ctk.CTkLabel(
+            rahmen, text="", text_color=farben.WARN, font=self._feld_schrift, wraplength=_TEXTBREITE, justify="left"
+        )
+        self.modell_ram.grid(row=zeile + 2, column=0, columnspan=3, sticky="w", pady=(4, 0))
+        self._modell_gewaehlt(speichern=False)
+
+    def _gewaehltes_modell(self) -> str:
+        return self._modell_kennungen[self.modell_menue.get()]
+
+    def _modelle_ordner(self) -> Path:
+        return self.data_dir / "models"
+
+    def _modell_gewaehlt(self, speichern: bool = True) -> None:
+        kennung = self._gewaehltes_modell()
+        if speichern:
+            try:
+                modelle.speichere_wahl(self.data_dir, kennung)
+            except OSError:
+                log.exception("Modellwahl nicht gespeichert")
+        self._modell_zustand = None
+        self._modell_generation += 1
+        generation, ordner = self._modell_generation, self._modelle_ordner()
+
+        def fertig(zustand: object) -> None:
+            if generation == self._modell_generation:
+                self._modell_zustand = zustand  # type: ignore[assignment]
+                self._zeige_modell()
+
+        def fehler(_: Exception) -> None:
+            fertig(modelle.Zustand.FEHLT)
+
+        self._zeige_modell()
+        # Die Prüfsumme über mehrere GB dauert Sekunden, daher nie im Hauptthread.
+        self._im_hintergrund(lambda: modelle.zustand(ordner, kennung), fertig, fehler)
+
+    def _zeige_modell(self) -> None:
+        if self.dienste is not None:  # die Startseite ist schon weg
+            return
+        kennung = self._gewaehltes_modell()
+        vorgang = self._ladevorgang
+        laedt = vorgang is not None or self._modell_startet_download
+        status = modelle.zustand_text(self._modell_zustand, vorgang.prozent if vorgang else None, laedt)
+        self.modell_var.set(farben.darstellbar(f"{modelle.beschreibung(kennung)}\nZustand: {status}"))
+        hinweis = modelle.ram_hinweis(kennung, self._ram_mb)
+        self.modell_ram.configure(text=farben.darstellbar(hinweis or ""))
+        if hinweis:
+            self.modell_ram.grid()
+        else:
+            self.modell_ram.grid_remove()
+        self.modell_menue.configure(state="disabled" if laedt else "normal")
+        if laedt:
+            self.modell_knopf.configure(
+                text="Abbrechen", state="disabled" if vorgang is None else "normal"
+            )
+            self.modell_knopf.grid()
+        elif self._modell_zustand in (modelle.Zustand.FEHLT, modelle.Zustand.KAPUTT):
+            self.modell_knopf.configure(text="Herunterladen", state="normal")
+            self.modell_knopf.grid()
+        else:
+            self.modell_knopf.grid_remove()
+
+    def _modell_knopf_klick(self) -> None:
+        if self._ladevorgang is not None:
+            self._ladevorgang.abbrechen()
+            return
+        kennung, ordner = self._gewaehltes_modell(), self._modelle_ordner()
+        kaputt = self._modell_zustand is modelle.Zustand.KAPUTT
+        self._modell_startet_download = True
+        self._zeige_modell()
+
+        def starte() -> modelle.Ladevorgang:
+            if kaputt:
+                modelle.loesche(ordner, kennung)
+            vorgang = modelle.Ladevorgang(
+                modelle.ladebefehl(kennung, prozesse.python_fuer_kindprozess()), modelle.ladeumgebung(self.data_dir)
+            )
+            vorgang.starte()
+            return vorgang
+
+        def gestartet(vorgang: object) -> None:
+            self._modell_startet_download = False
+            self._ladevorgang = vorgang  # type: ignore[assignment]
+            self._lade_takt()
+
+        def fehler(exc: Exception) -> None:
+            self._modell_startet_download = False
+            messagebox.showerror("Meldi", farben.darstellbar(f"Der Download startet nicht: {exc}"), parent=self.root)
+            self._modell_gewaehlt(speichern=False)
+
+        self._im_hintergrund(starte, gestartet, fehler)
+
+    def _lade_takt(self) -> None:
+        vorgang = self._ladevorgang
+        if vorgang is None:
+            return
+        if not vorgang.beendet.is_set():
+            self._zeige_modell()
+            self.root.after(_FORTSCHRITT_MS, self._lade_takt)
+            return
+        self._ladevorgang = None
+        if not vorgang.erfolgreich and not vorgang.abgebrochen:
+            messagebox.showerror(
+                "Meldi", farben.darstellbar(f"Das Modell konnte nicht geladen werden: {vorgang.fehlermeldung}"),
+                parent=self.root,
+            )
+        self._modell_gewaehlt(speichern=False)  # Zustand neu prüfen, auch nach Abbruch oder Fehler
+
+    def _modell_vor_start_klaeren(self) -> bool:
+        """Fragt vor dem Start, wenn das gewählte Modell fehlt. Tippen geht immer, die Spracherkennung ist optional."""
+        kennung, ordner = self._gewaehltes_modell(), self._modelle_ordner()
+        laedt = self._ladevorgang is not None
+        if self._modell_zustand in (None, modelle.Zustand.VORHANDEN) and not laedt:
+            return True
+        name = farben.darstellbar(modelle.modell_von(kennung).anzeigename)
+        grund = "noch nicht fertig geladen" if laedt else (
+            "beschädigt" if self._modell_zustand is modelle.Zustand.KAPUTT else "nicht geladen"
+        )
+        turbo = "whisper-turbo"
+        if kennung != turbo and modelle.liegt_da(ordner, turbo):
+            antwort = messagebox.askyesnocancel(
+                "Meldi",
+                farben.darstellbar(
+                    f"{name} ist {grund}, Whisper large-v3-turbo ist vorhanden.\n\nJa: mit Whisper starten\n"
+                    "Nein: ohne Spracherkennung starten (tippen geht weiter)\nAbbrechen: nicht starten"
+                ),
+                parent=self.root,
+            )
+            if antwort is None:
+                return False
+            if antwort:
+                self.modell_menue.set(next(n for n, k in self._modell_kennungen.items() if k == turbo))
+                self._modell_gewaehlt()
+        elif not messagebox.askyesno(
+            "Meldi", farben.darstellbar(f"{name} ist {grund}.\n\nOhne Spracherkennung starten? Tippen geht weiter."),
+            parent=self.root,
+        ):
+            return False
+        if self._ladevorgang is not None:
+            self._ladevorgang.abbrechen()
+        return True
 
     def _zeige_bekannte(self, einsaetze: object) -> None:
         self.bekannte = {e.kennung: e for e in einsaetze}  # type: ignore[attr-defined]
@@ -317,6 +482,9 @@ class Fenster:
             return
         if vorschlag.rueckfrage and not messagebox.askyesno(
             "Meldi", farben.darstellbar(vorschlag.rueckfrage), parent=self.root):
+            self._start_abbrechen()
+            return
+        if not self._modell_vor_start_klaeren():
             self._start_abbrechen()
             return
         umzug, bezeichnung, abbruch = self.umzug, self.name_var.get(), self._start_abbruch
@@ -494,7 +662,8 @@ class Fenster:
         if self._health is None:
             self.stt_var.set("-" if not server.laeuft else "wartet auf Server...")
         elif self._health.get("stt_bereit"):  # bereit hat Vorrang vor einem früheren Ladefehler
-            self.stt_var.set("bereit")
+            name = farben.darstellbar(str(self._health.get("stt_modell") or ""))
+            self.stt_var.set(f"bereit ({name})" if name else "bereit")
         elif self._health.get("stt_fehler"):
             self.stt_var.set(f"Modell konnte nicht geladen werden, Log: {dienste.server.logdatei}")
         else:
@@ -589,6 +758,8 @@ class Fenster:
     def schliessen(self) -> None:
         if self._wird_beendet:
             return
+        if self._ladevorgang is not None:
+            self._ladevorgang.abbrechen()  # der Download soll nicht ohne Fenster weiterlaufen
         if self._startet:
             # Bricht ein laufendes lego ab. Der Start-Thread endet dann rasch, danach schließt das Fenster.
             self._schliessen_nach_start = True

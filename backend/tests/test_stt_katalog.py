@@ -15,7 +15,7 @@ def test_kennungen_sind_eindeutig():
 
 
 def test_vorgabe_ist_whisper_turbo_und_im_katalog():
-    assert katalog.VORGABE == "whisper-turbo"
+    assert katalog.VORGABE == "cohere-2-nano"  # geplant seit dem Startfenster mit Download (Plan, Entscheidung 19.12.)
     assert katalog.finde(katalog.VORGABE) is not None
 
 

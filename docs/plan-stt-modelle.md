@@ -246,12 +246,12 @@ Vor `MELDI_TESTS_ENTFERNEN_OK=1` dem Nutzer die Liste zeigen.
 |---|---|---|
 | 1 | Basisklasse `Engine`, `audio.py`, Katalog mit nur `whisper-turbo`, Fabrik, `stt_modell` mit Übergang, Whisper nach `engines/`, Importregeln | unverändert |
 | 2 (umgesetzt, Branch `stt-cohere`) | Cohere-Engine, Extra `cohere` mit CPU-Index, Katalogeinträge mit Pins, `regression.py modelle`, Benchmark auf die Fabrik umstellen (Werkzeug aus `stt-ortsnamen` übernehmen), Messergebnisse in die Doku | per Umgebungsvariable wählbar |
-| 3 | `meldi modell laden`, Prüfsummen, Installer installiert das Extra `cohere` immer und lädt kein Modell mehr (`Lade-Modell` entfällt) | Installer ohne Modell-Download |
-| 4 | Startfenster: Auswahl, Herunterladen mit Fortschritt, Anzeige im Betrieb, Vorgabe wird `cohere-2-nano`, Doku | sichtbar |
+| 3 (umgesetzt) | `meldi modell laden`, Prüfsummen, Installer installiert das Extra `cohere` immer und lädt kein Modell mehr (`Lade-Modell` entfällt) | Installer ohne Modell-Download |
+| 4 (umgesetzt) | Startfenster: Auswahl, Herunterladen mit Fortschritt, Anzeige im Betrieb, Vorgabe wird `cohere-2-nano`, Doku | sichtbar |
 | – | Aufräumen `stt-ortsnamen`, danach Messung auf dem ELW-PC | – |
 
-**Abhängigkeit:** PR 3 und 4 berühren `installieren.ps1`, `fenster.py` und `prozesse.py`. Dort arbeitet noch
-Vorbau Schritt 3 (Worktree `vorbau-3`). Beide erst nach dessen Merge beginnen, PR 1 und 2 sind unabhängig.
+**Abhängigkeit:** PR 3 und 4 bauen auf `main` auf, nicht auf Vorbau Schritt 3 (Entscheidung 20.12.). Die Überschneidung mit
+`fenster.py` und `prozesse.py` löst, wer später merged.
 
 **Hinweis PR 3 (VC++-Runtime):** Die torch-Wheels unter Windows brauchen die Visual-C++-Runtime (vcruntime140,
 msvcp140). Fehlt sie, scheitert `import torch` in `_lade()` mit `WinError 126`, der Server startet ohne Spracherkennung

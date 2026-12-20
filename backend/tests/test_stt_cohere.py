@@ -212,7 +212,7 @@ def test_server_startet_ohne_extra_ohne_spracherkennung(db_url, monkeypatch, cap
     assert app.state.stt is None and app.state.technik.stt_ladefehler is True
     assert "cohere" in caplog.text
     with TestClient(app) as c:
-        assert c.get("/api/health").json() == {"ok": True, "stt_bereit": False, "stt_fehler": True}
+        assert c.get("/api/health").json() == {"ok": True, "stt_bereit": False, "stt_fehler": True, "stt_modell": None}
 
 
 def test_extra_vorhanden_ohne_import(monkeypatch):

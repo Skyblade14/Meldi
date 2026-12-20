@@ -15,6 +15,10 @@ Die Daten sind sensibel und dürfen **nur auf dem ELW-Rechner und der NAS danebe
   Alle Assets werden gebündelt. Die CSP `default-src 'self'` in `backend/app/main.py` nicht aufweichen.
 - **Niemals die Web Speech API** (`SpeechRecognition`) verwenden. Sie schickt Audio an Google bzw. Apple.
   Spracherkennung läuft ausschließlich serverseitig in `backend/app/stt/`.
+- **Modelle laden nur das Startfenster, nur auf ausdrücklichen Klick** (`starter/modelle.py`, Kindprozess
+  `meldi modell laden`). Erlaubte Quellen: `huggingface.co` für die Modelle und der Paketindex aus `uv.lock`. Telemetrie ist
+  aus (`HF_HUB_DISABLE_TELEMETRY=1`). Kein automatischer Download, keine Update-Prüfung, es gehen keine Daten hinaus.
+  Server und Frontend bleiben ohne externe Requests (`HF_HUB_OFFLINE=1`).
 - **Daten auf dem Handy nur im Offline-Puffer der Melder-Seite:** Nicht übermittelte Nachrichten (Text, Aufnahmen,
   Fotos) und die eigene Anmeldung (Name, Funktion, Funktionsliste) dürfen im Klartext in IndexedDB liegen, nur über
   `melder/puffer.ts`. Gelöscht wird nach Bestätigung durch den Server, beim Abmelden, bei anderem Einsatz und nach
@@ -89,7 +93,7 @@ uv run pytest                                          # schnelle Tests (FakeSTT
 MELDI_TEST_WHISPER=1 uv run pytest -m slow             # mit echtem Whisper-Modell
 uv run --group ui playwright install chromium webkit   # einmalig für die UI-Tests
 uv run --group ui pytest -m ui                         # UI-Tests, braucht ein aktuelles frontend/dist
-uv run meldi modell laden whisper-turbo                # Modell laden (Internet), prüft SHA-256; download-model bleibt als Alias
+uv run meldi modell laden cohere-2-nano                # Modell laden (Internet), prüft SHA-256; download-model bleibt als Alias
 uv run meldi demo                                      # Übungseinsatz anlegen
 uv run meldi zugang --adresse http://localhost:5173    # Links mit den Zugangscodes (hier für npm run dev)
 MELDI_COOKIE_SECURE=false uv run uvicorn --factory app.main:create_app --port 8000
@@ -110,7 +114,7 @@ uv run python ../tools/stt_bench/run.py --threads 8 [--audio ../tools/stt_bench/
 
 - `backend/app/api/`: HTTP und WebSocket, nur Ein-/Ausgabe und Rechteprüfung
 - `backend/app/services/`: Fachlogik und Transaktionen
-- `backend/app/starter/`: Startfenster (`meldi-start`, CustomTkinter, Farben in `farben.py` passend zu `shared/style.css`). Kennt weder FastAPI noch die Datenbankmodelle.
+- `backend/app/starter/`: Startfenster (`meldi-start`, CustomTkinter, Farben in `farben.py` passend zu `shared/style.css`). Kennt weder FastAPI noch die Datenbankmodelle. `modelle.py`: Modellwahl, Zustand und Download ohne Tk.
 - `backend/app/stt/`: Spracherkennung. Kennt weder FastAPI noch die Datenbank. Wird auch von `tools/stt_bench` importiert.
   `stt/engines/`: eine Datei je Engine. Schwere Bibliotheken (`faster_whisper`, `torch`, `transformers`) nur dort und erst beim Laden importieren. `stt/katalog.py`: Modellkatalog mit gepinnter Revision und SHA-256.
 - `backend/app/models/`: SQLAlchemy-Modelle. `backend/app/schemas/`: Pydantic-Modelle der API.

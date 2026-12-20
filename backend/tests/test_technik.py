@@ -442,7 +442,7 @@ def test_ladefehler_des_modells_ist_rot_und_steht_in_health(app, stt, elw):
     daten = elw.get("/api/technik").json()
     assert daten["stufe"] == "fehler" and daten["spracherkennung"]["ladefehler"] is True
     assert any(m["bereich"] == "spracherkennung" and m["stufe"] == "fehler" for m in daten["meldungen"])
-    assert TestClient(app).get("/api/health").json() == {"ok": True, "stt_bereit": False, "stt_fehler": True}
+    assert TestClient(app).get("/api/health").json() == {"ok": True, "stt_bereit": False, "stt_fehler": True, "stt_modell": "fake"}
 
 
 def test_ladefehler_ist_vergessen_sobald_die_erkennung_doch_bereit_ist(viel_platz, app, stt, elw):
@@ -460,7 +460,7 @@ def test_ladefehler_ist_vergessen_sobald_die_erkennung_doch_bereit_ist(viel_plat
     daten = elw.get("/api/technik").json()
     assert daten["spracherkennung"]["bereit"] is True and daten["spracherkennung"]["ladefehler"] is False
     assert daten["stufe"] == "ok" and daten["meldungen"] == []
-    assert TestClient(app).get("/api/health").json() == {"ok": True, "stt_bereit": True, "stt_fehler": False}
+    assert TestClient(app).get("/api/health").json() == {"ok": True, "stt_bereit": True, "stt_fehler": False, "stt_modell": "fake"}
 
 
 def test_health_ohne_ladefehler(app):

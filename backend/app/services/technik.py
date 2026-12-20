@@ -17,6 +17,7 @@ from app.config import Settings, installierte_version
 from app.db import get_engine, utcnow
 from app.schemas.technik import AblageOut, Bereich, LokalOut, Meldung, SpracherkennungOut, Stufe, TechnikOut
 from app.services import ablage
+from app.stt import katalog
 from app.stt.base import SpeechToText, Transcript
 
 GB = 1024**3
@@ -247,7 +248,8 @@ class Technik:
             aktiv=stt is not None,
             bereit=bereit,
             ladefehler=self.stt_ladefehler and not bereit,  # die Engine lädt bei der nächsten Erkennung erneut
-            modell=stt.model_name if stt else None,
+            # Anzeigename statt Hub-Name mit Revision. Transcript.model bleibt der Hub-Name, für die Nachvollziehbarkeit.
+            modell=(katalog.anzeigename_fuer(stt.model_name) or stt.model_name) if stt else None,
             warteschlange=stt.pending if stt else 0,
             antwortzeit_s=sum(zeiten) / len(zeiten) if zeiten else None,
             anzahl_gemessen=len(zeiten),

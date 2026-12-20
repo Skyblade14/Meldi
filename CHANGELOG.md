@@ -5,10 +5,16 @@ Abschnitt mit Version und Datum.
 
 ## Unveröffentlicht
 
+- Sprachmodell im Startfenster wählen und herunterladen: Unter der Verbindungsart steht der Abschnitt „Spracherkennung“
+  mit Cohere Transcribe 2.0 Nano (neue Vorgabe), Cohere Transcribe 2.0 und Whisper large-v3-turbo. Fehlt das Modell,
+  lädt „Herunterladen“ es mit Fortschritt (nur auf Klick, von huggingface.co, mit Prüfsumme), „Abbrechen“ hält es
+  an. Ein gelber Hinweis warnt bei zu wenig Arbeitsspeicher, beim Start ohne Modell fragt das Fenster nach. Im Betrieb
+  zeigt es „bereit (Modellname)“, die Technik-Ansicht und `/api/health` den Namen statt des Hub-Namens. Wer bisher
+  `large-v3-turbo` nutzte, wählt es einmal im Startfenster aus.
 - Sprachmodelle laden und prüfen: `meldi modell laden <kennung>` holt ein Modell in der gepinnten Revision und prüft die
   SHA-256-Prüfsumme der Gewichte (bei Abweichung werden sie gelöscht). Der Installer lädt kein Modell mehr, installiert
   aber immer die Pakete für alle Modelle (Extra `cohere`) und weist darauf hin, wenn die Microsoft Visual C++ Runtime
-  fehlt. Bis das Startfenster das Laden übernimmt, wird das Modell mit dem Befehl geladen (siehe `docs/betrieb.md`).
+  fehlt.
 - Caddy im Paket ist jetzt Meldis eigener Build (offizielles Caddy v2.11.7 plus deSEC-Modul) statt des Downloads von
   caddyserver.com. Für Nutzer ändert sich nichts. Gebaut wird mit `python tools/caddy_bauen.py` (siehe `docs/entwicklung.md`).
 - Alle QR-Codes an einer Stelle: Die ELW-Ansicht zeigt unter „Zugang“ jetzt auch den Code für das Zertifikat (nur mit
