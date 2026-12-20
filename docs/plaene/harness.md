@@ -45,7 +45,7 @@ Ein Ablauf, bei dem der Nutzer nur einen Plan freigibt und danach ohne Eingriff 
 harness.py run <slug> --sitzung <id>                          ▼
   Branch harness/<slug> von origin/main
   je Welle, Steps parallel (höchstens MELDI_HARNESS_PARALLEL, Standard 3):
-    Worktree .harness/wt/<slug>/<step> auf Branch harness/<slug>/<step>
+    Worktree .harness/wt/<slug>/<step> auf Branch harness-step/<slug>/<step>
     1. tester          schreibt die Tests aus `akzeptanz` in die Dateien unter `tests`
        Prüfung: nur Dateien aus `tests` geändert, Tests laufen und schlagen fehl (rot)
     2. implementierer  macht sie grün, ändert nur Dateien aus `dateien`
@@ -291,7 +291,7 @@ auftrag = """
 Lege tools/harness/ablauf.py an und registriere in harness.py die Unterbefehle run, status, hinweis und abbrechen.
 run <plan.md> [--sitzung ID] [--ab-welle N] führt den Ablauf aus docs/plaene/harness.md („Ablauf“) aus: Branch
 harness/<slug> von origin/main, je Welle Worktrees unter .harness/wt/<slug>/<step> (git worktree add -b
-harness/<slug>/<step>), Einrichtung (uv sync --all-groups in backend, npm ci --prefer-offline in frontend), parallel
+harness-step/<slug>/<step>), Einrichtung (uv sync --all-groups in backend, npm ci --prefer-offline in frontend), parallel
 höchstens MELDI_HARNESS_PARALLEL Steps (concurrent.futures). Je Step: tester → Scope auf `tests` + tests_rot →
 Hash der Testdateien → implementierer → Scope auf `dateien`, Testdateien unverändert, testschutz, leak, regression →
 bei Fehler Auszug an implementierer, höchstens 3 Runden. Danach Eintrag in docs/funktionen.md unter
@@ -429,3 +429,5 @@ akzeptanz = [
 
 - 20.12., Bootstrap s3: Agents liegen unter `.opencode/agents/` (V2, Plural), nicht `.opencode/agent/`. Zusätzlich
   gesperrt: Ändern von `.github/`, `.pre-commit-config.yaml`, `tools/testschutz.py`, `tools/mutation_schwellen.json`.
+- 20.12., Bootstrap Welle 1: Step-Branches heißen `harness-step/<slug>/<step>`. `harness/<slug>/<step>` geht nicht neben
+  dem Lauf-Branch `harness/<slug>` (Git legt Branches als Pfade ab).
