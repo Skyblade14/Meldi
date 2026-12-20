@@ -538,3 +538,100 @@ def test_harness_cli_kennt_pr_unterbefehl():
     )
     assert ergebnis.returncode == 0, ergebnis.stdout + ergebnis.stderr
     assert "--help" in ergebnis.stdout or "usage" in ergebnis.stdout.lower()
+
+
+FAKE_GH_NACH_DEM_WARTEN = '''\
+import json
+import os
+import sys
+from pathlib import Path
+
+ARGV = sys.argv[1:]
+LOG = Path(os.environ["FAKE_GH_LOG"])
+with LOG.open("a", encoding="utf-8") as datei:
+    datei.write(json.dumps({"argv": ARGV, "cwd": os.getcwd()}, ensure_ascii=False) + "\\n")
+
+STATE = Path(os.environ["FAKE_GH_STATE"])
+daten = json.loads(STATE.read_text(encoding="utf-8")) if STATE.exists() else {"watch": 0}
+
+
+def speichere():
+    STATE.write_text(json.dumps(daten), encoding="utf-8")
+
+
+if "pr" in ARGV and "checks" in ARGV:
+    if "--json" in ARGV:
+        if int(daten.get("watch", 0)) == 0:
+            print(
+                json.dumps(
+                    [
+                        {
+                            "name": "Tests (ubuntu-latest)",
+                            "state": "PENDING",
+                            "link": "https://github.invalid/beispiel/meldi/actions/runs/1111/job/1",
+                        }
+                    ]
+                ),
+                flush=True,
+            )
+        else:
+            print(
+                json.dumps(
+                    [
+                        {
+                            "name": "Tests (ubuntu-latest)",
+                            "state": "SUCCESS",
+                            "link": "https://github.invalid/beispiel/meldi/actions/runs/3333/job/3",
+                        },
+                        {
+                            "name": "Tests (windows-latest)",
+                            "state": "FAILURE",
+                            "link": "https://github.invalid/beispiel/meldi/actions/runs/2222/job/2",
+                        },
+                    ]
+                ),
+                flush=True,
+            )
+        sys.exit(0)
+    daten["watch"] = int(daten.get("watch", 0)) + 1
+    speichere()
+    if daten["watch"] == 1:
+        print("Tests (windows-latest)\\tfail\\tCI rot", flush=True)
+        sys.exit(1)
+    print("Tests (ubuntu-latest)\\tpass\\tCI grün", flush=True)
+    sys.exit(0)
+
+if "run" in ARGV and "list" in ARGV:
+    print(json.dumps([{"databaseId": 9999, "conclusion": "success"}]), flush=True)
+    sys.exit(0)
+
+if "run" in ARGV and "view" in ARGV:
+    for nr in range(1, 5):
+        print(f"FAKE-CI-ZEILE-{nr:03d}", flush=True)
+    sys.exit(0)
+
+if "pr" in ARGV and "create" in ARGV:
+    print("https://github.invalid/beispiel/meldi/pull/7", flush=True)
+    sys.exit(0)
+
+sys.exit(0)
+'''
+
+
+def test_run_id_stammt_aus_den_checks_nach_dem_warten(tmp_path):
+    repo, _, plan_pfad, umgebung, gh_log, opencode_log = repo_bauen(tmp_path)
+    bin_dir = tmp_path / "bin_nach_dem_warten"
+    gh = fake_programm_anlegen(bin_dir, "gh", FAKE_GH_NACH_DEM_WARTEN)
+    umgebung["MELDI_HARNESS_GH"] = str(gh)
+    umgebung["PATH"] = str(bin_dir) + os.pathsep + umgebung.get("PATH", "")
+
+    ergebnis = pr_ausfuehren(repo, plan_pfad, umgebung)
+    assert ergebnis.returncode == 0, ergebnis.stdout + ergebnis.stderr
+
+    eintraege = log_lesen(gh_log)
+    views = [e for e in eintraege if "run" in e["argv"] and "view" in e["argv"]]
+    assert views
+    assert "2222" in views[0]["argv"]
+    assert "1111" not in views[0]["argv"]
+    fixer = [e for e in log_lesen(opencode_log) if e.get("agent") == "fixer"]
+    assert len(fixer) == 1

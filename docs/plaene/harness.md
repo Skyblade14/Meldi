@@ -84,7 +84,10 @@ Kopf in Prosa (Ziel, Entscheidungen, Stolperfallen), danach je Step ein Block. P
 | `modell` | nein | Abweichung vom Standardmodell, nie `opencode/*` |
 
 `check` lehnt außerdem ab: Zyklen, Abhängigkeiten in dieselbe oder eine spätere Welle, Überschneidungen von `dateien`
-oder `tests` innerhalb einer Welle, Pfade außerhalb des Repositorys, Pfade unter `data/`. Geteilte Dateien
+oder `tests` innerhalb einer Welle (auch über Globs und Verzeichnis-Präfixe, und zwischen den `dateien` des einen und den
+`tests` des anderen Steps), mehr als einen Step mit `funktionen` je Welle, Pfade außerhalb des Repositorys, Pfade unter
+`data/`. Hängt ein Step von einem anderen ab und hat genau dieselben `dateien` und `tests`, entfällt die Pflicht zu
+`schnittstellen` (er arbeitet an denselben Dateien weiter). Geteilte Dateien
 (`docs/funktionen.md`, `MATRIX` in `test_rechte.py`, `conftest.py`) ordnet der Planer je Welle genau einem Step zu.
 Alembic-Revisions-IDs vergibt der Planer fest im Auftrag.
 
@@ -487,3 +490,8 @@ def gates._auszug_regression(text: str) -> str
   `test_harness_befehle.py`, außerhalb der Steps umgesetzt). s8: run() endete nach jeder Eskalation, auch nach
   einem Hinweis; s8 darf run() dafür ändern. s6 bis s8 neu gestartet, s9 blieb fertig.
 - 20.12., nach Welle 3: Welle 4 (`s10-sparen`) ergänzt, aus den Messungen des ersten Laufs.
+- 20.12., Review: Opus fand 12 Befunde (7 hoch), darunter `tests_rot` mit dem System-Python (rot war dadurch immer
+  erfüllt), fehlende Rechte der Eskalation, Plan nicht im Lauf-Branch, `gh run view` ohne Run-ID. Runde 1 und 2 per
+  Fixer behoben. Außerhalb der Steps: Parser für Befunde im JSON-Codeblock (`--json-schema` liefert mit `--agent`
+  kein `structured_output`), Edit-Sperre für `tools/regression.py` und `tools/leak_check.py`. Die Eskalation schlug
+  zweimal fehl (keine Rechte, dann Prompt von `--allowedTools` verschluckt), der Planer hat übernommen.

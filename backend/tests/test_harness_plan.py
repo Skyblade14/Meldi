@@ -401,3 +401,33 @@ def test_harness_check_liefert_exit_1_und_fehler_bei_ungueltigem_plan(tmp_path):
     assert erg.returncode == 1
     assert "s1-a" in ausgabe
     assert "opencode" in ausgabe.lower()
+
+
+@pytest.mark.parametrize(
+    ("pfad_a", "pfad_b"),
+    [
+        ("tools/a.py", "tools/a.pyi"),
+        ("docs/x", "docs/x.md"),
+    ],
+)
+def test_aehnliche_pfade_ohne_platzhalter_ueberschneiden_sich_nicht(
+    plan_modul, tmp_path, repo, pfad_a, pfad_b
+):
+    pfad = schreibe_plan(
+        tmp_path / "plan.md",
+        step_daten("s1-a", dateien=[pfad_a], tests=["backend/tests/test_a.py"]),
+        step_daten("s1-b", dateien=[pfad_b], tests=["backend/tests/test_b.py"]),
+    )
+    assert pruefe(plan_modul, pfad, repo) == []
+
+
+def test_verzeichnis_praefix_ohne_platzhalter_ueberschneidet_sich(plan_modul, tmp_path, repo):
+    pfad = schreibe_plan(
+        tmp_path / "plan.md",
+        step_daten("s1-a", dateien=["tools/x"], tests=["backend/tests/test_a.py"]),
+        step_daten("s1-b", dateien=["tools/x/a.py"], tests=["backend/tests/test_b.py"]),
+    )
+    fehler = pruefe(plan_modul, pfad, repo)
+    text = "\n".join(fehler)
+    assert "tools/x" in text
+    assert "s1-a" in text and "s1-b" in text

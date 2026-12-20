@@ -338,9 +338,9 @@ def fuehre_pr_aus(plan_pfad: Path, root: Path | None = None) -> int:
 
     letzter_auszug = ""
     for runde in range(1, MAX_CI_RUNDEN + 1):
-        checks = _warte_auf_checks(worktree)
         if _gh(worktree, ["pr", "checks", "--watch"]).returncode == 0:
             return 0
+        checks = _warte_auf_checks(worktree)
         if not letzter_auszug:
             letzter_auszug = _ci_log(worktree, branch, checks) or "Die CI ist rot (kein Log erhalten)."
 
@@ -370,9 +370,9 @@ def fuehre_pr_aus(plan_pfad: Path, root: Path | None = None) -> int:
         _commit_und_push(worktree, branch, runde)
         letzter_auszug = ""
 
-    checks = _warte_auf_checks(worktree)
     if _gh(worktree, ["pr", "checks", "--watch"]).returncode == 0:
         return 0
+    checks = _warte_auf_checks(worktree)
     auszug = _ci_log(worktree, branch, checks) or "Die CI blieb nach drei Runden rot."
     return _eskaliere(root, plan, branch, "CI nach drei Runden rot", auszug)
 

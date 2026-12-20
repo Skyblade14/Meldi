@@ -104,6 +104,8 @@ def _muster_ueberschneiden(a: str, b: str) -> bool:
         return True
     if fnmatch.fnmatchcase(a, b) or fnmatch.fnmatchcase(b, a):
         return True
+    if not any(z in a for z in "*?[") and not any(z in b for z in "*?["):
+        return a.startswith(b.rstrip("/") + "/") or b.startswith(a.rstrip("/") + "/")
     pa = _muster_praefix(a)
     pb = _muster_praefix(b)
     if not pa or not pb:

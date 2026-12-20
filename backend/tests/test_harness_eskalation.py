@@ -572,3 +572,52 @@ def test_zweite_eskalation_bekommt_ergebnis_der_ersten_mit(tmp_path, monkeypatch
     inhalt = verlauf.read_text(encoding="utf-8")
     assert "ERGEBNIS-EINS" in inhalt
     assert "ERGEBNIS-ZWEI" in inhalt
+
+
+def test_prompt_geht_ueber_stdin_und_nicht_hinter_allowed_tools(tmp_path, monkeypatch):
+    ablauf = lade_ablauf()
+    gates = lade_gates()
+    slug = "stdin"
+    steps = [step_daten("s1-a", dateien=["tools/a.py"], tests=["backend/tests/test_a.py"])]
+    umgebung = repo_bauen(
+        tmp_path,
+        slug,
+        steps,
+        einfache_konfig(),
+        claude_aktionen=[{"art": "abbrechen", "grund": "Ende", "ausgabe": "OK"}],
+    )
+    fake_umgebung(monkeypatch, umgebung, slug)
+
+    rc = ablauf.run(
+        umgebung.plan,
+        None,
+        root=umgebung.repo,
+        einrichten=lambda worktree: None,
+        pruefe=lambda worktree, basis_commit, step: [gates.Pruefung(True, "Fake-Prüfung")],
+        pruefe_rot=lambda worktree, testdateien: gates.Pruefung(False, "Tests rot", "grün"),
+    )
+
+    assert rc != 0
+    aufruf = claude_aufrufe(umgebung.claude_log)[0]
+    argumente = aufruf["argv"]
+    prompt = aufruf["stdin"]
+    assert prompt.strip()
+    assert "# Eskalation" in prompt
+    assert "## Erlaubte Aktionen" in prompt
+    assert "s1-a" in prompt
+    assert prompt not in argumente
+    assert not any(prompt in arg for arg in argumente)
+    assert not any("Erlaubte Aktionen" in arg for arg in argumente)
+    freigaben = [
+        "Bash(python tools/harness/harness.py hinweis:*)",
+        "Bash(python tools/harness/harness.py abbrechen:*)",
+        "Bash(python tools/harness/harness.py check:*)",
+        f"Edit(docs/plaene/{slug}.md)",
+    ]
+    for freigabe in freigaben:
+        assert freigabe in argumente
+    letzte = max(argumente.index(f) for f in freigaben)
+    for arg in argumente[letzte + 1 :]:
+        assert arg != prompt
+        assert "# Eskalation" not in arg
+        assert "Erlaubte Aktionen" not in arg

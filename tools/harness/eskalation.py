@@ -34,7 +34,7 @@ def _timeout() -> int:
         return STANDARD_TIMEOUT_S
 
 
-def _claude_befehl(sitzung: str | None, prompt: str, slug: str) -> list[str]:
+def _claude_befehl(sitzung: str | None, slug: str) -> list[str]:
     programm = os.environ.get(PROGRAMM_ENV, "claude")
     befehl = [programm, "-p"]
     if sitzung:
@@ -48,7 +48,6 @@ def _claude_befehl(sitzung: str | None, prompt: str, slug: str) -> list[str]:
             "Bash(python tools/harness/harness.py abbrechen:*)",
             "Bash(python tools/harness/harness.py check:*)",
             f"Edit(docs/plaene/{slug}.md)",
-            prompt,
         ]
     )
     return befehl
@@ -197,9 +196,9 @@ def eskaliere(lauf, ausloeser: str, step: str | None, auszug: str) -> int:
     timeout = False
     try:
         prozess = subprocess.run(
-            _claude_befehl(sitzung, prompt, lauf.slug),
+            _claude_befehl(sitzung, lauf.slug),
             cwd=str(lauf.root),
-            stdin=subprocess.DEVNULL,
+            input=prompt,
             capture_output=True,
             text=True,
             encoding="utf-8",
