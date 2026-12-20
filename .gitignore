@@ -22,6 +22,7 @@ data/
 tools/stt_bench/audio/
 tools/stt_bench/results/
 tools/stt_bench/voices/
+tools/stt_bench/lokal/
 
 # Testläufe (Traces und Screenshots)
 test-results/

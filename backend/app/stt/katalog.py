@@ -26,6 +26,11 @@ class Modell:
     extra: str | None = None  # nötiges Extra in pyproject.toml, None = im Grundpaket
     allow_patterns: tuple[str, ...] = field(default_factory=tuple)
 
+# Ohne fp8_scales.safetensors (nur für fp8-Betrieb auf GPUs), Beispiele und Tests
+COHERE_DATEIEN = (
+    "config.json", "generation_config.json", "model.safetensors", "processor_config.json", "special_tokens_map.json",
+    "tokenizer.json", "tokenizer_config.json", "chat_template.jinja", "alignment_tokenizer/*",
+)
 
 KATALOG: tuple[Modell, ...] = (
     Modell(
@@ -44,6 +49,40 @@ KATALOG: tuple[Modell, ...] = (
         # dieselben Dateien wie faster_whisper.utils.download_model
         allow_patterns=("config.json", "preprocessor_config.json", "model.bin", "tokenizer.json", "vocabulary.*"),
     ),
+    Modell(
+        kennung="cohere-2",
+        anzeigename="Cohere Transcribe 2.0",
+        beschreibung=(
+            "Erkennt Sätze und Ortsnamen genauer als Whisper, kennt aber keine Feuerwehrkürzel (z. B. RTW, C-Rohr). "
+            "Braucht viel Arbeitsspeicher."
+        ),
+        engine="cohere",
+        repo="CohereLabs/cohere-transcribe-2.0",
+        revision="e7a14c47621a0b2f905fe22e42f601ac0e218201",
+        sha256={"model.safetensors": "fa297096a0ca09110b7d21c89a8987ed5e8bfbd377809221dd45f0da11319e30"},
+        download_mb=4_300,
+        ram_mb=8_600,  # float32
+        faehigkeiten=Faehigkeiten(prompt=False, hotwords=False, segmente=False),
+        extra="cohere",
+        allow_patterns=COHERE_DATEIEN,
+    ),
+    Modell(
+        kennung="cohere-2-nano",
+        anzeigename="Cohere Transcribe 2.0 Nano",
+        beschreibung=(
+            "Klein und schnell, genauer als Whisper bei ganzen Sätzen, kennt aber keine Feuerwehrkürzel "
+            "(z. B. RTW, C-Rohr)."
+        ),
+        engine="cohere",
+        repo="CohereLabs/cohere-transcribe-2.0-nano",
+        revision="d99838e261282b5198596c33d7a106ca66230ff0",
+        sha256={"model.safetensors": "4b59b6cec716eb988ac7e2e519293d42c5ddd6c615f58914849508f6d2bedc14"},
+        download_mb=920,
+        ram_mb=2_000,  # float32
+        faehigkeiten=Faehigkeiten(prompt=False, hotwords=False, segmente=False),
+        extra="cohere",
+        allow_patterns=COHERE_DATEIEN,
+    ),
 )
 
 
@@ -52,9 +91,18 @@ def finde(kennung: str) -> Modell | None:
 
 
 def vorhanden(kennung: str, models_dir: Path) -> bool:
-    """Liegt der gepinnte Snapshot mit allen Dateien im Modellordner? Prüft nicht die Prüfsumme."""
+    """Liegt der gepinnte Snapshot vollständig im Modellordner? Geprüft werden die Gewichte und alle Dateien aus
+    `allow_patterns` (bei Mustern wie `alignment_tokenizer/*` muss der Ordner Dateien enthalten). Nicht die Prüfsumme."""
     modell = finde(kennung)
     if modell is None:
         return False
     snapshot = models_dir / ("models--" + modell.repo.replace("/", "--")) / "snapshots" / modell.revision
-    return all((snapshot / datei).exists() for datei in modell.sha256)
+    if not all((snapshot / datei).exists() for datei in modell.sha256):
+        return False
+    for muster in modell.allow_patterns:
+        if "*" not in muster:
+            if not (snapshot / muster).exists():
+                return False
+        elif "/" in muster and not any((snapshot / muster.rpartition("/")[0]).glob(muster.rpartition("/")[2])):
+            return False
+    return True

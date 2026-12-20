@@ -4,6 +4,7 @@
     python tools/regression.py schnell   pytest, Vitest, vue-tsc
     python tools/regression.py voll      zusätzlich Frontend-Build und UI-Tests
     python tools/regression.py whisper   zusätzlich echtes Whisper-Modell
+    python tools/regression.py modelle   zusätzlich jedes Katalogmodell mit echten Gewichten (nur lokal)
     python tools/regression.py mutation  schnell und Mutationstests (nur Linux/WSL, dauert länger)
 
 Jede Stufe enthält den Test-Schutz (tools/testschutz.py): Er schlägt fehl, wenn gegenüber origin/main
@@ -34,6 +35,7 @@ SCHNELL = [
     ("Backend (pytest)", BACKEND, ["uv", "run", "pytest", "-q"], {}),
     ("Frontend (Vitest)", FRONTEND, ["npm", "test"], {}),
     ("Typen (vue-tsc)", FRONTEND, ["npm", "run", "typecheck"], {}),
+    ("Werkzeuge (stt_bench)", BACKEND, ["uv", "run", "pytest", "-q", "../tools/stt_bench/test_nachkorrektur.py"], {}),
 ]
 # Der Build kommt zuerst: Ohne frontend/dist überspringt test_regeln die Prüfung auf externe URLs.
 BUILD = [("Frontend-Build", FRONTEND, ["npm", "run", "build"], {})]
@@ -41,11 +43,22 @@ UI = [("UI-Tests (Playwright)", BACKEND, ["uv", "run", "--group", "ui", "pytest"
 WHISPER = [
     ("Spracherkennung (Whisper)", BACKEND, ["uv", "run", "pytest", "-q", "-m", "slow"], {"MELDI_TEST_WHISPER": "1"}),
 ]
+# test_modelle.py deckt auch whisper-turbo ab, test_whisper.py läuft hier deshalb nicht noch einmal.
+# Braucht alle Gewichte des Katalogs im Modellordner und das Extra cohere (uv sync --extra cohere). CI lädt nie Modelle.
+MODELLE = [
+    (
+        "Spracherkennung (alle Katalogmodelle)",
+        BACKEND,
+        ["uv", "run", "--extra", "cohere", "pytest", "-q", "-m", "slow", "tests/test_modelle.py"],
+        {"MELDI_TEST_MODELLE": "1"},
+    ),
+]
 MUTATION = [("Mutationstests", ROOT, [sys.executable, str(ROOT / "tools" / "mutation.py")], {})]
 STUFEN = {
     "schnell": SCHNELL,
     "voll": BUILD + SCHNELL + UI,
     "whisper": BUILD + SCHNELL + UI + WHISPER,
+    "modelle": BUILD + SCHNELL + UI + MODELLE,
     "mutation": SCHNELL + MUTATION,
 }
 

@@ -46,7 +46,7 @@ updates:
       default-days: 7
     groups:
       # Muss vor „backend“ stehen, es zählt die erste passende Gruppe. CI lädt nie Whisper, deshalb vor dem Merge
-      # lokal `python tools/regression.py whisper` ausführen.
+      # lokal `python tools/regression.py modelle` ausführen (lädt Whisper und Cohere).
       spracherkennung:
         patterns:
           - faster-whisper
@@ -55,6 +55,9 @@ updates:
           - onnxruntime
           - tokenizers
           - huggingface-hub
+          - torch
+          - transformers
+          - accelerate
       backend:
         patterns: ["*"]
 

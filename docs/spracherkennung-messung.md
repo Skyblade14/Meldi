@@ -2,7 +2,8 @@
 
 Werkzeug und Anleitung: [tools/stt_bench/README.md](../tools/stt_bench/README.md) · Architektur: [architecture.md](architecture.md#7-spracherkennung)
 
-Modell: **faster-whisper `large-v3-turbo`**, int8, CPU, Beam 5, mit Feuerwehr-Prompt.
+Modell, wenn nicht anders vermerkt: **faster-whisper `large-v3-turbo`**, int8, CPU, Beam 5, mit Feuerwehr-Prompt.
+Weitere Modelle: Abschnitt „Ortsnamen und andere Modelle“.
 
 ## Echte Stimme (07.11.2026)
 
@@ -65,6 +66,44 @@ Abstand deutlich. **Für Entscheidungen zählen echte Aufnahmen.**
 
 Am häufigsten verfehlt: Nachalarmierung, Rettungsschere, Ölspur, Riegelstellung, Restdruck, Lüfter. Die
 synthetischen Stimmen sprechen manche davon unsauber aus.
+
+## Ortsnamen und andere Modelle (18. und 19.12.2026)
+
+**Aufbau:**
+- 30 Sätze mit erfundenen Orten (`or01`–`or22`) und häufig verfehlten Fachbegriffen (`fb01`–`fb08`) aus `samples.yaml` und der lokalen Satzliste (`tools/stt_bench/lokal/`),
+  ein Sprecher drinnen, echte Aufnahmen. 25 Orte, davon 6 außerhalb des Vokabulars des Einsatzes (B').
+- Alle Modelle ohne Vokabular, wenn nicht anders vermerkt, 8 CPU-Threads. Maß: WER, exakt erkannte Fachbegriffe,
+  Anteil richtig erkannter Orte (ganzes Wort), Rechenzeit pro Aufnahme.
+- Gerät: Entwicklungsrechner mit AVX-512 BF16. Die Zielplattform (Büro-CPU ohne AVX-512, 32 GB RAM) ist **noch nicht
+  gemessen**, die Zeiten gelten nur dort, wo ausdrücklich AVX2 steht.
+
+| Modell | WER | Fachbegriffe | Orte | B' | Ø Zeit |
+|---|---|---|---|---|---|
+| Whisper `large-v3-turbo` | 18 % | 86 % | 60 % | 67 % | 3,3 s |
+| Whisper `large-v3` | 12 % | 84 % | 68 % | 67 % | 4,6 s |
+| Cohere Transcribe 2.0 (bf16 nativ) | 6 % | 86 % | 76 % | 100 % | 0,69 s |
+| Cohere Transcribe 2.0 (bf16 emuliert, auf AVX2 beschränkt) | 6 % | 86 % | 76 % | 100 % | 12,7 s |
+| Cohere Transcribe 2.0 Nano (float32, AVX2) | 11 % | 82 % | 60 % | 83 % | 0,60 s |
+
+**Folgen:**
+- **Emuliertes bf16 ist ~20-mal langsamer als natives.** Die Cohere-Engine nimmt bf16 deshalb nur, wenn die CPU es
+  nativ rechnet, sonst float32 (`waehle_datentyp()` in `stt/engines/cohere.py`, die Wahl steht im Log).
+  Cohere 2.0 in float32 (~8,6 GB RAM) ist auf diesem Rechner nicht gemessen, auf der Zielplattform geschätzt 2–3 s.
+- **Cohere nimmt keinen Prompt.** Bei Feuerwehrkürzeln (RTW, C-Rohr) und Fachbegriffen schlechter als Whisper mit Prompt.
+  Alte Sätze (Empfänger und Inhalt, 11 Aufnahmen): Cohere 2.0 8 % WER und 77 % Fachbegriffe, Whisper turbo 6 % und
+  90 %. Den Empfänger im Feld „An“ fand Cohere trotzdem immer (100 %), weil `match_funktion` unscharf zuordnet.
+- **Einsatzvokabular bei Whisper** (Prompt und hotwords): Orte 60 → 96 %, WER 18 → 10 %. Es kostet bei den alten Sätzen
+  vereinzelt Fachbegriffe („Atemschutz“ → „Artenschutz“). Das Vokabular von Hand je Einsatz einzugeben, wurde abgelehnt, weil es im Einsatz zu aufwendig ist.
+- **Phonetische Nachkorrektur** (Kölner Phonetik, `tools/stt_bench/nachkorrektur.py`) hebt die Orte um etwa 10 bis
+  25 Punkte, mit der großen Ortsliste aber um den Preis von Fehlkorrekturen bei Allerweltswörtern („Kreisstraße“ →
+  „Kreuzstraße“). Mit dem kleinen Einsatzvokabular gab es keine. Nicht in der App.
+- Nano ist schnell, aber bei Orten nicht besser als Whisper turbo.
+- Vorgabe bleibt `whisper-turbo`. Mit PR 4 wird Nano die Vorgabe, die Messung auf der Zielplattform steht aus.
+
+**Messung nicht belastbar:** Ein int8-Lauf von Cohere (dynamisch quantisiert) lieferte leere oder falsche Texte und
+ist verworfen. Auf dem Entwicklungsrechner sind Speicherfehler vermutet (beschädigte Seiten im Cache unter Last), die
+bf16- und Nano-Messungen von davor gelten, die Wiederholung steht aus (Memtest ausstehend). Die Wiederholung folgt auf der Zielplattform:
+`uv run python ../tools/stt_bench/run.py --modell whisper-turbo cohere-2 cohere-2-nano --ids or fb` (README).
 
 ## Gefundene Probleme
 

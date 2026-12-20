@@ -3,6 +3,11 @@
 # text:    Referenztext (so wie er eingesprochen wird)
 # expect:  nur bei field=an – welche Funktion zugeordnet werden soll
 # terms:   Fachbegriffe, die exakt erkannt werden müssen (Trefferquote)
+# orte:    Orts-, Straßen- und Objektnamen, die exakt erkannt werden müssen (eigene Trefferquote)
+# einsatz: Einsatz aus einsatz_vokabular.yaml (Vokabular und Kontext für die Messung)
+#
+# Alle Orte sind erfunden. Steht ein Ort nicht im Vokabular seines Einsatzes, ist der Satz eine Gegenprobe:
+# Ein ähnlich klingender Eintrag darf ihn nicht verdrängen (z. B. „Mühlweg“ gesprochen, „Mühlbachweg“ im Vokabular).
 
 - {id: an01, field: an, text: "Einsatzleitung", expect: Einsatzleitung}
 - {id: an02, field: an, text: "An die Einsatzleitung", expect: Einsatzleitung}
@@ -95,3 +100,13 @@
   field: inhalt
   text: "Feuer aus. Einsatzstelle wird an den Eigentümer übergeben."
   terms: [Feuer aus, Einsatzstelle, Eigentümer]
+
+# Fachbegriffe, die bisher am häufigsten verfehlt werden (docs/spracherkennung-messung.md)
+- {id: fb01, field: inhalt, einsatz: e1, text: "Nachalarmierung der Nachbarwehr ist erfolgt, Eintreffen in zehn Minuten.", terms: [Nachalarmierung, Nachbarwehr]}
+- {id: fb02, field: inhalt, einsatz: e3, text: "Rettungsschere und Spreizer im Einsatz, Dach wird abgetrennt.", terms: [Rettungsschere, Spreizer]}
+- {id: fb03, field: inhalt, einsatz: e3, text: "Ölspur ist abgestreut, Straßenmeisterei übernimmt die Reinigung.", terms: [Ölspur, Straßenmeisterei]}
+- {id: fb04, field: inhalt, einsatz: e1, text: "Riegelstellung zum Lagerschuppen steht, zwei B-Rohre im Einsatz.", terms: [Riegelstellung, B-Rohre]}
+- {id: fb05, field: inhalt, einsatz: e1, text: "Angriffstrupp zwei meldet hundert bar Restdruck, Ablösung wird vorbereitet.", terms: [Restdruck, Ablösung]}
+- {id: fb06, field: inhalt, einsatz: e2, text: "Lüfter vor dem Haupteingang in Stellung, Überdruckbelüftung läuft.", terms: [Lüfter, Überdruckbelüftung]}
+- {id: fb07, field: inhalt, einsatz: e2, text: "Zweiter Lüfter wird am Nebeneingang benötigt.", terms: [Lüfter, Nebeneingang]}
+- {id: fb08, field: inhalt, einsatz: e2, text: "Weitere Nachalarmierung nicht erforderlich, Lage stabil.", terms: [Nachalarmierung]}

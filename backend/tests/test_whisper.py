@@ -13,12 +13,13 @@ SYNTH = Path(__file__).resolve().parents[2] / "tools" / "stt_bench" / "audio" / 
 pytestmark = [
     pytest.mark.slow,
     pytest.mark.skipif(os.environ.get("MELDI_TEST_WHISPER") != "1", reason="MELDI_TEST_WHISPER=1 setzen"),
-    pytest.mark.skipif(not SYNTH.is_dir(), reason="erst tools/stt_bench/synth.py ausführen"),
 ]
 
 
 @pytest.fixture(scope="module")
 def engine():
+    if not SYNTH.is_dir():  # mit MELDI_TEST_WHISPER=1 ein Fehler, kein Überspringen
+        pytest.fail("Synthetische Aufnahmen fehlen: erst tools/stt_bench/synth.py ausführen")
     e = FasterWhisperEngine(os.environ.get("MELDI_TEST_MODEL", "large-v3-turbo"),
                             download_root=Path(__file__).resolve().parents[2] / "data" / "models")
     e.load()

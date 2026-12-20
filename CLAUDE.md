@@ -67,6 +67,7 @@ unbemerkt schwächer werden:
 python tools/regression.py schnell                     # pytest, Vitest, vue-tsc (~20 s)
 python tools/regression.py voll                        # zusätzlich Build und UI-Tests im Browser (~2 min), vor jedem Merge
 python tools/regression.py whisper                     # zusätzlich echtes Modell, bei STT- oder Prompt-Änderungen, nur lokal
+python tools/regression.py modelle                     # zusätzlich jedes Katalogmodell mit echten Gewichten (braucht uv sync --extra cohere), nur lokal
 python tools/regression.py mutation                    # schnell und Mutationstests der Kernmodule (nur Linux/WSL)
 python tools/testschutz.py                             # Test-Schutz allein: was gegenüber origin/main an Tests fehlt
 
@@ -154,7 +155,7 @@ Abhängigkeitsrichtung: `api → services → models`, `api → stt`. `stt` darf
   zusammensetzen oder private Bereiche verwenden. Treffer nur mit Datei und Zeile melden, denn die Actions-Logs sind
   öffentlich.
 - **Dependabot** (`.github/dependabot.yml`) bündelt Updates monatlich, Merge nur von Hand. Vor dem Merge der Gruppe
-  `spracherkennung` lokal `python tools/regression.py whisper` ausführen, weil CI nie Whisper lädt. Die gitleaks-Version in
+  `spracherkennung` lokal `python tools/regression.py modelle` ausführen, weil CI nie Modelle lädt. Die gitleaks-Version in
   `tests.yml` (URL und Prüfsumme) pflegt Dependabot nicht. TypeScript ab 7 ist gesperrt, weil vue-tsc damit nicht startet.
   `overrides` (`glob`, `minimatch`) in `frontend/package.json` schließen Sicherheitslücken in js-beautify (über
   `@vue/test-utils`). Entfernen, sobald js-beautify selbst glob ≥ 14.0.2 und minimatch ≥ 11.0.1 zieht.
@@ -162,6 +163,7 @@ Abhängigkeitsrichtung: `api → services → models`, `api → stt`. `stt` darf
   aber nie gegen deSEC: Vor dem Merge den Handtest mit deSEC machen, mindestens gegen Staging.
 - **Startfenster nur Latin-1:** Texte im Startfenster (`backend/app/starter/`) enthalten nur Zeichen bis U+00FF, also »x« statt „x“, `-` statt –, `...` statt … (Tk ohne Xft unter Linux zeichnet alles darüber als Müll). Prüft `test_texte_des_startfensters_nur_latin1`, Texte von außen laufen durch `farben.darstellbar()`.
 - **Pins im Modellkatalog** (`stt/katalog.py`, gepinnte Revision und SHA-256 je Modell) pflegt Dependabot nicht. Sie ändern sich nur von Hand, zusammen mit der Prüfsumme des neuen Stands.
+- **Extra `cohere`** (torch, transformers) kommt aus dem CPU-Index von PyTorch (`[tool.uv.index]`, `explicit = true`). Nach jedem `uv lock` prüfen, dass im Lock keine `nvidia-*`- oder CUDA-Pakete stehen. Torch nie ins Grundpaket, Cohere ist ohne Extra nicht wählbar (Server startet dann ohne Spracherkennung).
 - **Release-Paket:** `tools/paket.py` nimmt nur Dateien aus der Positivliste `VERSIONIERT` auf. Braucht die App zur Laufzeit
   eine neue Datei außerhalb von `backend/app/`, muss sie dort eingetragen werden. Die Versionen von lego, uv und
   Python (`WERKZEUGE`, `PYTHON_VERSION`) pflegt Dependabot nicht. Caddy steht nicht in `WERKZEUGE`: Das Paket nimmt

@@ -8,6 +8,8 @@ import yaml
 
 BENCH_DIR = Path(__file__).resolve().parent
 PROJECT_DIR = BENCH_DIR.parent.parent
+# Sätze mit Ortsnamen, Einsatzvokabular und Ortsliste liegen nur lokal (gitignoriert), siehe README.md.
+LOKAL_DIR = BENCH_DIR / "lokal"
 sys.path.insert(0, str(PROJECT_DIR / "backend"))
 
 ZAHLWOERTER = {
@@ -18,8 +20,12 @@ ZAHLWOERTER = {
 
 
 def load_samples() -> dict[str, dict]:
-    with open(BENCH_DIR / "samples.yaml", encoding="utf-8") as f:
-        return {s["id"]: s for s in yaml.safe_load(f)}
+    saetze = []
+    for pfad in (BENCH_DIR / "samples.yaml", LOKAL_DIR / "samples.yaml"):
+        if pfad.exists():
+            with open(pfad, encoding="utf-8") as f:
+                saetze += yaml.safe_load(f) or []
+    return {s["id"]: s for s in saetze}
 
 
 def normalize(text: str) -> str:
