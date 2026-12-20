@@ -421,12 +421,36 @@ def sende_text(page: Page, an: str, inhalt: str) -> None:
     expect(page.get_by_role("status")).to_contain_text("übermittelt")
 
 
+# Zählt die Audio-Stücke, die ein MediaRecorder der Seite geliefert hat (nur die Anzahl, nie das Audio).
+AUDIO_STUECKE_JS = """
+() => {
+  if (!window.__meldiAudioStuecke) {
+    const Echt = window.MediaRecorder;
+    window.__meldiAudioStuecke = { anzahl: 0 };
+    window.MediaRecorder = class extends Echt {
+      constructor(...args) {
+        super(...args);
+        this.addEventListener("dataavailable", (e) => { if (e.data.size) window.__meldiAudioStuecke.anzahl++; });
+      }
+    };
+  }
+  return window.__meldiAudioStuecke.anzahl;
+}
+"""
+
+
 def spreche(page: Page, knopf: str) -> None:
-    """Startet die Aufnahme und beendet sie, sobald mindestens ein Stück Audio vorliegt."""
+    """Startet die Aufnahme und beendet sie, sobald mindestens ein Stück Audio vorliegt.
+
+    Der Pegel allein reicht dafür nicht: Das erste Stück liefert der Rekorder erst nach seiner Zeitscheibe (250 ms).
+    Ein Stopp davor ergibt unter Last gar kein Audio, und die Erkennung startet nie.
+    """
+    vorher = page.evaluate(AUDIO_STUECKE_JS)
     page.get_by_role("button", name=knopf).click()
     stopp = page.get_by_role("button", name="Aufnahme beenden")
     expect(stopp).to_contain_text("Stopp")
     page.wait_for_function("() => document.querySelector('.pegel')?.style.transform !== 'scaleX(0)'")
+    page.wait_for_function("n => window.__meldiAudioStuecke.anzahl > n", arg=vorher)
     stopp.click()
 
 
