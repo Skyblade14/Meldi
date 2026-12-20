@@ -437,6 +437,43 @@ akzeptanz = [
 ]
 ```
 
+### Welle 4: Sparsamer laufen (nach dem Lauf von Welle 3 ergänzt)
+
+```step
+id = "s10-sparen"
+welle = 4
+haengt_ab = ["s5-ablauf"]
+titel = "Kosten vollständig zählen, Fehlerauszüge kürzen, gleiche Fehler früh eskalieren"
+auftrag = """
+Drei kleine Änderungen, gemessen am ersten echten Lauf (91 % der Tokens waren Cache-Lesen, die meisten Kosten gingen in
+Runden, die denselben Fehler wiederholten):
+1. opencode.py: Ergebnis bekommt zusätzlich cache_lesen und cache_schreiben (aus part.tokens.cache.read/write bei
+   step_finish, summiert). tokens bleibt wie bisher (input + output + reasoning). ablauf._notiere_kosten schreibt beide
+   Werte je Aufruf und als Summe nach kosten.json.
+2. gates.regression: Bei Fehlern enthält der Auszug nur das Wesentliche: aus pytest-Ausgaben den Abschnitt ab
+   "= FAILURES =" bzw. "= ERRORS =" bis "short test summary info" einschließlich der Zusammenfassung, sonst wie bisher
+   die letzten Zeilen. Höchstens 80 Zeilen. Ausgaben des Test-Schutzes, die nur neue Tests auflisten, gehören nicht hinein.
+3. ablauf: Liefern die Prüfungen nach einer Runde des Implementierers denselben Auszug wie in der Runde davor
+   (Vergleich nach Entfernen von Zeitangaben wie "in 0.28s" und tmp-Pfaden), wird sofort eskaliert
+   (Auslöser "Gleicher Fehler zweimal"), statt die restlichen Runden zu verbrauchen.
+"""
+kontext = ["docs/plaene/harness.md", "tools/harness/opencode.py", "tools/harness/gates.py", "tools/harness/ablauf.py"]
+dateien = ["tools/harness/opencode.py", "tools/harness/gates.py", "tools/harness/ablauf.py"]
+tests = ["backend/tests/test_harness_sparen.py"]
+akzeptanz = [
+  "aus einer aufgezeichneten opencode-Ausgabe mit zwei step_finish werden cache_lesen und cache_schreiben summiert",
+  "kosten.json enthält je Aufruf und in der Summe cache_lesen und cache_schreiben",
+  "bei einer roten pytest-Ausgabe mit vorangestellter Liste neuer Tests enthält der Auszug den FAILURES-Abschnitt und die Zusammenfassung, aber nicht die Liste",
+  "ohne FAILURES-Abschnitt bleibt es bei den letzten höchstens 80 Zeilen",
+  "zwei Runden mit gleichem Auszug (nur Laufzeit und tmp-Pfad verschieden) führen nach der zweiten Runde zur Eskalation, ohne dritte Runde",
+  "zwei Runden mit verschiedenem Auszug führen zu einer dritten Runde",
+]
+schnittstellen = """
+Ergebnis: zusätzlich cache_lesen: int = 0, cache_schreiben: int = 0 (mit Standardwert, bestehende Aufrufer bleiben gültig)
+def gates._auszug_regression(text: str) -> str
+"""
+```
+
 ## Änderungen während des Laufs
 
 - 20.12., Bootstrap s3: Agents liegen unter `.opencode/agents/` (V2, Plural), nicht `.opencode/agent/`. Zusätzlich
@@ -449,3 +486,4 @@ akzeptanz = [
   Datei aber nicht ändern. Neu: Module melden sich über `BEFEHL = (name, einrichter)` selbst an (harness.py,
   `test_harness_befehle.py`, außerhalb der Steps umgesetzt). s8: run() endete nach jeder Eskalation, auch nach
   einem Hinweis; s8 darf run() dafür ändern. s6 bis s8 neu gestartet, s9 blieb fertig.
+- 20.12., nach Welle 3: Welle 4 (`s10-sparen`) ergänzt, aus den Messungen des ersten Laufs.
