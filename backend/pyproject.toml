@@ -19,6 +19,22 @@ dependencies = [
     "cryptography>=50.0.2",
 ]
 
+[project.optional-dependencies]
+# Cohere Transcribe (app/stt/engines/cohere.py). torch kommt aus dem CPU-Index, sonst zöge Linux die CUDA-Pakete
+# (mehrere GB) ins Lock. accelerate steckt in transformers[torch] und wird für device_map gebraucht.
+cohere = [
+    "torch>=2.16",
+    "transformers[torch]>=5.27",
+]
+
+[tool.uv.sources]
+torch = { index = "pytorch-cpu" }
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
 [dependency-groups]
 dev = [
     "pytest>=8.3",
@@ -54,7 +70,7 @@ packages = ["app"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 markers = [
-    "slow: lädt ein echtes Whisper-Modell (MELDI_TEST_WHISPER=1)",
+    "slow: lädt ein echtes Modell (MELDI_TEST_WHISPER=1 bzw. MELDI_TEST_MODELLE=1)",
     "ui: Bedienung im echten Browser (uv run --group ui pytest -m ui)",
 ]
 # Die UI-Tests brauchen Browser und ein gebautes Frontend. Ein -m auf der Kommandozeile überschreibt das.

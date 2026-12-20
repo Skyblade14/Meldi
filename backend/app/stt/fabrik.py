@@ -5,6 +5,7 @@ import logging
 from app.config import Settings
 from app.stt import katalog
 from app.stt.base import SpeechToText
+from app.stt.engines.cohere import CohereEngine, extra_vorhanden as cohere_extra_vorhanden
 from app.stt.engines.whisper import FasterWhisperEngine, lade_herunter as _whisper_herunter
 
 log = logging.getLogger(__name__)
@@ -34,7 +35,9 @@ def erzeuge(kennung: str, settings: Settings) -> SpeechToText:
         raise ModellNichtVerfuegbar(f"Unbekanntes Sprachmodell {kennung!r}")
     if modell.engine == "whisper":
         return _whisper(modell.repo, modell.revision, modell.bisheriger_name, settings)
-    raise ModellNichtVerfuegbar(f"Keine Engine {modell.engine!r} für {kennung!r}")  # fehlendes Extra kommt mit PR 2
+    if modell.engine == "cohere":
+        return _cohere(modell, settings)
+    raise ModellNichtVerfuegbar(f"Keine Engine {modell.engine!r} für {kennung!r}")
 
 
 def _whisper(name: str, revision: str | None, anzeigename: str | None, settings: Settings) -> FasterWhisperEngine:
@@ -48,6 +51,24 @@ def _whisper(name: str, revision: str | None, anzeigename: str | None, settings:
         beam_size=settings.stt_beam_size,
         download_root=settings.models_dir,
         local_files_only=settings.stt_local_files_only,
+        max_audio_seconds=settings.stt_max_audio_seconds,
+    )
+
+
+def _cohere(modell: katalog.Modell, settings: Settings) -> CohereEngine:
+    if not cohere_extra_vorhanden():
+        raise ModellNichtVerfuegbar(
+            f"{modell.anzeigename} braucht torch und transformers, das Extra {modell.extra!r} ist nicht installiert "
+            f"(uv sync --extra {modell.extra})"
+        )
+    return CohereEngine(
+        modell.repo,
+        revision=modell.revision,
+        device=settings.stt_device,
+        # int8 ist der Vorgabewert für Whisper und gilt hier nicht: nur eine ausdrückliche Wahl zählt
+        compute_type=settings.stt_compute_type if "stt_compute_type" in settings.model_fields_set else None,
+        cpu_threads=settings.stt_cpu_threads,
+        download_root=settings.models_dir,
         max_audio_seconds=settings.stt_max_audio_seconds,
     )
 

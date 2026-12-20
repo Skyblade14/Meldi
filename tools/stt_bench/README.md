@@ -14,8 +14,11 @@ Erzeugt mit lokaler Sprachsynthese (Piper, 3 Stimmen) alle Sätze aus `samples.y
 Pumpenlärm (10 dB / 3 dB SNR) und Wind (5 dB SNR), plus Aufnahmen ohne Sprache (Halluzinationstest).
 → `audio/synth/<stimme>_<bedingung>/<id>.wav`
 
+Nur neue Sätze nachziehen: `--ids or fb` (Präfix der ID, ohne Leer-Aufnahmen). Aus einem Worktree mit
+`--out` und `--voices` auf die Ordner im Hauptcheckout zeigen.
+
 ### Echt (aussagekräftiger!)
-Kameraden lesen die Sätze aus `samples.yaml` ein – am besten mit dem eigenen Handy, im Freien, gern neben
+Kameraden lesen die Sätze aus `samples.yaml` ein (Vorleseblatt: `vorlesen.py or fb > vorlesen.md`) – am besten mit dem eigenen Handy, im Freien, gern neben
 laufender Pumpe. Dateien benennen nach Sample-ID und in einen Ordner pro Sprecher/Bedingung legen:
 ```
 audio/real/max_draussen/in01.m4a
@@ -36,10 +39,35 @@ uv run python ../tools/stt_bench/run.py                                    # syn
 uv run python ../tools/stt_bench/run.py --audio ../tools/stt_bench/audio/real
 uv run python ../tools/stt_bench/run.py --ohne-prompt                      # Effekt des Vokabulars
 uv run python ../tools/stt_bench/run.py --threads 8                        # Ziel-PC nachstellen
+uv run python ../tools/stt_bench/run.py --ids or fb --vokabular einsatz    # Einsatzvokabular (lokal/einsatz_vokabular.yaml)
 ```
+
+### Lokale Dateien mit Ortsnamen
+
+Ortsnamen verraten den Standort. Deshalb liegen sie nur im gitignorierten Ordner `lokal/`, nie im Repository:
+
+- `lokal/samples.yaml`: Sätze mit Orten (`or…`), gleicher Aufbau wie `samples.yaml`, zusätzlich `einsatz` und `orte`.
+  `load_samples()` lädt sie dazu, wenn die Datei da ist.
+- `lokal/einsatz_vokabular.yaml`: je Einsatz `bezeichnung` und `begriffe`, z. B.
+  `e1: {bezeichnung: "Brand Sägewerk, Musterau", begriffe: [Musterau, Am Rain, Mühlweg]}`. Ohne die Datei bricht
+  `--vokabular` mit einer Meldung ab, die Orte-Spalten fehlen in der Auswertung.
+- `lokal/ortsliste.txt`: ein Name pro Zeile, `#` für Kommentare, für `nachkorrektur.py --liste ortsliste|beide`.
 Ergebnisse: `results/<zeit>_summary.md` (Übersicht) und `results/<zeit>_details.csv` (jede Aufnahme).
 
 **Wichtig:** Die Zeiten gelten für den Rechner, auf dem gemessen wird – final auf dem ELW-Rechner laufen lassen.
+
+### Andere Modelle
+
+`--modell <kennung>` wählt Modelle aus dem Katalog (`app/stt/katalog.py`), der Benchmark baut sie mit derselben
+Fabrik wie die App. Cohere braucht das Extra `cohere` (torch und transformers) und die Gewichte im Modellordner
+(`--modell-ordner`, Aufbau wie ein Hugging-Face-Cache). Das Laden geschieht nie über das Netz.
+```bash
+uv sync --extra cohere --all-groups                    # ~1 GB, torch aus dem CPU-Index
+uv run python ../tools/stt_bench/run.py --modell whisper-turbo cohere-2 cohere-2-nano \
+    --modell-ordner <ordner> --audio ../tools/stt_bench/audio/real --ids or fb
+```
+Cohere nimmt weder Prompt noch hotwords an, `--vokabular` wirkt dort nicht. Die Gruppe `leer` zeigt, ob das Modell
+bei Stille Text erfindet (Cohere liefert keine Segmente und hat deshalb keine Halluzinationsprüfung).
 
 ## Kennzahlen
 | Kennzahl | Bedeutung |

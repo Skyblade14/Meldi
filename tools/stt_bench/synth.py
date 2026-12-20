@@ -62,11 +62,15 @@ def main() -> None:
     parser.add_argument("--out", type=Path, default=BENCH_DIR / "audio" / "synth")
     parser.add_argument("--stimmen", nargs="*", default=STIMMEN)
     parser.add_argument("--laerm", nargs="*", default=["pumpe:10", "pumpe:3", "wind:5"], help="art:snr_db")
+    parser.add_argument("--ids", nargs="*", help="nur Sätze, deren ID so beginnt (z. B. or fb), ohne Leer-Aufnahmen")
+    parser.add_argument("--voices", type=Path, default=BENCH_DIR / "voices", help="Ordner der Piper-Stimmen")
     args = parser.parse_args()
 
-    voices_dir = BENCH_DIR / "voices"
+    voices_dir = args.voices
     voices_dir.mkdir(exist_ok=True)
     samples = load_samples()
+    if args.ids:
+        samples = {sid: s for sid, s in samples.items() if sid.startswith(tuple(args.ids))}
 
     for stimme in args.stimmen:
         download_voice(stimme, voices_dir)
@@ -83,6 +87,10 @@ def main() -> None:
                 noisy = mische(sprache, laerm(art, len(sprache), sr), float(snr))
                 schreibe(args.out / f"{kurz}_{art}{snr}db" / f"{sid}.wav", noisy, sr)
         print(f"{stimme}: {len(samples)} Sätze × {1 + len(args.laerm)} Varianten")
+
+    if args.ids:
+        print(f"Fertig → {args.out}")
+        return
 
     # Aufnahmen ohne Sprache: hier darf nichts erkannt werden (Halluzinations-Test).
     sr = 16_000
