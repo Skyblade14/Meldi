@@ -1,0 +1,217 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "policies": [
+    {
+      "action": "provider.use",
+      "resource": "*",
+      "effect": "deny"
+    },
+    {
+      "action": "provider.use",
+      "resource": "deepseek",
+      "effect": "allow"
+    }
+  ],
+  "permissions": [
+    {
+      "action": "*",
+      "resource": "*",
+      "effect": "deny"
+    },
+    {
+      "action": "read",
+      "resource": "*",
+      "effect": "allow"
+    },
+    {
+      "action": "glob",
+      "resource": "*",
+      "effect": "allow"
+    },
+    {
+      "action": "grep",
+      "resource": "*",
+      "effect": "allow"
+    },
+    {
+      "action": "edit",
+      "resource": "*",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "cd *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "ls *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "pwd",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "git status *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "git diff *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "git log *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "git show *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "uv run pytest *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "uv run --group ui pytest *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "uv run python -m pytest *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "npm test *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "npm run typecheck *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "npx vitest run *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "python tools/regression.py *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "python3 tools/regression.py *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "python tools/testschutz.py *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "python3 tools/testschutz.py *",
+      "effect": "allow"
+    },
+    {
+      "action": "external_directory",
+      "resource": "*",
+      "effect": "deny"
+    },
+    {
+      "action": "edit",
+      "resource": ".git/*",
+      "effect": "deny"
+    },
+    {
+      "action": "edit",
+      "resource": "*/.git/*",
+      "effect": "deny"
+    },
+    {
+      "action": "edit",
+      "resource": "opencode.json",
+      "effect": "deny"
+    },
+    {
+      "action": "edit",
+      "resource": ".opencode/*",
+      "effect": "deny"
+    },
+    {
+      "action": "edit",
+      "resource": ".claude/*",
+      "effect": "deny"
+    },
+    {
+      "action": "edit",
+      "resource": ".github/*",
+      "effect": "deny"
+    },
+    {
+      "action": "edit",
+      "resource": ".pre-commit-config.yaml",
+      "effect": "deny"
+    },
+    {
+      "action": "edit",
+      "resource": "tools/testschutz.py",
+      "effect": "deny"
+    },
+    {
+      "action": "edit",
+      "resource": "tools/mutation_schwellen.json",
+      "effect": "deny"
+    },
+    {
+      "action": "read",
+      "resource": ".env",
+      "effect": "deny"
+    },
+    {
+      "action": "read",
+      "resource": "*/.env",
+      "effect": "deny"
+    },
+    {
+      "action": "read",
+      "resource": ".leak-begriffe.local",
+      "effect": "deny"
+    },
+    {
+      "action": "read",
+      "resource": "zertifikat.json",
+      "effect": "deny"
+    },
+    {
+      "action": "read",
+      "resource": "*/zertifikat.json",
+      "effect": "deny"
+    },
+    {
+      "action": "read",
+      "resource": "data/*",
+      "effect": "deny"
+    },
+    {
+      "action": "read",
+      "resource": "*/data/*",
+      "effect": "deny"
+    },
+    {
+      "action": "external_directory",
+      "resource": "*",
+      "effect": "deny"
+    }
+  ]
+}
