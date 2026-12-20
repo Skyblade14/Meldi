@@ -118,12 +118,32 @@ def _branch_existiert(root: Path, branch: str) -> bool:
     return ergebnis.returncode == 0
 
 
-def _branch_vorbereiten(root: Path, branch: str, basis_ref: str) -> None:
-    if not _branch_existiert(root, branch):
-        _git(root, "branch", branch, basis_ref)
-    aktuell = _git_ausgabe(root, "rev-parse", "--abbrev-ref", "HEAD")
-    if aktuell != branch:
-        _git(root, "checkout", branch)
+def _worktree_mit_branch(root: Path, branch: str) -> Path | None:
+    ausgabe = _git_ausgabe(root, "worktree", "list", "--porcelain")
+    aktuell: Path | None = None
+    for zeile in ausgabe.splitlines():
+        if zeile.startswith("worktree "):
+            aktuell = Path(zeile[len("worktree ") :])
+        elif zeile == f"branch refs/heads/{branch}" and aktuell is not None:
+            return aktuell
+    return None
+
+
+def _branch_vorbereiten(root: Path, branch: str, basis_ref: str) -> Path:
+    vorhanden = _worktree_mit_branch(root, branch)
+    if vorhanden is not None:
+        return vorhanden
+    pfad = root / ".harness" / "wt" / branch.split("/", 1)[-1] / "_lauf"
+    if (pfad / ".git").exists():
+        return pfad
+    if pfad.exists():
+        shutil.rmtree(pfad)
+    pfad.parent.mkdir(parents=True, exist_ok=True)
+    if _branch_existiert(root, branch):
+        _git(root, "worktree", "add", str(pfad), branch)
+    else:
+        _git(root, "worktree", "add", "-b", branch, str(pfad), basis_ref)
+    return pfad
 
 
 def _parallel_anzahl() -> int:
@@ -638,7 +658,8 @@ def run(
 
     lauf = Lauf(slug, plan, root, branch, zustand)
     lauf.speichere()
-    _branch_vorbereiten(root, branch, basis_ref)
+    lauf_worktree = _branch_vorbereiten(root, branch, basis_ref)
+    lauf_eingerichtet = False
 
     for gruppe in wellen(plan):
         welle = gruppe[0].welle
@@ -674,6 +695,10 @@ def run(
                 str(eskalation.get("auszug", "")),
             )
 
+        if not lauf_eingerichtet:
+            einrichten(lauf_worktree)
+            lauf_eingerichtet = True
+
         for step in sorted(gruppe, key=lambda s: s.id):
             if zustand["steps"].get(step.id, {}).get("phase") != "fertig":
                 return eskaliere(
@@ -683,12 +708,12 @@ def run(
                     "Der Step hat keinen fertigen Stand im Zustand.",
                 )
             step_branch = f"harness-step/{slug}/{step.id}"
-            rc, ausgabe = _merge(root, step_branch, f"{step.id} {step.titel}")
+            rc, ausgabe = _merge(lauf_worktree, step_branch, f"{step.id} {step.titel}")
             if rc != 0:
-                _git(root, "merge", "--abort", check=False)
+                _git(lauf_worktree, "merge", "--abort", check=False)
                 return eskaliere(lauf, "Merge-Konflikt", step.id, ausgabe)
 
-        pruefung = gates.regression(root, "voll")
+        pruefung = gates.regression(lauf_worktree, "voll")
         if not pruefung.ok:
             auszug = f"{pruefung.name}:\n{pruefung.auszug}".strip()
             return eskaliere(lauf, "Regression (voll) nach dem Merge", None, auszug)

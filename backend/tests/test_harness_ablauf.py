@@ -861,6 +861,40 @@ def test_abbrechen_schreibt_bericht_und_setzt_zustand_auf_abgebrochen(tmp_path, 
     assert "abbruchprobe" in ausgabe or "abgebrochen" in ausgabe or "s1-a" in ausgabe
 
 
+def test_lauf_veraendert_den_haupt_checkout_nicht(tmp_path, monkeypatch):
+    ablauf = lade_ablauf()
+    gates = lade_gates()
+    steps = [step_daten("s1-a", dateien=["tools/a.py"], tests=["backend/tests/test_a.py"])]
+    konfig = {
+        "steps": {
+            "s1-a": schritt_konfig(
+                {"backend/tests/test_a.py": "def test_a_rot():\n    assert False\n"},
+                {"tools/a.py": "A = 1\n"},
+            )
+        }
+    }
+    repo, plan_pfad, konfig_pfad, log_dir = repo_bauen(tmp_path, "haupt", steps, konfig)
+    fake_umgebung(monkeypatch, konfig_pfad, log_dir)
+    git(repo, "checkout", "-q", "-b", "arbeit")
+    (repo / "CLAUDE.md").write_text("# Geänderte Regeln\n", encoding="utf-8")
+
+    rc = ablauf.run(
+        plan_pfad,
+        None,
+        root=repo,
+        einrichten=lambda worktree: None,
+        pruefe=lambda worktree, basis, step: [gates.Pruefung(True, "Fake-Prüfung")],
+        pruefe_rot=lambda worktree, testdateien: gates.Pruefung(True, "Tests rot"),
+    )
+
+    assert rc == 0
+    assert git(repo, "rev-parse", "--abbrev-ref", "HEAD").strip() == "arbeit"
+    assert (repo / "CLAUDE.md").read_text(encoding="utf-8") == "# Geänderte Regeln\n"
+    assert "M CLAUDE.md" in git(repo, "status", "--porcelain")
+    assert git(repo, "show", "harness/haupt:tools/a.py").strip() == "A = 1"
+    assert git(repo, "show", "harness/haupt:backend/tests/test_a.py").startswith("def test_a_rot")
+
+
 def test_harness_cli_registriert_run_status_hinweis_und_abbrechen():
     skript = ROOT / "tools" / "harness" / "harness.py"
     for befehl in ("run", "status", "hinweis", "abbrechen"):
