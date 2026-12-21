@@ -57,8 +57,10 @@ def test_nachricht_landet_menschenlesbar_in_der_ablage(melder):
     assert json.loads(zeile)["aktion"] == "erstellt"
 
 
-def test_nachgereicht_und_nicht_geprueft_stehen_in_der_ablage(melder):
+def test_nachgereicht_und_nicht_geprueft_stehen_in_der_ablage(melder, monkeypatch):
     jetzt = datetime.now(UTC)
+    # Serverzeit festhalten: Sonst rechnet ein langsamer Runner bis zum Eingang schon 31 s Abweichung.
+    monkeypatch.setattr(message_service, "utcnow", lambda: jetzt)
     handy = jetzt - timedelta(seconds=30)
     eingabe = {"inhalt": {"art": "sprache", "rohtext": "feuer", "modell": "m", "geprueft": False}}
     melder.post("/api/messages", json=nachricht(
@@ -71,7 +73,7 @@ def test_nachgereicht_und_nicht_geprueft_stehen_in_der_ablage(melder):
     assert "nachgereicht" in txt
     assert "Text vom Melder nicht geprüft (Inhalt)" in txt
     daten = json.loads((n_ordner / "nachricht.json").read_text(encoding="utf-8"))
-    assert daten["nachgereicht"] is True and daten["uhr_abweichung_s"] in range(29, 33)
+    assert daten["nachgereicht"] is True and daten["uhr_abweichung_s"] == 30
     assert daten["abgesendet_at"].startswith(f"{(handy - timedelta(minutes=20)):%Y-%m-%dT%H:%M}")
     assert daten["nicht_geprueft"] == ["inhalt"]
 
