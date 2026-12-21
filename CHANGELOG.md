@@ -5,6 +5,13 @@ Abschnitt mit Version und Datum.
 
 ## Unveröffentlicht
 
+- Meldi spricht nur noch HTTP, HTTPS macht ein Reverse Proxy, den der Betreiber selbst einrichtet (Anforderungen unter
+  „Eigener Reverse Proxy“ in der Doku). Entfallen sind Meldis eigener Caddy, die Verbindungsart „Lokal“ oder „deSEC“,
+  `zertifikat.json` samt lego, die lokale Zertifizierungsstelle, die Seite `/zertifikat` mit dem QR-Code dafür und die
+  Umgebungsvariable `MELDI_HOST`. Der Installer fragt nicht mehr nach einer Firewall-Regel. Neu ist im Startfenster das
+  Feld „Adresse für Handys“: Dort steht die HTTPS-Adresse des Proxys, sie bestimmt die Links in den QR-Codes und wird
+  für den nächsten Start gespeichert. Der ELW-Rechner öffnet Meldi weiter über `http://localhost:8000`. Die älteren
+  Einträge unten zu Caddy, deSEC und Zertifikat sind damit überholt.
 - Sicherheitsupdate für Caddy: Die Bibliotheken der lokalen Zertifizierungsstelle (smallstep/certificates v0.31.0)
   brauchen go-jose v3 nicht mehr, für das es gegen drei DoS-Lücken keinen Fix gibt. Für Nutzer ändert sich nichts.
 - Sprachmodell im Startfenster wählen und herunterladen: Unter der Verbindungsart steht der Abschnitt „Spracherkennung“

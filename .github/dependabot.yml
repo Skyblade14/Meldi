@@ -60,22 +60,3 @@ updates:
           - accelerate
       backend:
         patterns: ["*"]
-
-  # Meldis eigener Caddy (deploy/caddy/, gebaut mit tools/caddy_bauen.py). Der Job Caddy-Build baut und validiert, prüft
-  # aber nie gegen deSEC: Vor dem Merge den Handtest mit deSEC machen, mindestens gegen Staging (docs/plan-vorbau.md,
-  # Abschnitt 8). CI baut mit dem neuesten Go der Linie in tests.yml und release.yml
-  # (go-version). Hebt ein Update die go-Zeile in go.mod über diese Linie, scheitert CI laut (GOTOOLCHAIN=local):
-  # dann die Linie in beiden Workflows von Hand anheben.
-  - package-ecosystem: gomod
-    directory: /deploy/caddy
-    schedule:
-      interval: monthly
-    cooldown:
-      default-days: 7
-    groups:
-      caddy:
-        patterns: ["*"]
-      # Sicherheitsupdates indirekter Abhängigkeiten (Dependabot-Warnungen) gesammelt in einem PR statt einzeln
-      caddy-sicherheit:
-        applies-to: security-updates
-        patterns: ["*"]

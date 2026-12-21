@@ -5,7 +5,7 @@
 
 Läuft als pre-commit-Hook und in GitHub Actions und ergänzt gitleaks, das nur Schlüssel und Passwörter erkennt.
 Namen unter `dedyn.io` (deSEC) fallen per Muster auf, erlaubt sind nur Platzhalter (`meldi.<name>.dedyn.io`,
-`meldi.beispiel.dedyn.io`). Der echte Name steht nur in `zertifikat.json` im Datenordner. Weitere konkrete Begriffe wie Namen oder Adressen gehören in `.leak-begriffe.local` (ein Begriff pro Zeile, gitignored),
+`meldi.beispiel.dedyn.io`). Echte Namen und weitere konkrete Begriffe wie Adressen gehören in `.leak-begriffe.local` (ein Begriff pro Zeile, gitignored),
 weil eine Liste im Repository selbst das Leck wäre. Treffer werden nur mit Datei und Zeile gemeldet, denn die Logs
 von GitHub Actions sind bei einem öffentlichen Repository öffentlich.
 """

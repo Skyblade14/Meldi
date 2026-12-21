@@ -12,7 +12,6 @@ import type {
   Status,
   Technik,
   TranscribeResult,
-  ZertifikatZugang,
   Zugang,
 } from "./types";
 import { zugang } from "./zugang";
@@ -111,9 +110,6 @@ export const api = {
   zugaenge: () => request<Zugang[]>("/api/zugang"),
   /** `stand` (z.B. erstellt_at) erzwingt nach dem Ersetzen ein neues Bild. */
   qrUrl: (rolle: Rolle, stand = "") => `/api/zugang/${rolle}/qr.svg${stand ? `?stand=${encodeURIComponent(stand)}` : ""}`,
-  /** Nur ELW. `null` mit deSEC: Dann brauchen die Handys kein eigenes Zertifikat. */
-  zertifikat: () => request<ZertifikatZugang | null>("/api/zugang/zertifikat"),
-  zertifikatQrUrl: "/api/zugang/zertifikat/qr.svg",
   /** Ohne öffentliche Adresse antwortet der Server mit 204 und ohne Links: dann `undefined`. */
   ersetzeZugang: (rolle: Rolle) => request<Zugang[] | undefined>(`/api/zugang/${rolle}/ersetzen`, { method: "POST" }),
 

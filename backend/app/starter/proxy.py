@@ -1,7 +1,7 @@
-"""Betrieb mit eigenem Reverse Proxy statt unseres Vorbaus (Caddy), ohne Oberfläche.
+"""Einstellungen für den Server hinter dem Reverse Proxy, ohne Oberfläche.
 
-Gilt nur, wenn kein Caddy zur Verfügung steht. Mit unserem Vorbau läuft Meldi immer auf `127.0.0.1:8000` und diese
-Einstellungen werden ignoriert. Die Werte stehen in `einstellungen.json` im Datenordner, siehe `docs/betrieb.md`.
+Meldi spricht nur HTTP, HTTPS macht ein Reverse Proxy des Betreibers. Die Werte stehen in `einstellungen.json` im
+Datenordner, die Adresse für die Handys trägt das Startfenster dort ein, siehe `docs/betrieb.md`.
 """
 
 import ipaddress
@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from app.starter.verbindung import lese_einstellungen
+from app.starter.einstellungen import lese_einstellungen
 
 VORGABE_LAUSCHADRESSE = "127.0.0.1"
 VORGABE_PORT = 8000
@@ -17,8 +17,8 @@ VORGABE_PROXY_ADRESSEN = ("127.0.0.1",)
 MIN_PRAEFIX = {4: 8, 6: 32}  # weitere Netze glaubten die Kopfzeilen praktisch jedem
 
 ADRESSE_FEHLT = (
-    "Ohne Vorbau fehlt die öffentliche Adresse. In einstellungen.json im Datenordner den Schlüssel »adresse« setzen, "
-    "z. B. https://meldi.beispiel.org. Bis dahin gibt es keine QR-Codes."
+    "Die Adresse für Handys fehlt. Im Startfenster eintragen, z. B. https://meldi.beispiel.org. "
+    "Bis dahin gibt es keine QR-Codes."
 )
 ADRESSE_HTTP = (
     "Die Adresse beginnt mit http://. Handys bekommen darüber keine Sitzung (das Cookie gilt nur über HTTPS), die "
@@ -33,7 +33,7 @@ QR_FEHLT = (
 
 
 class ProxyFehler(ValueError):
-    """Ein Wert in `einstellungen.json` ist unbrauchbar. Die Meldung steht dem Betreiber im Startfenster."""
+    """Ein Wert in `einstellungen.json` oder im Adressfeld ist unbrauchbar. Die Meldung steht dem Betreiber im Startfenster."""
 
 
 @dataclass(frozen=True)
@@ -78,7 +78,7 @@ class EigenerProxy:
     @property
     def zeile(self) -> tuple[str, bool]:
         """Text für die Betriebsansicht und ob er gelb ist."""
-        text = f"Eigener Proxy, Meldi lauscht auf {self.lauschadresse}:{self.port}"
+        text = f"Meldi lauscht auf {self.lauschadresse}:{self.port}"
         return (text, bool(self.hinweise))
 
     @property
@@ -100,8 +100,9 @@ class EigenerProxy:
         return hinweise
 
 
-def _adresse(wert: object) -> str:
-    if wert is None or wert == "":
+def pruefe_adresse(wert: object) -> str:
+    """Die Adresse ohne Schrägstrich am Ende, leer bei keiner Angabe. `ProxyFehler`, wenn sie unbrauchbar ist."""
+    if wert is None:
         return ""
     fehler = ProxyFehler(
         "adresse: Erwartet wird eine Adresse wie https://meldi.beispiel.org, ohne Pfad und ohne Benutzerangaben."
@@ -109,6 +110,10 @@ def _adresse(wert: object) -> str:
     if not isinstance(wert, str):
         raise fehler
     wert = wert.strip().rstrip("/")
+    if not wert:
+        return ""
+    if any(z.isspace() or z in "#?" for z in wert):  # sonst kaputte QR-Links
+        raise fehler
     try:
         teile = urlsplit(wert)
         teile.port  # noqa: B018 - löst bei einem ungültigen Port einen ValueError aus
@@ -118,7 +123,7 @@ def _adresse(wert: object) -> str:
         raise fehler
     if "@" in teile.netloc:  # Benutzer und Kennwort gehörten nie in einen Link, der auf Papier und in QR-Codes landet
         raise fehler
-    return wert
+    return teile.scheme + wert[len(teile.scheme):]  # das Schema klein, `HTTP://x` ist sonst kein `http://`
 
 
 def _lauschadresse(wert: object) -> str:
@@ -171,15 +176,22 @@ def _proxy_adressen(wert: object) -> tuple[str, ...]:
 
 
 def lade(data_dir: Path) -> EigenerProxy:
-    """Liest die Einstellungen. Fehlt die Datei oder ist sie nicht lesbar, gelten die Vorgaben, wie bei der
-    Verbindungsart. Ein unbrauchbarer Wert dagegen ist ein `ProxyFehler`: Still zu raten wäre hier gefährlich."""
+    """Liest die Einstellungen. Fehlt die Datei oder ist sie nicht lesbar, gelten die Vorgaben. Ein unbrauchbarer Wert dagegen ist ein `ProxyFehler`: Still zu raten wäre hier gefährlich."""
     daten = lese_einstellungen(data_dir)
     try:
         return EigenerProxy(
-            adresse=_adresse(daten.get("adresse")),
+            adresse=pruefe_adresse(daten.get("adresse")),
             lauschadresse=_lauschadresse(daten.get("lauschadresse")),
             port=_port(daten.get("port")),
             proxy_adressen=_proxy_adressen(daten.get("proxy_adressen")),
         )
     except ProxyFehler as exc:
         raise ProxyFehler(f"einstellungen.json im Datenordner: {exc}") from None
+
+
+def lade_adresse_text(data_dir: Path) -> str:
+    """Die gespeicherte Adresse für das Eingabefeld, leer ohne Datei oder bei einem unbrauchbaren Wert."""
+    try:
+        return pruefe_adresse(lese_einstellungen(data_dir).get("adresse"))
+    except ProxyFehler:
+        return ""

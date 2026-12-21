@@ -2,7 +2,7 @@
 import { computed, nextTick, onMounted, ref } from "vue";
 import { ApiError, api } from "@/shared/api";
 import { fmtZeit } from "@/shared/format";
-import type { Rolle, ZertifikatZugang, Zugang } from "@/shared/types";
+import type { Rolle, Zugang } from "@/shared/types";
 
 defineProps<{ einsatz: string }>();
 defineEmits<{ schliessen: [] }>();
@@ -11,10 +11,6 @@ const TEXTE: Record<Rolle, { titel: string; text: string }> = {
   melder: { titel: "Melder", text: "Nachrichten erfassen. Angemeldete Melder können diesen Code weitergeben." },
   beobachter: { titel: "Beobachter", text: "Alle Nachrichten mitlesen, z.B. die Einsatzleitung am Handy." },
   elw: { titel: "ELW", text: "ELW-Ansicht an einem weiteren Platz. Öffnet auch die beiden anderen Ansichten." },
-};
-const ZERTIFIKAT = {
-  titel: "Zertifikat (einmal je Handy)",
-  text: "Zuerst scannen, Zertifikat laden und installieren. Danach den Melder-Code scannen.",
 };
 
 const ROLLEN: Rolle[] = ["melder", "beobachter", "elw"];
@@ -28,7 +24,6 @@ interface Blatt {
 }
 
 const liste = ref<Zugang[]>([]);
-const zertifikat = ref<ZertifikatZugang | null>(null);
 const fehler = ref<string | null>(null);
 /** Hinweis des Servers, wenn es keine öffentliche Adresse gibt (409): Dann gibt es weder Codes noch Drucken. */
 const ohneAdresse = ref<string | null>(null);
@@ -47,7 +42,7 @@ function meldeFehler(e: unknown) {
 
 async function laden() {
   try {
-    [liste.value, zertifikat.value] = await Promise.all([api.zugaenge(), api.zertifikat()]);
+    liste.value = await api.zugaenge();
     fehler.value = null;
   } catch (e) {
     if (e instanceof ApiError && e.status === 409) ohneAdresse.value = e.message;
@@ -86,15 +81,6 @@ function druckeCode(z: { rolle: Rolle; erstellt_at: string }) {
   });
 }
 
-function druckeZertifikat(z: ZertifikatZugang) {
-  void drucken({
-    titel: ZERTIFIKAT.titel,
-    text: ZERTIFIKAT.text,
-    bild: api.zertifikatQrUrl,
-    zusatz: [`Öffnet ${z.link}`, `Fingerabdruck zum Vergleich mit der Seite: ${z.fingerabdruck}`],
-  });
-}
-
 onMounted(laden);
 </script>
 
@@ -111,18 +97,6 @@ onMounted(laden);
     <p v-if="fehler" class="fehler">{{ fehler }}</p>
     <p v-if="ohneAdresse" class="hinweis" role="status" data-testid="zugang-ohne-adresse">{{ ohneAdresse }}</p>
     <div class="codes">
-      <section v-if="zertifikat && !ohneAdresse" class="code" data-testid="zugang-zertifikat">
-        <h3>{{ ZERTIFIKAT.titel }}</h3>
-        <template v-if="zertifikat.fingerabdruck">
-          <img class="qr" :src="api.zertifikatQrUrl" alt="QR-Code Zertifikat" />
-          <p>{{ ZERTIFIKAT.text }}</p>
-          <p class="muted fingerabdruck">Fingerabdruck: {{ zertifikat.fingerabdruck }}</p>
-          <div class="knoepfe">
-            <button class="secondary" @click="druckeZertifikat(zertifikat)">Drucken</button>
-          </div>
-        </template>
-        <p v-else class="muted">Zertifikat wird erzeugt. Zugang gleich noch einmal öffnen.</p>
-      </section>
       <section v-for="z in zeilen" :key="z.rolle" class="code" :data-testid="`zugang-${z.rolle}`">
         <h3>{{ TEXTE[z.rolle].titel }}</h3>
         <img
@@ -207,11 +181,6 @@ h3 {
   max-width: 240px;
   aspect-ratio: 1;
   background: #fff;
-}
-.fingerabdruck {
-  font-family: ui-monospace, monospace;
-  font-size: 0.8rem;
-  word-break: break-all;
 }
 .knoepfe {
   display: flex;

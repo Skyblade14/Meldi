@@ -127,7 +127,7 @@ def links(zugaenge: dict[Rolle, Zugang], adresse: str) -> dict[Rolle, str]:
 class Fehlversuche:
     """Zählt falsche Codes für alle Absender zusammen.
 
-    Global statt je IP: Hinter Caddy kommt jede Anfrage von 127.0.0.1. Nach `grenze` falschen Codes innerhalb von
+    Global statt je IP: Hinter dem Reverse Proxy kommt jede Anfrage vom Proxy. Nach `grenze` falschen Codes innerhalb von
     `fenster` Sekunden wird jeder weitere falsche Code `sperre` Sekunden lang mit 429 abgewiesen und nicht mehr
     einzeln geloggt. Gültige Codes kommen weiter durch, sonst könnte jedes Gerät im Netz die Anmeldung für alle
     blockieren. Bei 128 Bit ist Raten ohnehin aussichtslos, die Grenze macht Angriffe vor allem im Log sichtbar.

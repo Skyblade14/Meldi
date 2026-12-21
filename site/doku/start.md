@@ -4,7 +4,7 @@ Meldi ist der digitale Meldeblock für den Einsatzleitwagen: Melder sprechen ihr
 sie sofort. Alles läuft auf einem Windows-Rechner im ELW, ohne Cloud.
 
 - **[Betrieb und Installation](betrieb.md)**: Installation unter Windows, Einsatz starten, Zugang per QR-Code, NAS,
-  Zertifikat und Datenschutz im Betrieb.
+  Reverse Proxy und Datenschutz im Betrieb.
 - **[Änderungen](aenderungen.md)**: was sich mit jeder Version geändert hat.
 
 Das aktuelle Paket gibt es unter [Releases](https://github.com/Skyblade14/Meldi/releases/latest). Fragen, Ideen und

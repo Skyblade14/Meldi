@@ -9,7 +9,7 @@ import sys
 import textwrap
 import threading
 import time
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from types import SimpleNamespace
@@ -19,11 +19,9 @@ import pytest
 from app.config import PROJECT_DIR
 from app.starter import farben
 from app.starter import ordner as o
+from app.starter import einstellungen
 from app.starter import prozesse as p
-from app.starter import verbindung as v
-from app.starter import zertifikat as z
 from app.starter.ordner import OrdnerArt, Startauftrag
-from app.starter.verbindung import Verbindung
 
 KENNUNG = "a" * 32
 
@@ -311,37 +309,15 @@ def test_kind_log_wird_angehaengt(tmp_path):
     assert kind.logdatei.read_bytes().count(b"--- Start") == 2
 
 
-def test_dienste_ohne_caddy_laufen_mit_hinweis(tmp_path):
-    d = p.Dienste(_befehl(tmp_path, LAEUFT), None, tmp_path / "logs", "192.168.8.10")
+def test_dienste_starten_und_stoppen_den_server(tmp_path):
+    d = p.Dienste(_befehl(tmp_path, LAEUFT), tmp_path / "logs")
     d.starten()
     try:
         assert d.server.laeuft and not d.abgestuerzt
-        assert d.caddy_fehler and d.adresse == "http://localhost:8000/"
+        assert d.adresse == "http://localhost:8000/"  # ohne eingetragene Adresse nur am ELW-Rechner
     finally:
         d.stoppen(5)
-
-
-def test_adresse_folgt_dem_zustand_von_caddy(tmp_path):
-    server = _befehl(tmp_path, LAEUFT)
-    caddy = p.Befehl("caddy", server.kommando, server.umgebung, server.cwd)
-    d = p.Dienste(server, caddy, tmp_path / "logs", "192.168.8.10")
-    d.starten()
-    try:
-        assert d.adresse == "https://192.168.8.10/"
-        d.caddy.stoppe(5)
-        assert d.adresse == "http://localhost:8000/"
-    finally:
-        d.stoppen(5)
-
-
-def test_dienste_caddy_nicht_startbar_server_laeuft_weiter(tmp_path):
-    kaputt = p.Befehl("caddy", [str(tmp_path / "gibtsnicht")], {}, tmp_path)
-    d = p.Dienste(_befehl(tmp_path, LAEUFT), kaputt, tmp_path / "logs")
-    d.starten()
-    try:
-        assert d.server.laeuft and d.caddy_fehler
-    finally:
-        d.stoppen(5)
+    assert not d.server.laeuft
 
 
 def test_dienste_neu_starten_nur_abgestuerzte(tmp_path):
@@ -355,19 +331,21 @@ def test_dienste_neu_starten_nur_abgestuerzte(tmp_path):
         sys.exit(1)
     time.sleep(60)
     """
-    caddy = _befehl(tmp_path, LAEUFT, name="caddy")
-    d = p.Dienste(_befehl(tmp_path, code), caddy, tmp_path / "logs")
+    d = p.Dienste(_befehl(tmp_path, code), tmp_path / "logs")
     d.starten()
     try:
         _warte_bis(lambda: not d.server.laeuft)
-        assert d.abgestuerzt and d.caddy.laeuft
-        vorher = d.caddy._prozess.pid
+        assert d.abgestuerzt
         d.neu_starten()
         assert d.server.laeuft and not d.abgestuerzt
-        assert d.caddy._prozess.pid == vorher
+        vorher = d.server._prozess.pid
+        d.neu_starten()  # läuft schon: kein zweiter Prozess
+        assert d.server._prozess.pid == vorher
     finally:
         d.stoppen(5)
-    assert not d.server.laeuft and not d.caddy.laeuft
+    assert not d.server.laeuft
+    d.neu_starten()  # nach dem Beenden startet nichts mehr
+    assert not d.server.laeuft
 
 
 def test_starter_sperre_verhindert_zweiten_start(tmp_path):
@@ -438,30 +416,16 @@ def test_server_umgebung_ohne_adresse_setzt_das_kennzeichen(tmp_path):
     assert u["MELDI_ADRESSE"] == "https://192.168.8.10" and "MELDI_ADRESSE_FEHLT" not in u
 
 
-@pytest.mark.parametrize("mit_caddy", [True, False])
-def test_token_nur_beim_server_und_adresse_wie_angezeigt(tmp_path, monkeypatch, mit_caddy):
-    monkeypatch.setattr(p, "meldi_host", lambda: "192.168.8.10")
-    monkeypatch.setattr(p, "caddy_kommando", lambda *_: [sys.executable, "-c", "pass"] if mit_caddy else None)
+def test_token_nur_beim_server_und_adresse_wie_angezeigt(tmp_path, monkeypatch):
     monkeypatch.delenv("MELDI_STARTER_TOKEN", raising=False)
     d = p.dienste_fuer(tmp_path, Startauftrag(KENNUNG, "Brand", tmp_path / "nas"))
     assert len(d.token) >= 40
     assert d.server.befehl.umgebung["MELDI_STARTER_TOKEN"] == d.token
     assert "MELDI_STARTER_TOKEN" not in os.environ
-    if mit_caddy:
-        assert "MELDI_STARTER_TOKEN" not in d.caddy.befehl.umgebung
-        d.caddy._prozess = SimpleNamespace(poll=lambda: None)  # läuft
-    if mit_caddy:
-        assert d.server.befehl.umgebung["MELDI_ADRESSE"] + "/" == d.adresse
-    else:  # eigener Proxy ohne `adresse`: keine Adresse, die auf Handys taugte
-        assert d.server.befehl.umgebung["MELDI_ADRESSE"] == "" and d.server.befehl.umgebung["MELDI_ADRESSE_FEHLT"] == "true"
+    # ohne `adresse` in den Einstellungen keine Adresse, die auf Handys taugte
+    assert d.server.befehl.umgebung["MELDI_ADRESSE"] == "" and d.server.befehl.umgebung["MELDI_ADRESSE_FEHLT"] == "true"
+    assert d.adresse == "http://localhost:8000/"  # nur am ELW-Rechner erreichbar, solange es keine Adresse gibt
     assert p.dienste_fuer(tmp_path, Startauftrag(KENNUNG, "Brand", tmp_path / "nas")).token != d.token
-
-
-def test_caddy_erbt_kein_altes_token(tmp_path, monkeypatch):
-    monkeypatch.setattr(p, "caddy_kommando", lambda *_: [sys.executable, "-c", "pass"])
-    monkeypatch.setenv("MELDI_STARTER_TOKEN", "alt")
-    d = p.dienste_fuer(tmp_path, Startauftrag(KENNUNG, "Brand", tmp_path / "nas"))
-    assert "MELDI_STARTER_TOKEN" not in d.caddy.befehl.umgebung
 
 
 def test_server_umgebung_neu_aufbauen(tmp_path):
@@ -479,21 +443,11 @@ def test_server_kommando(monkeypatch):
     ]
 
 
-def test_meldi_host_aus_umgebung():
-    assert p.meldi_host({"MELDI_HOST": " 10.0.0.5 "}) == "10.0.0.5"
-
-
-def test_meldi_host_ueberspringt_loopback(monkeypatch):
-    monkeypatch.setattr(p.socket, "gethostbyname_ex", lambda _: ("h", [], ["127.0.1.1", "169.254.1.2", "192.168.8.10"]))
-    assert p.meldi_host({}) == "192.168.8.10"
-
-
-def test_meldi_host_ohne_adresse(monkeypatch):
-    def fehler(_):
-        raise OSError
-
-    monkeypatch.setattr(p.socket, "gethostbyname_ex", fehler)
-    assert p.meldi_host({}) == "localhost"
+def test_oeffnen_ziel_ist_immer_localhost():
+    assert p.oeffnen_ziel(None) == "http://localhost:8000/"
+    assert p.oeffnen_ziel("https://192.168.8.10/elw/#z=e") == "http://localhost:8000/elw/#z=e"
+    assert p.oeffnen_ziel("https://meldi.beispiel.org/elw/#z=e") == "http://localhost:8000/elw/#z=e"
+    assert p.oeffnen_ziel("https://192.168.8.10/elw/") == "http://localhost:8000/elw/"
 
 
 def test_health(tmp_path):
@@ -578,6 +532,7 @@ def test_betriebsansicht_zeigt_adresse_datenpfad_und_schrift(tmp_path, monkeypat
 
     from app.starter import farben
     from app.starter.fenster import Fenster
+    from app.starter.proxy import EigenerProxy
 
     farben.anwenden()
     try:
@@ -591,18 +546,10 @@ def test_betriebsansicht_zeigt_adresse_datenpfad_und_schrift(tmp_path, monkeypat
         ansicht.auftrag = Startauftrag(KENNUNG, "Brand", ablage)
         ansicht.dienste = SimpleNamespace(
             server=SimpleNamespace(laeuft=False, exitcode=1, logdatei="server.log"),
-            caddy=None,
-            caddy_fehler=None,
             abgestuerzt=False,
             adresse="https://192.168.8.10/",
-            host="192.168.8.10",
             token="t",
-            zertifikat=None,
-            caddy_laeuft=True,
-            erneuerung_noetig=lambda: False,
-            verbindung=Verbindung.LOKAL,
-            ca_root=None,
-            proxy=None,
+            proxy=EigenerProxy("https://192.168.8.10"),
         )
         ansicht.zeige_betrieb()
         ansicht._wird_beendet = True  # keine weiteren Takte
@@ -616,748 +563,26 @@ def test_betriebsansicht_zeigt_adresse_datenpfad_und_schrift(tmp_path, monkeypat
         monkeypatch.setattr("webbrowser.open", lambda url: geoeffnet.append(url) or True)
         oeffnen = next(kind for kind in kinder if isinstance(kind, ctk.CTkButton))
         oeffnen.invoke()
-        assert geoeffnet == ["http://localhost:8000/"]  # ohne Code bis zur ersten Antwort des Servers, nie über Caddy
+        assert geoeffnet == ["http://localhost:8000/"]  # ohne Code bis zur ersten Antwort des Servers
 
         ansicht._zugang = {"melder": "https://192.168.8.10/melder/#z=m", "elw": "https://192.168.8.10/elw/#z=e"}
         ansicht._aktualisiere()
-        assert v.QR_HINWEIS in [k.cget("text") for k in kinder if isinstance(k, ctk.CTkLabel)]  # Verweis auf »Zugang«
+        assert einstellungen.QR_HINWEIS in [k.cget("text") for k in kinder if isinstance(k, ctk.CTkLabel)]  # Verweis auf »Zugang«
         oeffnen.invoke()
-        assert geoeffnet[-1] == "http://localhost:8000/elw/#z=e"  # auch wenn Caddy läuft
-        assert ansicht.caddy_var.get() == "läuft, Lokal"
+        assert geoeffnet[-1] == "http://localhost:8000/elw/#z=e"  # auch mit eingetragener Adresse
+        assert ansicht.netz_var.get() == "Meldi lauscht auf 127.0.0.1:8000"
         assert _qr_bilder(ansicht.rahmen) == []  # die QR-Codes zeigt die ELW-Ansicht unter »Zugang«
         assert not [k for k in kinder if isinstance(k, ctk.CTkEntry) and "192.168.8.10" in k.get()]  # keine Adresse
 
-        ansicht.dienste.caddy_laeuft = False
-        ansicht.dienste.adresse = "http://localhost:8000/"
+        # Mit LAN-Lauschadresse wäre `http://<LAN-Adresse>` kein sicherer Kontext: Dann geht es über die HTTPS-Adresse.
+        ansicht.dienste.proxy = EigenerProxy("https://meldi.beispiel.org", "192.168.8.10")
         ansicht._aktualisiere()
+        assert ansicht.netz_var.get() == "Meldi lauscht auf 192.168.8.10:8000"
         oeffnen.invoke()
-        assert geoeffnet[-1] == "http://localhost:8000/elw/#z=e"
+        assert geoeffnet[-1] == "https://meldi.beispiel.org/elw/#z=e"
     finally:
         root.destroy()
 
-
-
-# --- Zertifikat über deSEC ---------------------------------------------------------------------------------
-
-NAME = "meldi.beispiel.dedyn.io"
-MOBIL = "mobil.beispiel.dedyn.io"
-TOKEN = "geheim-Token_4711!"
-JETZT = datetime.now(UTC)
-STAGING_AUSSTELLER = "(STAGING) Ersatz Eggplant E1"
-STAGING_URL = "https://acme-staging-v02.api.letsencrypt.org/directory"
-
-# Stellvertreter für lego, gesteuert über FAKE_LEGO: erfolg (Zertifikat für alle --domains an den festen Pfad),
-# nur_erster, falscher_name, nichts (Erfolg ohne Zertifikat), fehler, haengt.
-FAKE_LEGO = """
-import json, os, sys, time
-from datetime import UTC, datetime, timedelta
-from pathlib import Path
-
-argumente = sys.argv[1:]
-with open(os.environ["FAKE_LEGO_PROTOKOLL"], "a", encoding="utf-8") as f:
-    f.write(json.dumps({
-        "argv": argumente,
-        "token": os.environ.get("DESEC_TOKEN"),
-        "propagation": os.environ.get("DESEC_PROPAGATION_TIMEOUT"),
-    }) + "\\n")
-art = os.environ.get("FAKE_LEGO", "erfolg")
-print("lego startet", flush=True)
-if art == "haengt":
-    time.sleep(30)
-if art == "fehler":
-    print("acme: error", flush=True)
-    sys.exit(1)
-if art == "nichts":
-    sys.exit(0)
-
-from cryptography import x509
-from cryptography.hazmat.primitives import hashes, serialization
-from cryptography.hazmat.primitives.asymmetric import ec
-from cryptography.x509.oid import NameOID
-
-namen = [argumente[i + 1] for i, a in enumerate(argumente) if a == "--domains"]
-if art == "nur_erster":
-    namen = namen[:1]
-if art == "falscher_name":
-    namen = ["anders.beispiel.dedyn.io"]
-ordner = Path(argumente[argumente.index("--path") + 1]) / "certificates"
-ordner.mkdir(parents=True, exist_ok=True)
-schluessel = ec.generate_private_key(ec.SECP256R1())
-name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, namen[0])])
-jetzt = datetime.now(UTC)
-zertifikat = (
-    x509.CertificateBuilder().subject_name(name).issuer_name(name).public_key(schluessel.public_key())
-    .serial_number(x509.random_serial_number()).not_valid_before(jetzt - timedelta(hours=1))
-    .not_valid_after(jetzt + timedelta(days=90))
-    .add_extension(x509.SubjectAlternativeName([x509.DNSName(n) for n in namen]), critical=False)
-    .sign(schluessel, hashes.SHA256())
-)
-(ordner / "meldi.crt").write_bytes(zertifikat.public_bytes(serialization.Encoding.PEM))
-(ordner / "meldi.key").write_bytes(schluessel.private_bytes(
-    serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()
-))
-print("fertig", flush=True)
-"""
-
-
-def _einstellungen(data_dir: Path, **daten) -> Path:
-    pfad = data_dir / "zertifikat.json"
-    pfad.write_text(json.dumps({"namen": [NAME], "desec_token": TOKEN} | daten), encoding="utf-8")
-    return pfad
-
-
-def _zertifikat(
-    data_dir: Path, namen=(NAME,), tage=89, ab_tage=1, kette=False, aussteller="Meldi Test"
-) -> z.Zertifikatsdaten:
-    """Selbst signiert, Laufzeit relativ zu JETZT. Mit `kette` folgt ein zweites Zertifikat wie das Zwischenzertifikat."""
-    from cryptography import x509
-    from cryptography.hazmat.primitives import hashes, serialization
-    from cryptography.hazmat.primitives.asymmetric import ec
-    from cryptography.x509.oid import NameOID
-
-    def erzeuge(san, ab, bis):
-        schluessel = ec.generate_private_key(ec.SECP256R1())
-        inhaber = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "meldi")])
-        herausgeber = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, aussteller)])
-        bauer = (
-            x509.CertificateBuilder().subject_name(inhaber).issuer_name(herausgeber)
-            .public_key(schluessel.public_key()).serial_number(x509.random_serial_number())
-            .not_valid_before(ab).not_valid_after(bis)
-        )
-        if san:
-            bauer = bauer.add_extension(x509.SubjectAlternativeName([x509.DNSName(n) for n in san]), critical=False)
-        return schluessel, bauer.sign(schluessel, hashes.SHA256())
-
-    schluessel, zertifikat = erzeuge(namen, JETZT - timedelta(days=ab_tage), JETZT + timedelta(days=tage))
-    pem = zertifikat.public_bytes(serialization.Encoding.PEM)
-    if kette:
-        pem += erzeuge(["zwischen.beispiel.dedyn.io"], JETZT, JETZT + timedelta(days=900))[1].public_bytes(
-            serialization.Encoding.PEM
-        )
-    crt, key = z.zertifikat_pfade(data_dir)
-    crt.parent.mkdir(parents=True, exist_ok=True)
-    crt.write_bytes(pem)
-    key.write_bytes(schluessel.private_bytes(
-        serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()
-    ))
-    return z.lies_zertifikat(crt)
-
-
-@pytest.fixture
-def fake_lego(tmp_path, monkeypatch):
-    """Kommando für lego und Protokoll seiner Aufrufe. Art per `fake_lego.art = "fehler"` usw."""
-    skript = tmp_path / "fake_lego.py"
-    skript.write_text(FAKE_LEGO, encoding="utf-8")
-    protokoll = tmp_path / "fake_lego.jsonl"
-    monkeypatch.setenv("FAKE_LEGO_PROTOKOLL", str(protokoll))
-    monkeypatch.delenv("FAKE_LEGO", raising=False)
-
-    class Fake:
-        kommando = [sys.executable, str(skript)]
-
-        @property
-        def art(self):
-            return os.environ.get("FAKE_LEGO", "erfolg")
-
-        @art.setter
-        def art(self, wert):
-            monkeypatch.setenv("FAKE_LEGO", wert)
-
-        @property
-        def aufrufe(self) -> list[dict]:
-            if not protokoll.exists():
-                return []
-            return [json.loads(zeile) for zeile in protokoll.read_text(encoding="utf-8").splitlines()]
-
-    return Fake()
-
-
-@pytest.fixture
-def kein_dns(monkeypatch):
-    """Tests laufen ohne Netz: Jede Namensauflösung scheitert."""
-    def fehler(_):
-        raise OSError("kein DNS im Test")
-
-    monkeypatch.setattr(z.socket, "gethostbyname_ex", fehler)
-
-
-def _stand(data_dir: Path, zertifikat=None, **felder) -> z.Stand:
-    felder = {"einstellungen": z.Einstellungen((NAME,), TOKEN), "aktiv": True, "dns_ok": True} | felder
-    return z.Stand(data_dir, data_dir / "logs", zertifikat=zertifikat, **felder)
-
-
-def _paare(argv: list[str]) -> list[tuple[str, str]]:
-    return list(zip(argv, argv[1:]))
-
-
-def test_ohne_zertifikat_json_keine_einstellungen(tmp_path):
-    assert z.lade_einstellungen(tmp_path) is None
-
-
-@pytest.mark.parametrize("inhalt", [
-    "kein json",
-    f'{{"namen": ["{NAME}"], "desec_token": "{TOKEN}"',  # Klammer fehlt, Fehler direkt hinter dem Token
-    "[]",
-    json.dumps({"desec_token": TOKEN}),
-    json.dumps({"namen": [], "desec_token": TOKEN}),
-    json.dumps({"namen": NAME, "desec_token": TOKEN}),
-    json.dumps({"namen": [42], "desec_token": TOKEN}),
-    json.dumps({"namen": ["kein name"], "desec_token": TOKEN}),
-    json.dumps({"namen": [TOKEN], "desec_token": TOKEN}),  # verwechselt
-    json.dumps({"namen": ["-meldi.beispiel.dedyn.io"], "desec_token": TOKEN}),
-    json.dumps({"namen": ["192.168.8.10"], "desec_token": TOKEN}),
-    json.dumps({"namen": ["localhost"], "desec_token": TOKEN}),
-    json.dumps({"namen": [NAME]}),
-    json.dumps({"namen": [NAME], "desec_token": "  "}),
-    json.dumps({"namen": [NAME], "desec_token": 4711}),
-    json.dumps({"namen": [NAME], "desec_token": TOKEN, "email": "keine adresse"}),
-    json.dumps({"namen": [NAME], "desec_token": TOKEN, "email": ["a@b.de"]}),
-    json.dumps({"namen": [NAME], "desec_token": TOKEN, "server": "http://acme.beispiel.dedyn.io/"}),
-])
-def test_fehlerhafte_zertifikat_json(tmp_path, inhalt):
-    (tmp_path / "zertifikat.json").write_text(inhalt, encoding="utf-8")
-    with pytest.raises(z.EinstellungsFehler) as fehler:
-        z.lade_einstellungen(tmp_path)
-    assert TOKEN not in str(fehler.value) and str(fehler.value)
-
-
-def test_zertifikat_json_nicht_utf8(tmp_path):
-    (tmp_path / "zertifikat.json").write_bytes(b'{"namen": ["\xff"]}')
-    with pytest.raises(z.EinstellungsFehler, match="UTF-8"):
-        z.lade_einstellungen(tmp_path)
-
-
-@pytest.mark.parametrize("daten, erwartet", [
-    ({}, ((NAME,), None, None)),
-    ({"namen": [f" {NAME.upper()} ", MOBIL, NAME]}, ((NAME, MOBIL), None, None)),
-    ({"email": "elw@beispiel.dedyn.io", "server": "letsencrypt-staging"},
-     ((NAME,), "elw@beispiel.dedyn.io", "letsencrypt-staging")),
-    ({"email": "", "server": None}, ((NAME,), None, None)),
-])
-def test_gueltige_zertifikat_json(tmp_path, daten, erwartet):
-    _einstellungen(tmp_path, **daten)
-    e = z.lade_einstellungen(tmp_path)
-    assert (e.namen, e.email, e.server) == erwartet
-    assert e.desec_token == TOKEN and e.host == NAME
-
-
-def test_zertifikat_json_mit_bom(tmp_path):
-    (tmp_path / "zertifikat.json").write_bytes(
-        b"\xef\xbb\xbf" + json.dumps({"namen": [NAME], "desec_token": TOKEN}).encode()
-    )
-    assert z.lade_einstellungen(tmp_path).namen == (NAME,)
-
-
-def test_token_steht_nicht_in_repr():
-    e = z.Einstellungen((NAME,), TOKEN, "elw@beispiel.dedyn.io")
-    assert TOKEN not in repr(e) and TOKEN not in str(e)
-    assert TOKEN not in repr(z.Stand(Path("d"), Path("l"), einstellungen=e))
-
-
-@pytest.mark.parametrize("server, staging", [
-    (None, False), ("letsencrypt", False), ("letsencrypt-staging", True), (STAGING_URL, True),
-])
-def test_staging_server_erkennen(server, staging):
-    assert z.Einstellungen((NAME,), TOKEN, server=server).staging is staging
-
-
-@pytest.mark.parametrize("email, server", [(None, None), ("elw@beispiel.dedyn.io", "letsencrypt-staging")])
-def test_lego_kommando(tmp_path, email, server):
-    e = z.Einstellungen((NAME, MOBIL), TOKEN, email, server)
-    k = z.lego_kommando(e, tmp_path, ["lego"])
-    assert k[:4] == ["lego", "--log.format", "text", "run"]  # globale Optionen vor `run`
-    assert TOKEN not in " ".join(k)
-    paare = _paare(k)
-    assert [b for a, b in paare if a == "--domains"] == [NAME, MOBIL]
-    assert ("--cert.name", "meldi") in paare and ("--dns", "desec") in paare
-    assert ("--path", str(tmp_path / "zertifikat")) in paare
-    assert ("--renew-days", str(z.ERNEUERN_TAGE)) in paare and z.ERNEUERN_TAGE == 30
-    assert {"--accept-tos", "--force-cert-domains", "--no-random-sleep"} <= set(k)
-    assert "--renew-force" not in k
-    assert (("--email", email) in paare) == (email is not None) and ("--email" in k) == (email is not None)
-    assert (("--server", server) in paare) == (server is not None) and ("--server" in k) == (server is not None)
-    assert z.lego_kommando(e, tmp_path, ["lego"], erzwingen=True)[-1] == "--renew-force"
-
-
-def test_token_nur_in_der_umgebung_von_lego(tmp_path):
-    e = z.Einstellungen((NAME,), TOKEN)
-    lego = z.lego_umgebung(e, {"PATH": "x", "MELDI_STARTER_TOKEN": "s"})
-    assert lego == {"PATH": "x", "DESEC_TOKEN": TOKEN, "DESEC_PROPAGATION_TIMEOUT": str(z.PROPAGATION_TIMEOUT)}
-
-    basis = {"PATH": "x", "DESEC_TOKEN": "alt", "MELDI_STARTER_TOKEN": "s"}
-    server = p.server_umgebung(tmp_path, Startauftrag(KENNUNG, "Brand", tmp_path), basis)
-    assert "DESEC_TOKEN" not in server
-    stand = _stand(tmp_path)
-    for caddy in (p.caddy_umgebung(NAME, tmp_path, stand, basis), p.caddy_umgebung("192.168.8.10", tmp_path, None, basis)):
-        assert "DESEC_TOKEN" not in caddy and "MELDI_STARTER_TOKEN" not in caddy and TOKEN not in caddy.values()
-
-
-def test_zeitgrenzen_passen_zusammen():
-    # lego soll selbst mit einer Meldung aufgeben, bevor die Zeitgrenze es abschießt.
-    assert z.PROPAGATION_TIMEOUT < z.ZEITGRENZE_START < z.ZEITGRENZE_HINTERGRUND
-    assert z.ZEITGRENZE_START - z.PROPAGATION_TIMEOUT >= 60
-
-
-def test_caddy_umgebung_im_zertifikat_betrieb(tmp_path):
-    u = p.caddy_umgebung(NAME, tmp_path, _stand(tmp_path), {})
-    crt, key = z.zertifikat_pfade(tmp_path)
-    assert u == {
-        "MELDI_HOST": NAME, "MELDI_CADDY_DIR": (tmp_path / "caddy").as_posix(),
-        "MELDI_TLS_CERT": crt.as_posix(), "MELDI_TLS_KEY": key.as_posix(),
-    }
-    assert "\\" not in u["MELDI_TLS_CERT"] and "\\" not in u["MELDI_CADDY_DIR"]
-    assert p.caddy_umgebung("192.168.8.10", tmp_path, None, {"MELDI_TLS_CERT": "alt"}) == {
-        "MELDI_HOST": "192.168.8.10", "MELDI_CADDY_DIR": (tmp_path / "caddy").as_posix()
-    }
-
-
-@pytest.mark.skipif(p.caddy_programm() is None, reason="caddy nicht installiert")
-def test_caddyfile_zertifikat_ist_mit_der_startfenster_umgebung_gueltig(tmp_path):
-    """Caddy lädt die Zertifikatsdateien schon beim Validieren: Ein Tippfehler im Caddyfile oder in den Variablen
-    fiele sonst erst beim ersten echten deSEC-Start auf. Umgebung wie im Startfenster, Zertifikat wertlos."""
-    _zertifikat(tmp_path)
-    umgebung = p.caddy_umgebung(NAME, tmp_path, _stand(tmp_path), dict(os.environ))
-    kommando = [p.caddy_programm(), "validate", "--adapter", "caddyfile", "--config"]
-    ok = subprocess.run([*kommando, str(p.CADDYFILE_ZERTIFIKAT)], env=umgebung, capture_output=True, text=True)
-    assert ok.returncode == 0, ok.stderr
-    # Ohne die Zertifikatsdateien scheitert es, die Prüfung ist also nicht leer
-    z.zertifikat_pfade(tmp_path)[0].unlink()
-    assert subprocess.run([*kommando, str(p.CADDYFILE_ZERTIFIKAT)], env=umgebung, capture_output=True).returncode != 0
-
-
-def test_lies_zertifikat(tmp_path):
-    daten = _zertifikat(tmp_path, namen=(NAME, MOBIL), tage=60, kette=True)
-    assert daten.namen == {NAME, MOBIL} and not daten.staging
-    assert daten.gueltig_bis.tzinfo is not None
-    assert abs(daten.gueltig_bis - (JETZT + timedelta(days=60))) < timedelta(seconds=1)
-    assert z.gueltig_bis(z.zertifikat_pfade(tmp_path)[0]) == daten.gueltig_bis
-    kaputt = tmp_path / "kaputt.crt"
-    kaputt.write_text("kein Zertifikat", encoding="utf-8")
-    assert z.lies_zertifikat(kaputt) is None and z.lies_zertifikat(tmp_path / "fehlt.crt") is None
-    assert _zertifikat(tmp_path, aussteller=STAGING_AUSSTELLER).staging
-
-
-def test_zertifikat_ohne_schluessel_zaehlt_nicht(tmp_path):
-    _zertifikat(tmp_path)
-    z.zertifikat_pfade(tmp_path)[1].unlink()
-    assert z.vorhandenes_zertifikat(tmp_path) is None
-
-
-@pytest.mark.parametrize("zertifikat, namen, server, brauchbar, erneuern", [
-    (None, (NAME,), None, False, True),
-    ({"tage": -1}, (NAME,), None, False, True),  # abgelaufen
-    ({"namen": (MOBIL,)}, (NAME,), None, False, True),  # gilt nicht für den WLAN-Namen
-    ({"namen": ()}, (NAME,), None, False, True),  # ohne SAN
-    ({"tage": 89}, (NAME,), None, True, False),  # frisch
-    ({"tage": 31}, (NAME,), None, True, False),
-    ({"tage": 30}, (NAME,), None, True, True),  # Erneuerungsfenster
-    ({"tage": 5}, (NAME,), None, True, True),  # bald ablaufend
-    ({"namen": (NAME,)}, (NAME, MOBIL), None, True, True),  # Name dazugekommen
-    ({"namen": (NAME, MOBIL)}, (NAME,), None, True, True),  # Name weggefallen
-    ({"namen": (MOBIL, NAME)}, (NAME, MOBIL), None, True, False),  # Reihenfolge egal
-    ({"aussteller": STAGING_AUSSTELLER}, (NAME,), None, False, True),  # Staging, aber echter Server verlangt
-    ({"aussteller": STAGING_AUSSTELLER}, (NAME,), "letsencrypt", False, True),
-    ({"aussteller": STAGING_AUSSTELLER}, (NAME,), "letsencrypt-staging", True, False),  # zum Ausprobieren
-    ({"aussteller": STAGING_AUSSTELLER}, (NAME,), STAGING_URL, True, False),
-    ({}, (NAME,), "letsencrypt-staging", True, False),  # echtes Zertifikat taugt immer
-])
-def test_entscheidung(tmp_path, zertifikat, namen, server, brauchbar, erneuern):
-    daten = _zertifikat(tmp_path, **zertifikat) if zertifikat is not None else None
-    lage = z.lage(z.Einstellungen(namen, TOKEN, server=server), daten, JETZT)
-    assert (lage.brauchbar, lage.erneuern) == (brauchbar, erneuern)
-    assert (lage.ursache is None) == (brauchbar and not erneuern)
-
-
-# --- besorgen ---
-
-
-def test_besorgen_abbruch_beendet_lego(tmp_path, fake_lego):
-    fake_lego.art = "haengt"
-    abbruch = threading.Event()
-    abbruch.set()
-    beginn = time.monotonic()
-    ergebnis = z.besorgen(z.Einstellungen((NAME,), TOKEN), tmp_path, tmp_path / "logs", 60,
-                          programm=fake_lego.kommando, abbruch=abbruch)
-    assert ergebnis == z.Ergebnis(False, "abgebrochen")
-    assert time.monotonic() - beginn < 10  # das Fake schliefe 30 s
-    assert b"--- abgebrochen ---" in (tmp_path / "logs" / "lego.log").read_bytes()
-
-
-def test_besorgen_lego_nicht_startbar(tmp_path):
-    ergebnis = z.besorgen(z.Einstellungen((NAME,), TOKEN), tmp_path, tmp_path / "logs",
-                          programm=[str(tmp_path / "gibtsnicht")])
-    assert not ergebnis.erfolgreich and ergebnis.meldung.startswith("lego konnte nicht gestartet werden")
-
-
-def test_besorgen_log_nicht_anlegbar(tmp_path, fake_lego):
-    (tmp_path / "logs").write_bytes(b"")  # eine Datei, wo der Ordner hin soll
-    ergebnis = z.besorgen(z.Einstellungen((NAME,), TOKEN), tmp_path, tmp_path / "logs", programm=fake_lego.kommando)
-    assert not ergebnis.erfolgreich and ergebnis.meldung.startswith("Log für lego nicht anlegbar")
-    assert fake_lego.aufrufe == []
-
-
-# --- Ablauf beim Start ---
-
-
-def test_ohne_brauchbares_zertifikat_holt_lego_es_vor_dem_start(tmp_path, fake_lego, kein_dns):
-    _einstellungen(tmp_path, namen=[NAME, MOBIL])
-    gemeldet: list[str] = []
-    stand = z.beim_start(tmp_path, tmp_path / "logs", melde=gemeldet.append, programm=fake_lego.kommando)
-    assert stand.aktiv and stand.erneuerung.erfolgreich and gemeldet == ["Zertifikat wird geholt..."]
-    assert stand.zertifikat.namen == {NAME, MOBIL}
-    assert not stand.erneuern_noetig()
-    (aufruf,) = fake_lego.aufrufe
-    assert aufruf["token"] == TOKEN and TOKEN not in " ".join(aufruf["argv"])
-    assert aufruf["propagation"] == str(z.PROPAGATION_TIMEOUT)
-    assert [b for a, b in _paare(aufruf["argv"]) if a == "--domains"] == [NAME, MOBIL]
-    assert "--renew-force" not in aufruf["argv"]  # es gab noch keins
-    log = (tmp_path / "logs" / "lego.log").read_bytes()
-    assert b"--- Start" in log and b"fertig" in log and TOKEN.encode() not in log
-    anzeige = stand.anzeige()
-    assert anzeige.zeile.startswith("gültig bis ")
-    assert [m.text for m in anzeige.meldungen] == [f"DNS-Eintrag zeigt nicht auf diesen Rechner ({NAME})."]
-
-
-@pytest.mark.parametrize("vorher", [
-    {"namen": ("anders.beispiel.dedyn.io",)},
-    {"aussteller": STAGING_AUSSTELLER},
-    {"tage": -1},
-    "ohne_schluessel",
-])
-def test_unbrauchbares_vorhandenes_zertifikat_wird_erzwungen(tmp_path, fake_lego, kein_dns, vorher):
-    _einstellungen(tmp_path)
-    _zertifikat(tmp_path, **(vorher if isinstance(vorher, dict) else {}))
-    if vorher == "ohne_schluessel":
-        z.zertifikat_pfade(tmp_path)[1].unlink()
-    stand = z.beim_start(tmp_path, tmp_path / "logs", programm=fake_lego.kommando)
-    assert stand.aktiv and not stand.zertifikat.staging
-    (aufruf,) = fake_lego.aufrufe
-    assert aufruf["argv"][-1] == "--renew-force"
-
-
-@pytest.mark.parametrize("art, ursache", [
-    ("fehler", "lego endete mit Code 1"),
-    ("haengt", "keine Antwort nach"),
-    ("nichts", "lego meldet Erfolg, das Zertifikat ist aber nicht brauchbar (noch keins geholt)"),
-    ("falscher_name", f"lego meldet Erfolg, das Zertifikat ist aber nicht brauchbar (gilt nicht für {NAME})"),
-])
-def test_lego_scheitert_vor_dem_start(tmp_path, fake_lego, kein_dns, art, ursache):
-    _einstellungen(tmp_path)
-    fake_lego.art = art
-    beginn = time.monotonic()
-    stand = z.beim_start(tmp_path, tmp_path / "logs", programm=fake_lego.kommando, zeitgrenze=0.5)
-    assert time.monotonic() - beginn < 10  # die Zeitgrenze greift, das Fake schliefe 30 s
-    assert not stand.aktiv and not stand.erneuerung.erfolgreich and not stand.erneuern_noetig()
-    anzeige = stand.anzeige()
-    assert anzeige.zeile == "keins, lokale Zertifizierungsstelle"
-    ((stufe, text),) = [(m.stufe, m.text) for m in anzeige.meldungen]
-    assert stufe == z.Stufe.FEHLER
-    assert text.startswith("Kein Zertifikat: Handys ohne installiertes Zertifikat kommen nicht hinein (" + ursache)
-
-
-def test_ohne_zertifikat_starten_bricht_lego_ab(tmp_path, fake_lego, kein_dns):
-    _einstellungen(tmp_path)
-    fake_lego.art = "haengt"
-    abbruch = threading.Event()
-    abbruch.set()  # „Ohne Zertifikat starten“ gedrückt
-    stand = z.beim_start(tmp_path, tmp_path / "logs", programm=fake_lego.kommando, abbruch=abbruch)
-    assert not stand.aktiv and stand.erneuerung == z.Ergebnis(False, "abgebrochen")
-
-
-def test_lego_erfolg_aber_zweiter_name_fehlt_ist_sichtbar(tmp_path, fake_lego, kein_dns):
-    _einstellungen(tmp_path, namen=[NAME, MOBIL])
-    fake_lego.art = "nur_erster"
-    stand = z.beim_start(tmp_path, tmp_path / "logs", programm=fake_lego.kommando)
-    assert stand.aktiv and not stand.erneuerung.erfolgreich  # brauchbar für den WLAN-Namen
-    assert "passt aber noch nicht (Namen passen nicht zu zertifikat.json)" in stand.anzeige().zeile
-    assert not stand.erneuern_noetig()  # nicht gleich noch einmal
-
-
-def test_lego_nicht_gefunden(tmp_path, monkeypatch, kein_dns):
-    _einstellungen(tmp_path)
-    monkeypatch.setattr(z, "lego_programm", lambda: None)
-    stand = z.beim_start(tmp_path, tmp_path / "logs")
-    assert not stand.aktiv and stand.erneuerung.meldung == "lego nicht gefunden"
-
-
-def test_frisches_zertifikat_startet_lego_nicht(tmp_path, fake_lego, kein_dns):
-    _einstellungen(tmp_path)
-    _zertifikat(tmp_path, tage=60)
-    stand = z.beim_start(tmp_path, tmp_path / "logs", programm=fake_lego.kommando)
-    assert stand.aktiv and stand.erneuerung is None and not stand.erneuern_noetig()
-    d = p.Dienste(_befehl(tmp_path, LAEUFT), None, tmp_path / "logs", NAME, zertifikat=stand)
-    d.zertifikat_erneuern()
-    assert fake_lego.aufrufe == []
-
-
-def test_staging_zum_ausprobieren(tmp_path, kein_dns, fake_lego):
-    _einstellungen(tmp_path, server="letsencrypt-staging")
-    _zertifikat(tmp_path, tage=60, aussteller=STAGING_AUSSTELLER)
-    stand = z.beim_start(tmp_path, tmp_path / "logs", programm=fake_lego.kommando)
-    assert stand.aktiv and fake_lego.aufrufe == []
-    texte = [(m.stufe, m.text) for m in stand.anzeige().meldungen]
-    assert (z.Stufe.WARNUNG, "Test-Zertifikat (Staging): Handys vertrauen ihm nicht.") in texte
-
-
-# --- Erneuerung im Betrieb ---
-
-
-def test_erneuerung_nach_dem_start_startet_caddy_neu(tmp_path, fake_lego, kein_dns):
-    _einstellungen(tmp_path)
-    alt = _zertifikat(tmp_path, tage=20)
-    stand = z.beim_start(tmp_path, tmp_path / "logs", programm=fake_lego.kommando)
-    assert stand.aktiv and stand.erneuern_noetig() and fake_lego.aufrufe == []  # Start wartet nicht auf lego
-
-    d = p.Dienste(_befehl(tmp_path, LAEUFT), _befehl(tmp_path, LAEUFT, name="caddy"), tmp_path / "logs", NAME,
-                  zertifikat=stand)
-    d.starten()
-    try:
-        vorher = d.caddy._prozess.pid
-        assert d.erneuerung_noetig()
-        d.zertifikat_erneuern()
-        (aufruf,) = fake_lego.aufrufe
-        assert "--renew-force" not in aufruf["argv"]  # das alte war brauchbar
-        assert stand.zertifikat.gueltig_bis > alt.gueltig_bis and not d.erneuerung_noetig()
-        assert d.caddy_laeuft and d.caddy._prozess.pid != vorher and not d.abgestuerzt
-    finally:
-        d.stoppen(5)
-
-
-@pytest.mark.parametrize("art, tage, gelb, meldung", [
-    ("fehler", 20, False, "lego endete mit Code 1"),
-    ("fehler", 10, True, "lego endete mit Code 1"),
-    ("nichts", 20, False, "lego meldet Erfolg, das Zertifikat passt aber noch nicht (läuft am"),  # unverändert
-])
-def test_fehlgeschlagene_erneuerung_blockiert_nichts(tmp_path, fake_lego, kein_dns, art, tage, gelb, meldung):
-    _einstellungen(tmp_path)
-    alt = _zertifikat(tmp_path, tage=tage)
-    fake_lego.art = art
-    stand = z.beim_start(tmp_path, tmp_path / "logs", programm=fake_lego.kommando)
-    stand.dns_ok = True
-    assert stand.erneuere() is False  # kein Neustart von Caddy
-    assert stand.aktiv and stand.zertifikat == alt and not stand.erneuern_noetig()
-    anzeige = stand.anzeige()
-    assert f"Erneuerung fehlgeschlagen: {meldung}" in anzeige.zeile
-    meldungen = [(m.stufe, m.text) for m in anzeige.meldungen]
-    assert meldungen == ([(z.Stufe.WARNUNG, "Erneuerung fehlgeschlagen, Internet prüfen.")] if gelb else [])
-
-
-def test_erneuerung_liefert_falschen_namen(tmp_path, fake_lego, kein_dns):
-    _einstellungen(tmp_path)
-    alt = _zertifikat(tmp_path, tage=20)
-    fake_lego.art = "falscher_name"
-    stand = z.beim_start(tmp_path, tmp_path / "logs", programm=fake_lego.kommando)
-    assert stand.erneuere() is False and stand.zertifikat == alt  # Caddy behält das alte
-    assert "nicht brauchbar (gilt nicht für" in stand.erneuerung.meldung
-
-
-def test_stoppen_beendet_laufende_erneuerung(tmp_path, fake_lego, kein_dns):
-    _einstellungen(tmp_path)
-    _zertifikat(tmp_path, tage=20)
-    fake_lego.art = "haengt"
-    stand = z.beim_start(tmp_path, tmp_path / "logs", programm=fake_lego.kommando)
-    caddy = _befehl(tmp_path, LAEUFT, name="caddy")
-    d = p.Dienste(_befehl(tmp_path, LAEUFT), caddy, tmp_path / "logs", NAME, zertifikat=stand)
-    d.starten()
-    faden = threading.Thread(target=d.zertifikat_erneuern)
-    faden.start()
-    try:
-        log = tmp_path / "logs" / "lego.log"
-        _warte_bis(lambda: log.exists() and b"lego startet" in log.read_bytes())
-        assert stand.erneuert_gerade and "wird erneuert" in stand.anzeige().zeile
-        beginn = time.monotonic()
-        d.stoppen(5)
-        assert time.monotonic() - beginn < 10  # das Fake schliefe 30 s
-    finally:
-        faden.join(10)
-    assert not faden.is_alive()
-    assert stand.erneuerung == z.Ergebnis(False, "abgebrochen")
-    assert not d.caddy.laeuft and not d.server.laeuft  # kein Neustart nach dem Beenden
-    assert not d.erneuerung_noetig()
-
-
-def test_zertifikat_laeuft_im_betrieb_ab(tmp_path):
-    daten = _zertifikat(tmp_path, tage=20)
-    stand = _stand(tmp_path, daten, letzter_versuch=JETZT)
-    assert stand.anzeige(JETZT).meldungen == ()
-    bald = stand.anzeige(daten.gueltig_bis - timedelta(days=10))
-    assert bald.zeile.startswith("gültig bis ")
-    assert [m.stufe for m in bald.meldungen] == [z.Stufe.WARNUNG] and "läuft am" in bald.meldungen[0].text
-    abgelaufen = stand.anzeige(daten.gueltig_bis + timedelta(hours=1))
-    assert abgelaufen.zeile.startswith("abgelaufen am ")
-    assert [m.stufe for m in abgelaufen.meldungen] == [z.Stufe.FEHLER]
-
-
-@pytest.mark.parametrize("rest_tage, versuch_vor_stunden, erwartet", [
-    (20, 48, False),  # im Einsatz keine Erneuerung ohne Not
-    (7, 48, True),  # kurz vor dem Ablauf
-    (7, 12, False),  # höchstens einmal am Tag
-    (-1, 25, True),  # schon abgelaufen
-])
-def test_erneuerung_im_einsatz_nur_im_notfall(tmp_path, rest_tage, versuch_vor_stunden, erwartet):
-    daten = _zertifikat(tmp_path, tage=40)
-    jetzt = daten.gueltig_bis - timedelta(days=rest_tage)
-    stand = _stand(tmp_path, daten, letzter_versuch=jetzt - timedelta(hours=versuch_vor_stunden))
-    assert stand.erneuern_noetig(jetzt) is erwartet
-
-
-def test_notfall_erneuerung_im_betrieb(tmp_path, fake_lego):
-    _einstellungen(tmp_path)
-    daten = _zertifikat(tmp_path, tage=40)
-    jetzt = daten.gueltig_bis - timedelta(days=5)
-    stand = _stand(tmp_path, daten, letzter_versuch=jetzt - timedelta(days=2), programm=fake_lego.kommando)
-    d = p.Dienste(_befehl(tmp_path, LAEUFT), _befehl(tmp_path, LAEUFT, name="caddy"), tmp_path / "logs", NAME,
-                  zertifikat=stand)
-    d.starten()
-    try:
-        vorher = d.caddy._prozess.pid
-        d.zertifikat_erneuern(jetzt)
-        assert len(fake_lego.aufrufe) == 1 and stand.letzter_versuch == jetzt
-        assert d.caddy._prozess.pid != vorher and stand.zertifikat != daten
-        assert not d.erneuerung_noetig(jetzt + timedelta(hours=1))
-    finally:
-        d.stoppen(5)
-
-
-def test_caddy_wechsel_zaehlt_nicht_als_absturz(tmp_path):
-    d = p.Dienste(_befehl(tmp_path, LAEUFT), _befehl(tmp_path, LAEUFT, name="caddy"), tmp_path / "logs", NAME)
-    d.starten()
-    try:
-        d.caddy.stoppe(5)
-        assert d.abgestuerzt and not d.caddy_laeuft
-        d._caddy_wechsel = True
-        assert not d.abgestuerzt and d.caddy_laeuft and d.adresse == f"https://{NAME}/"
-        d._caddy_wechsel = False
-    finally:
-        d.stoppen(5)
-    d.caddy_neu_starten()  # nach dem Beenden kein neuer Caddy
-    d.neu_starten()
-    assert not d.caddy.laeuft and not d.server.laeuft
-
-
-# --- Dienste ---
-
-
-def test_dienste_im_zertifikat_betrieb(tmp_path, monkeypatch, fake_lego, kein_dns):
-    _einstellungen(tmp_path, namen=[NAME, MOBIL])
-    _zertifikat(tmp_path, namen=(NAME, MOBIL), tage=60)
-    monkeypatch.setattr(p, "caddy_kommando", lambda datei: [sys.executable, "-c", "pass", str(datei)])
-    monkeypatch.setenv("MELDI_HOST", "192.168.8.10")  # das Zertifikat gilt nur für seine Namen
-    monkeypatch.setenv("DESEC_TOKEN", "alt")
-    d = p.dienste_fuer(tmp_path, Startauftrag(KENNUNG, "Brand", tmp_path / "nas"), lego=fake_lego.kommando)
-    assert fake_lego.aufrufe == []
-    assert d.host == NAME and d.zertifikat.aktiv
-    assert d.server.befehl.umgebung["MELDI_ADRESSE"] == f"https://{NAME}"
-    assert d.caddy.befehl.kommando[-1] == str(p.CADDYFILE_ZERTIFIKAT)
-    caddy = d.caddy.befehl.umgebung
-    assert caddy["MELDI_HOST"] == NAME and caddy["MELDI_TLS_CERT"].endswith("certificates/meldi.crt")
-    for umgebung in (d.server.befehl.umgebung, caddy):
-        assert "DESEC_TOKEN" not in umgebung and TOKEN not in umgebung.values()
-
-
-def test_dienste_mit_fehlerhafter_zertifikat_json_starten_lokal(tmp_path, monkeypatch, fake_lego):
-    """deSEC ist dann nicht wählbar (siehe test_verbindung), der Start geht mit der lokalen CA weiter."""
-    (tmp_path / "zertifikat.json").write_text(json.dumps({"namen": [NAME], "desec_token": ""}), encoding="utf-8")
-    monkeypatch.setattr(p, "caddy_kommando", lambda datei: [sys.executable, "-c", "pass", str(datei)])
-    monkeypatch.setattr(p, "meldi_host", lambda: "192.168.8.10")
-    d = p.dienste_fuer(tmp_path, Startauftrag(KENNUNG, "Brand", tmp_path / "nas"), lego=fake_lego.kommando)
-    assert fake_lego.aufrufe == [] and d.host == "192.168.8.10" and d.zertifikat is None
-    assert d.caddy.befehl.kommando[-1] == str(p.CADDYFILE) and "MELDI_TLS_CERT" not in d.caddy.befehl.umgebung
-
-
-def test_dienste_ohne_zertifikat_json_wie_bisher(tmp_path, monkeypatch):
-    monkeypatch.setattr(p, "caddy_kommando", lambda datei: [sys.executable, "-c", "pass", str(datei)])
-    monkeypatch.setattr(p, "meldi_host", lambda: "192.168.8.10")
-    d = p.dienste_fuer(tmp_path, Startauftrag(KENNUNG, "Brand", tmp_path / "nas"))
-    assert d.zertifikat is None and d.host == "192.168.8.10" and not d.erneuerung_noetig()
-    assert d.caddy.befehl.kommando[-1] == str(p.CADDYFILE)
-    assert not (tmp_path / "logs" / "lego.log").exists()
-
-
-def test_caddy_kommando_nennt_den_adapter(monkeypatch):
-    monkeypatch.setattr(p.shutil, "which", lambda _: "/usr/bin/caddy")
-    monkeypatch.setattr(p, "PROJECT_DIR", Path("/gibtsnicht"))
-    assert p.caddy_kommando(p.CADDYFILE_ZERTIFIKAT) == [
-        "/usr/bin/caddy", "run", "--adapter", "caddyfile", "--config", str(p.CADDYFILE_ZERTIFIKAT)
-    ]
-
-
-@pytest.mark.parametrize("datei, fremd", [("caddy.exe", "caddy"), ("caddy", "caddy.exe")])
-def test_gebauter_caddy_hat_vorrang_vor_dem_im_path(monkeypatch, tmp_path, datei, fremd):
-    """`tools/caddy_bauen.py` legt unter Windows `caddy.exe`, sonst `caddy` nach deploy/bin. Die Datei der anderen
-    Plattform zählt nicht."""
-    (tmp_path / "deploy" / "bin").mkdir(parents=True)
-    gebaut = tmp_path / "deploy" / "bin" / datei
-    gebaut.write_bytes(b"")
-    (tmp_path / "deploy" / "bin" / fremd).write_bytes(b"")
-    monkeypatch.setattr(p, "CADDY_DATEI", datei)
-    monkeypatch.setattr(p.shutil, "which", lambda _: "/usr/bin/caddy")
-    monkeypatch.setattr(p, "PROJECT_DIR", tmp_path)
-    assert p.caddy_kommando(p.CADDYFILE)[0] == str(gebaut)
-
-
-def test_ohne_gebauten_caddy_und_ohne_path_gibt_es_keinen(monkeypatch, tmp_path):
-    monkeypatch.setattr(p.shutil, "which", lambda _: None)
-    monkeypatch.setattr(p, "PROJECT_DIR", tmp_path)
-    assert p.caddy_kommando(p.CADDYFILE) is None and p.caddy_programm() is None
-
-
-# --- DNS ---
-
-
-@pytest.mark.parametrize("adressen, erwartet", [
-    (["192.168.8.10"], True),  # eigene WLAN-Adresse
-    (["127.0.0.1"], True),  # hosts-Eintrag am ELW-Rechner
-    (["192.168.9.99"], False),
-    (None, False),  # löst nicht auf
-])
-def test_dns_pruefung(adressen, erwartet):
-    def resolver(name):
-        if name != NAME:  # der eigene Rechnername
-            return ("elw", [], ["192.168.8.10", "10.0.0.5"])
-        if adressen is None:
-            raise OSError("NXDOMAIN")
-        return (name, [], adressen)
-
-    assert z.dns_zeigt_hierher(NAME, resolver) is erwartet
-
-
-def test_dns_pruefung_haengt_nicht(tmp_path, fake_lego):
-    los = threading.Event()
-
-    def haengt(_):
-        los.wait(10)
-        raise OSError("offline")
-
-    try:
-        beginn = time.monotonic()
-        assert z.dns_zeigt_hierher(NAME, haengt, zeitgrenze=0.1) is False
-        _einstellungen(tmp_path)
-        _zertifikat(tmp_path, tage=60)
-        stand = z.beim_start(tmp_path, tmp_path / "logs", programm=fake_lego.kommando, resolver=haengt,
-                             dns_zeitgrenze=0.1)
-        assert time.monotonic() - beginn < 5
-        assert stand.aktiv and stand.dns_ok is False
-    finally:
-        los.set()
-
-
-@pytest.mark.parametrize("ab_tage, hinweis", [(100, False), (121, True)])
-def test_desec_hinweis_nach_vier_monaten(tmp_path, ab_tage, hinweis):
-    stand = _stand(tmp_path, _zertifikat(tmp_path, ab_tage=ab_tage, tage=20))
-    texte = [m.text for m in stand.anzeige(JETZT).meldungen if m.stufe == z.Stufe.WARNUNG]
-    assert any("deSEC" in t for t in texte) is hinweis
-
-
-def test_caddyfiles_teilen_den_gemeinsamen_teil():
-    def gemeinsam(datei: str) -> list[str]:
-        zeilen = [zeile.strip() for zeile in (PROJECT_DIR / "deploy" / datei).read_text(encoding="utf-8").splitlines()]
-        start = zeilen.index("encode gzip")
-        return zeilen[start:zeilen.index("reverse_proxy 127.0.0.1:8000", start) + 1]
-
-    assert gemeinsam("Caddyfile") == gemeinsam("Caddyfile.zertifikat")
-    text = (PROJECT_DIR / "deploy" / "Caddyfile.zertifikat").read_text(encoding="utf-8")
-    assert 'tls "{$MELDI_TLS_CERT}" "{$MELDI_TLS_KEY}"' in text and "default_sni {$MELDI_HOST}" in text
 
 
 # --- Startfenster ---
@@ -1376,43 +601,22 @@ def _fenster(tmp_path):
     except tk.TclError:
         pytest.skip("kein Display")
     root.withdraw()
-    return root, Fenster(root, tmp_path), ctk
-
-
-def test_betriebsansicht_zeigt_zertifikat_und_gelbe_hinweise(tmp_path):
-    root, ansicht, ctk = _fenster(tmp_path)
-    try:
-        ansicht.auftrag = Startauftrag(KENNUNG, "Brand", tmp_path / "ablage")
-        stand = _stand(tmp_path, _zertifikat(tmp_path, tage=60), dns_ok=False)
-        ansicht.dienste = SimpleNamespace(
-            server=SimpleNamespace(laeuft=True, exitcode=None, logdatei="server.log"),
-            caddy=SimpleNamespace(laeuft=False, exitcode=None, logdatei="caddy.log"),
-            caddy_laeuft=True,  # Neustart nach Erneuerung: kein Absturz
-            caddy_fehler=None, abgestuerzt=False, adresse=f"https://{NAME}/", host=NAME, token="t", zertifikat=stand,
-            erneuerung_noetig=lambda: False, verbindung=Verbindung.DESEC, ca_root=None, proxy=None,
-        )
-        ansicht.zeige_betrieb()
-        ansicht._wird_beendet = True
-        felder = [k.get() for k in ansicht.rahmen.winfo_children() if isinstance(k, ctk.CTkEntry)]
-        assert felder[-1].startswith("gültig bis ") and felder[-2] == "läuft, deSEC"
-        assert ansicht.hinweis.cget("text") == f"DNS-Eintrag zeigt nicht auf diesen Rechner ({NAME})."
-        assert ansicht.hinweis.winfo_manager() == "grid" and ansicht.warnung.cget("text") == ""
-        stand.dns_ok = True
-        ansicht._aktualisiere()
-        assert ansicht.hinweis.winfo_manager() == ""
-    finally:
-        root.destroy()
+    basis = threading.active_count()
+    ansicht = Fenster(root, tmp_path)
+    # Den Hintergrund-Thread der Einsatzliste abwarten: Räumt er beim Zerstören des Fensters gerade auf, stürzt Tk ab.
+    _warte_bis(lambda: root.update() or threading.active_count() <= basis)
+    return root, ansicht, ctk
 
 
 def test_betriebsansicht_zeigt_ladefehler_des_modells(tmp_path):
+    from app.starter.proxy import EigenerProxy
+
     root, ansicht, _ = _fenster(tmp_path)
     try:
         ansicht.auftrag = Startauftrag(KENNUNG, "Brand", tmp_path / "ablage")
         ansicht.dienste = SimpleNamespace(
-            server=SimpleNamespace(laeuft=True, exitcode=None, logdatei="server.log"), caddy=None, caddy_fehler=None,
-            caddy_laeuft=False, abgestuerzt=False, adresse="https://192.168.8.10/", host="192.168.8.10", token="t",
-            zertifikat=None, erneuerung_noetig=lambda: False, verbindung=Verbindung.LOKAL, ca_root=None,
-            proxy=None,
+            server=SimpleNamespace(laeuft=True, exitcode=None, logdatei="server.log"), abgestuerzt=False,
+            adresse="https://192.168.8.10/", token="t", proxy=EigenerProxy("https://192.168.8.10"),
         )
         ansicht.zeige_betrieb()
         ansicht._wird_beendet = True
@@ -1429,117 +633,157 @@ def test_betriebsansicht_zeigt_ladefehler_des_modells(tmp_path):
         root.destroy()
 
 
-def test_startansicht_ohne_zertifikat_starten_und_schliessen(tmp_path):
+
+def test_schliessen_waehrend_des_starts_wartet_auf_den_start_thread(tmp_path):
     root, ansicht, _ = _fenster(tmp_path)
     try:
-        ansicht.hinweis_var.set("Neuer Einsatz.")
         ansicht._startet = True
-        ansicht._fortschritt = "Zertifikat wird geholt..."
-        ansicht._zeige_fortschritt()
-        assert ansicht.hinweis_var.get() == "Zertifikat wird geholt..."
-        assert ansicht.ohne_zertifikat_knopf.winfo_manager() == "grid"
-        ansicht.ohne_zertifikat_knopf.invoke()
-        assert ansicht._start_abbruch.is_set()
-
-        ansicht._start_abbrechen()  # z.B. nach einem Startfehler
-        assert ansicht.hinweis_var.get() == "Neuer Einsatz."
-        assert ansicht.ohne_zertifikat_knopf.winfo_manager() == ""
-
-        ansicht._startet = True
-        ansicht._start_abbruch = threading.Event()
-        ansicht.schliessen()  # bricht lego ab, das Fenster schließt nach dem Start-Thread
-        assert ansicht._start_abbruch.is_set() and ansicht._schliessen_nach_start
-        assert root.winfo_exists()
+        ansicht.schliessen()  # das Fenster schließt erst, wenn der Start-Thread fertig ist
+        assert ansicht._schliessen_nach_start and root.winfo_exists()
+        assert ansicht.hinweis_var.get() == "Wird beendet..."
     finally:
         root.destroy()
 
 
-# --- Verbindungsart im Startfenster ---
+# --- Adresse für Handys ---
 
 
-def test_startseite_waehlt_verbindung_und_verweigert_desec_ohne_zertifikat_json(tmp_path):
+def _start_vorbereiten(ansicht, monkeypatch, tmp_path, adresse: str):
+    """Stellt den Start bis zur Ordneranalyse bereit. Gibt die Liste zurück, in die `_gestartet` das Ergebnis legt."""
+    ansicht.ordner_var.set(str(tmp_path / "nas"))
+    ansicht.adresse_eingabe.delete(0, "end")
+    if adresse:
+        ansicht.adresse_eingabe.insert(0, adresse)
+    monkeypatch.setattr(o, "analysiere", lambda *a: None)
+    monkeypatch.setattr(o, "vorbereiten", lambda *a: Startauftrag(KENNUNG, "Brand", tmp_path / "nas"))
+    monkeypatch.setattr(p.Dienste, "starten", lambda self: None)  # kein echter Server
+    monkeypatch.setattr(p.modelle, "gesamter_ram_mb", lambda: 32768)
+    ansicht._zeige_analyse = lambda analyse: SimpleNamespace(erlaubt=True, rueckfrage=None)
+    ansicht._modell_vor_start_klaeren = lambda: True
+    ergebnisse: list = []
+    ansicht._gestartet = ergebnisse.append
+    return ergebnisse
+
+
+def test_adressfeld_ist_mit_der_gespeicherten_adresse_vorbelegt(tmp_path):
+    from app.starter.farben import MUTED
+    from app.starter.fenster import ADRESSE_HINWEIS
+
+    root, ansicht, ctk = _fenster(tmp_path)
+    try:
+        assert ansicht.adresse_eingabe.get() == ""  # ohne Datei leer, der Platzhalter zählt nicht als Eingabe
+        assert ansicht.adresse_eingabe._placeholder_text_active  # und ist sichtbar
+        assert ansicht.adresse_eingabe.cget("placeholder_text") == "https://meldi.beispiel.org"
+        assert ansicht.adresse_eingabe.cget("height") == 40
+        texte = [k.cget("text") for k in ansicht.rahmen.winfo_children() if isinstance(k, ctk.CTkLabel)]
+        assert "Adresse für Handys" in texte
+        assert ADRESSE_HINWEIS in texte and ADRESSE_HINWEIS.endswith("keine QR-Codes für die Handys.")
+        hinweis = next(k for k in ansicht.rahmen.winfo_children() if isinstance(k, ctk.CTkLabel)
+                       and k.cget("text") == ADRESSE_HINWEIS)
+        assert hinweis.cget("text_color") == MUTED
+        assert "Verbindung" not in texte
+    finally:
+        root.destroy()
+    einstellungen.schreibe_einstellung(tmp_path, adresse="https://meldi.beispiel.org")
     root, ansicht, _ = _fenster(tmp_path)
     try:
-        assert ansicht.verbindung_wahl.get() == "Lokal"
-        assert ansicht.verbindung_var.get().startswith(v.ERKLAERUNG["lokal"])
-        assert v.NICHT_EINGERICHTET in ansicht.verbindung_var.get()
-        ansicht.verbindung_wahl.set("deSEC")  # angeklickt: zurück auf lokal, der Grund bleibt sichtbar
-        ansicht._verbindung_gewaehlt()
-        assert ansicht.verbindung_wahl.get() == "Lokal" and ansicht._gewaehlte_verbindung() is Verbindung.LOKAL
-        assert v.NICHT_EINGERICHTET in ansicht.verbindung_var.get()
+        assert ansicht.adresse_eingabe.get() == "https://meldi.beispiel.org"
+        assert not ansicht.adresse_eingabe._placeholder_text_active
     finally:
         root.destroy()
 
 
-def test_startseite_erkennt_zertifikat_json_bei_offenem_fenster(tmp_path):
+@pytest.mark.parametrize("adresse", ["ftp://x", "https://x/pfad", "https://a@b"])
+def test_ungueltige_adresse_bricht_vor_dem_anlegen_eines_einsatzes_ab(tmp_path, monkeypatch, adresse):
+    einstellungen.schreibe_einstellung(tmp_path, adresse="https://meldi.beispiel.org", port=9000)
+    vorher = (tmp_path / "einstellungen.json").read_bytes()
     root, ansicht, _ = _fenster(tmp_path)
     try:
-        _einstellungen(tmp_path)  # nach dem Aufbau des Fensters angelegt
-        ansicht.verbindung_wahl.set("deSEC")
-        ansicht._verbindung_gewaehlt()
-        assert ansicht.verbindung_wahl.get() == "deSEC" and ansicht._gewaehlte_verbindung() is Verbindung.DESEC
-        assert ansicht.verbindung_var.get() == v.ERKLAERUNG["desec"]
-        (tmp_path / z.EINSTELLUNGEN_DATEI).unlink()  # und wieder weg
-        ansicht.verbindung_wahl.set("deSEC")
-        ansicht._verbindung_gewaehlt()
-        assert ansicht._gewaehlte_verbindung() is Verbindung.LOKAL and v.NICHT_EINGERICHTET in ansicht.verbindung_var.get()
+        _start_vorbereiten(ansicht, monkeypatch, tmp_path, adresse)
+        monkeypatch.setattr(o, "analysiere", lambda *a: pytest.fail("Ordner analysiert trotz ungültiger Adresse"))
+        monkeypatch.setattr(o, "vorbereiten", lambda *a: pytest.fail("Einsatz angelegt trotz ungültiger Adresse"))
+        meldungen = []
+        monkeypatch.setattr("tkinter.messagebox.showerror", lambda titel, text, **kw: meldungen.append(text))
+        ansicht._starten_klick()
+        assert len(meldungen) == 1 and meldungen[0].startswith("adresse: Erwartet wird eine Adresse wie ")
+        assert not ansicht._startet and (tmp_path / "einstellungen.json").read_bytes() == vorher
+        assert not (tmp_path / "einsaetze").exists()
     finally:
         root.destroy()
 
 
-def test_startseite_mit_zertifikat_json_waehlt_desec_vor_und_erklaert(tmp_path):
-    _einstellungen(tmp_path)
+def test_gueltige_adresse_wird_gespeichert_und_kommt_beim_server_an(tmp_path, monkeypatch):
+    einstellungen.schreibe_einstellung(tmp_path, port=9000, adresse="https://alt.beispiel.org")
     root, ansicht, _ = _fenster(tmp_path)
     try:
-        assert ansicht.verbindung_wahl.get() == "deSEC" and ansicht._gewaehlte_verbindung() is Verbindung.DESEC
-        assert ansicht.verbindung_var.get() == v.ERKLAERUNG["desec"]
-        ansicht.verbindung_wahl.set("Lokal")
-        ansicht._verbindung_gewaehlt()
-        assert ansicht.verbindung_var.get() == v.ERKLAERUNG["lokal"]
+        ergebnisse = _start_vorbereiten(ansicht, monkeypatch, tmp_path, " https://meldi.beispiel.org/ ")
+        ansicht._starten_klick()
+        _warte_bis(lambda: root.update() or ergebnisse)
+        _, dienste = ergebnisse[0]
+        gespeichert = json.loads((tmp_path / "einstellungen.json").read_text(encoding="utf-8"))
+        assert gespeichert == {"port": 9000, "adresse": "https://meldi.beispiel.org"}  # andere Schlüssel bleiben
+        umgebung = dienste.server.befehl.umgebung
+        assert umgebung["MELDI_ADRESSE"] == "https://meldi.beispiel.org" and "MELDI_ADRESSE_FEHLT" not in umgebung
+        assert dienste.server.befehl.kommando[dienste.server.befehl.kommando.index("--port") + 1] == "9000"
     finally:
+        ansicht._wird_beendet = True
         root.destroy()
 
 
-def test_startseite_merkt_die_gespeicherte_wahl(tmp_path):
-    _einstellungen(tmp_path)
-    v.speichere_wahl(tmp_path, Verbindung.LOKAL)
+def test_leeres_adressfeld_startet_und_zeigt_hinweis_und_qr_fehlt(tmp_path, monkeypatch):
+    from app.starter import farben
+    from app.starter.proxy import ADRESSE_FEHLT, QR_FEHLT
+
+    einstellungen.schreibe_einstellung(tmp_path, adresse="https://alt.beispiel.org")
     root, ansicht, _ = _fenster(tmp_path)
     try:
-        assert ansicht.verbindung_wahl.get() == "Lokal"
+        ergebnisse = _start_vorbereiten(ansicht, monkeypatch, tmp_path, "")
+        ansicht._starten_klick()
+        _warte_bis(lambda: root.update() or ergebnisse)
+        ansicht.auftrag, ansicht.dienste = ergebnisse[0]
+        assert json.loads((tmp_path / "einstellungen.json").read_text(encoding="utf-8"))["adresse"] == ""
+        assert ansicht.dienste.server.befehl.umgebung["MELDI_ADRESSE_FEHLT"] == "true"
+        ansicht.zeige_betrieb()
+        ansicht._wird_beendet = True
+        ansicht._aktualisiere()
+        assert ansicht.hinweis.cget("text") == ADRESSE_FEHLT and ansicht.hinweis.winfo_manager() == "grid"
+        assert ansicht._netz_feld.cget("text_color") == farben.WARN
+        assert QR_FEHLT in _labels(ansicht) and einstellungen.QR_HINWEIS not in _labels(ansicht)
     finally:
+        ansicht._wird_beendet = True
         root.destroy()
 
 
-def test_start_speichert_die_wahl_und_uebergibt_sie(tmp_path, monkeypatch):
-    _einstellungen(tmp_path)
+def test_adresse_nicht_speicherbar_bricht_den_start_ab(tmp_path, monkeypatch):
     root, ansicht, _ = _fenster(tmp_path)
     try:
-        ansicht.verbindung_wahl.set("Lokal")
-        angefordert = {}
-        monkeypatch.setattr(
-            p, "dienste_fuer", lambda *a, **kw: angefordert.update(kw) or SimpleNamespace(starten=lambda: None)
-        )
-        monkeypatch.setattr(o, "vorbereiten", lambda *a: Startauftrag(KENNUNG, "Brand", tmp_path / "nas"))
-        ansicht._zeige_analyse = lambda analyse: SimpleNamespace(erlaubt=True, rueckfrage=None)
-        ansicht._gestartet = lambda ergebnis: None
-        ansicht._nach_analyse(None)
-        _warte_bis(lambda: "verbindung" in angefordert)
-        assert angefordert["verbindung"] is Verbindung.LOKAL
-        assert v.lade_wahl(tmp_path) is Verbindung.LOKAL
+        _start_vorbereiten(ansicht, monkeypatch, tmp_path, "https://meldi.beispiel.org")
+
+        def voll(*a, **kw):
+            raise OSError("Datenträger voll")
+
+        gemeldet = []
+        monkeypatch.setattr(einstellungen, "schreibe_einstellung", voll)
+        monkeypatch.setattr(o, "vorbereiten", lambda *a: pytest.fail("Einsatz angelegt trotz Fehler"))
+        monkeypatch.setattr("tkinter.messagebox.showerror", lambda titel, text, **kw: gemeldet.append(text))
+        ansicht._starten_klick()
+        _warte_bis(lambda: root.update() or gemeldet)
+        assert "konnte nicht gespeichert werden" in str(gemeldet[0]) and "Datenträger voll" in str(gemeldet[0])
+        assert ansicht.start_knopf.cget("state") == "normal"  # der Start lässt sich wiederholen
     finally:
         ansicht._wird_beendet = True
         root.destroy()
 
 
 def _betrieb(tmp_path, **felder):
-    """Betriebsansicht mit der lokalen CA, deren Root unter `data/caddy` liegt (noch nicht, wenn `root_da` fehlt)."""
+    """Betriebsansicht mit dem Server hinter einem Reverse Proxy, standardmäßig mit Adresse (`proxy=EigenerProxy()` ohne)."""
+    from app.starter.proxy import EigenerProxy
+
     root, ansicht, ctk = _fenster(tmp_path)
     ansicht.auftrag = Startauftrag(KENNUNG, "Brand", tmp_path / "ablage")
     angaben = dict(
-        server=SimpleNamespace(laeuft=True, exitcode=None, logdatei="server.log"), caddy=None, caddy_fehler=None,
-        caddy_laeuft=True, abgestuerzt=False, adresse="https://192.168.8.10/", host="192.168.8.10", token="t",
-        zertifikat=None, erneuerung_noetig=lambda: False, verbindung=Verbindung.LOKAL, ca_root=v.ca_root(tmp_path),
-        proxy=None,
+        server=SimpleNamespace(laeuft=True, exitcode=None, logdatei="server.log"), abgestuerzt=False,
+        adresse="https://meldi.beispiel.org/", token="t", proxy=EigenerProxy("https://meldi.beispiel.org"),
     ) | felder
     ansicht.dienste = SimpleNamespace(**angaben)
     ansicht.zeige_betrieb()
@@ -1570,20 +814,18 @@ def test_betriebsansicht_mit_eigenem_proxy_zeigt_adresse_und_dauerhaften_hinweis
     from app.starter.proxy import EigenerProxy
 
     proxy = EigenerProxy("https://meldi.beispiel.org", "192.168.8.10", 9000, ("192.168.8.2",))
-    root, ansicht = _betrieb(
-        tmp_path, proxy=proxy, caddy_laeuft=False, ca_root=None, adresse=f"{proxy.adresse}/", host="meldi.beispiel.org"
-    )
+    root, ansicht = _betrieb(tmp_path, proxy=proxy, adresse=f"{proxy.adresse}/")
     try:
         ansicht._aktualisiere()
-        assert ansicht.caddy_var.get() == "Eigener Proxy, Meldi lauscht auf 192.168.8.10:9000"
+        assert ansicht.netz_var.get() == "Meldi lauscht auf 192.168.8.10:9000"
         assert ansicht.hinweis.cget("text") == "\n".join(proxy.hinweise) and ansicht.hinweis.winfo_manager() == "grid"
         assert "unverschlüsselt" in ansicht.hinweis.cget("text") and ansicht.warnung.cget("text") == ""
-        assert v.QR_HINWEIS in _labels(ansicht)  # die Adresse ist da, die QR-Codes gibt es unter »Zugang«
+        assert einstellungen.QR_HINWEIS in _labels(ansicht)  # die Adresse ist da, die QR-Codes gibt es unter »Zugang«
         root.update_idletasks()
         from app.starter import fenster
 
         # Die beiden Hinweise passen in das Fenster, sonst rutschen die Knöpfe heraus.
-        assert ansicht.rahmen.winfo_reqheight() <= int(fenster._GROESSE_BETRIEB_ZERTIFIKAT.split("x")[1])
+        assert ansicht.rahmen.winfo_reqheight() <= int(fenster._GROESSE_BETRIEB.split("x")[1])
     finally:
         root.destroy()
 
@@ -1591,15 +833,15 @@ def test_betriebsansicht_mit_eigenem_proxy_zeigt_adresse_und_dauerhaften_hinweis
 def test_betriebsansicht_mit_eigenem_proxy_ohne_adresse_hat_hinweis_und_keinen_qr_verweis(tmp_path):
     from app.starter.proxy import ADRESSE_FEHLT, QR_FEHLT, EigenerProxy
 
-    root, ansicht = _betrieb(
-        tmp_path, proxy=EigenerProxy(), caddy_laeuft=False, ca_root=None, adresse="http://localhost:8000/",
-        host="192.168.1.5",  # ein Loopback-Name würde mit Caddy warnen, hier zählt die Adresse aus den Einstellungen
-    )
+    root, ansicht = _betrieb(tmp_path, proxy=EigenerProxy(), adresse="http://localhost:8000/")
     try:
         ansicht._aktualisiere()
         assert ansicht.hinweis.cget("text") == ADRESSE_FEHLT and ansicht.warnung.cget("text") == ""
-        assert QR_FEHLT in _labels(ansicht) and v.QR_HINWEIS not in _labels(ansicht)
-        assert ansicht.caddy_var.get().startswith("Eigener Proxy")
+        assert QR_FEHLT in _labels(ansicht) and einstellungen.QR_HINWEIS not in _labels(ansicht)
+        assert ansicht.netz_var.get() == "Meldi lauscht auf 127.0.0.1:8000"
+        ansicht.dienste.proxy = EigenerProxy("https://meldi.beispiel.org")
+        ansicht._aktualisiere()
+        assert ansicht.hinweis.winfo_manager() == ""  # der gelbe Hinweis verschwindet mit der Adresse
     finally:
         root.destroy()
 
@@ -1609,14 +851,12 @@ def test_betriebsansicht_mit_allen_hinweisen_passt_ins_fenster(tmp_path):
     from app.starter.proxy import EigenerProxy
 
     proxy = EigenerProxy("", "192.168.8.10", 9000, ("192.168.8.2",))  # kein Loopback, keine Adresse: drei Hinweise
-    root, ansicht = _betrieb(
-        tmp_path, proxy=proxy, caddy_laeuft=False, ca_root=None, adresse=proxy.lokale_adresse, host="192.168.8.10"
-    )
+    root, ansicht = _betrieb(tmp_path, proxy=proxy, adresse=proxy.lokale_adresse)
     try:
         ansicht._aktualisiere()
         assert len(proxy.hinweise) == 3 and ansicht.hinweis.cget("text") == "\n".join(proxy.hinweise)
         root.update_idletasks()
-        assert ansicht.rahmen.winfo_reqheight() <= int(fenster._GROESSE_BETRIEB_ZERTIFIKAT.split("x")[1])
+        assert ansicht.rahmen.winfo_reqheight() <= int(fenster._GROESSE_BETRIEB.split("x")[1])
     finally:
         root.destroy()
 
@@ -1624,7 +864,6 @@ def test_betriebsansicht_mit_allen_hinweisen_passt_ins_fenster(tmp_path):
 def test_unbrauchbare_proxy_einstellung_bricht_ab_bevor_ein_einsatz_angelegt_wird(tmp_path, monkeypatch):
     from app.starter.proxy import ProxyFehler
 
-    _einstellungen(tmp_path)
     root, ansicht, _ = _fenster(tmp_path)
     try:
         def fehler(_):
@@ -1642,46 +881,6 @@ def test_unbrauchbare_proxy_einstellung_bricht_ab_bevor_ein_einsatz_angelegt_wir
         ansicht._wird_beendet = True
         root.destroy()
 
-
-def test_bei_desec_gibt_es_keinen_zertifikat_qr(tmp_path):
-    root, ansicht = _betrieb(
-        tmp_path, ca_root=None, verbindung=Verbindung.DESEC, host=NAME, adresse=f"https://{NAME}/",
-        zertifikat=_stand(tmp_path, _zertifikat(tmp_path, tage=60)),
-    )
-    try:
-        ansicht._aktualisiere()
-        assert ansicht.caddy_var.get() == "läuft, deSEC"
-        assert _qr_bilder(ansicht.rahmen) == []
-        assert ansicht.dienste.ca_root is None  # so liefert auch die ELW-Ansicht keinen Zertifikat-Code (test_api.py)
-    finally:
-        root.destroy()
-
-
-def test_rueckfall_auf_die_lokale_ca_ist_gelb_und_hat_den_zertifikat_qr(tmp_path):
-    stand = _stand(tmp_path, None, aktiv=False)
-    root, ansicht = _betrieb(tmp_path, verbindung=Verbindung.DESEC, zertifikat=stand)
-    try:
-        ansicht._aktualisiere()
-        assert ansicht.caddy_var.get() == "läuft, lokale CA statt deSEC"
-        gelb = ansicht._caddy_feld.cget("text_color")
-        ansicht.dienste.verbindung = Verbindung.LOKAL
-        ansicht._aktualisiere()
-        assert ansicht._caddy_feld.cget("text_color") != gelb and ansicht.caddy_var.get() == "läuft, Lokal"
-    finally:
-        root.destroy()
-
-
-@pytest.mark.parametrize("host", ["localhost", "127.0.1.1"])
-def test_betriebsansicht_warnt_bei_unbrauchbarem_host(tmp_path, host):
-    root, ansicht = _betrieb(tmp_path, host=host)
-    try:
-        ansicht._aktualisiere()
-        assert ansicht.warnung.cget("text") == "Handys erreichen diese Adresse nicht. MELDI_HOST setzen."
-        ansicht.dienste.host = "192.168.8.10"
-        ansicht._aktualisiere()
-        assert ansicht.warnung.cget("text") == ""
-    finally:
-        root.destroy()
 
 
 # --- Schrift des Startfensters -----------------------------------------------------------------------------------

@@ -6,7 +6,7 @@ Für alle, die am Code mitarbeiten. Was Meldi ist und wie es im Einsatz läuft, 
 |---|---|
 | [architecture.md](architecture.md) | Architektur: Bausteine, Abläufe, API, Datenmodell, Spracherkennung, Sicherheit, Entscheidungen |
 | [teststrategy.md](teststrategy.md) | Testebenen, UI-Tests mit Playwright, Wächter |
-| [betrieb.md](betrieb.md) | Installation unter Windows, Netzwerk, HTTPS-Zertifikat, Datenschutz im Betrieb |
+| [betrieb.md](betrieb.md) | Installation unter Windows, Netzwerk, Reverse Proxy, Datenschutz im Betrieb |
 | [spracherkennung-messung.md](spracherkennung-messung.md) | Messergebnisse und Modellempfehlung |
 | [../tools/stt_bench/README.md](../tools/stt_bench/README.md) | Benchmark der Spracherkennung |
 | [../CLAUDE.md](../CLAUDE.md) | Regeln (Datenschutz), Befehle und Konventionen, auch für die Arbeit mit Claude Code |
@@ -28,24 +28,8 @@ MELDI_COOKIE_SECURE=false uv run uvicorn --factory app.main:create_app --port 80
 Dann `http://localhost:8000/` mit dem Link aus `meldi zugang` öffnen. Über `localhost` erlaubt der Browser das
 Mikrofon auch ohne HTTPS.
 
-**Caddy bauen.** Das Startfenster und das Paket nehmen Meldis eigenen Caddy (offizielles Caddy plus deSEC-Modul), den es
-nicht als fertigen Download gibt. Er liegt als Go-Modul in `deploy/caddy/`:
-
-```bash
-python tools/caddy_bauen.py                # Linux: deploy/bin/caddy, Windows: deploy/bin/caddy.exe
-python tools/caddy_bauen.py --validiere    # prüft zusätzlich Caddyfile und Caddyfile.zertifikat (braucht openssl)
-python tools/caddy_bauen.py --ziel windows # für das Paket, geht auch unter Linux (dort nur über `go version -m` geprüft)
-# beide schreiben daneben die Lizenztexte aller eingebundenen Module nach deploy/bin/caddy-lizenzen-<system>.txt
-```
-
-Das braucht Go in der Version aus `deploy/caddy/go.mod` oder neuer (<https://go.dev/dl/>). Der Build lädt nie selbst eine
-andere Toolchain nach (`GOTOOLCHAIN=local`) und ändert nie `go.sum` (`-mod=readonly`). Das Startfenster findet
-`deploy/bin/caddy` vor einem `caddy` im `PATH`. Die Unit-Tests brauchen weder Go noch Caddy, den echten Bau macht in CI der
-Job `Caddy-Build`. Zum Anheben von Abhängigkeiten in `deploy/caddy/`: `go get <modul>@<version>`, `go mod tidy`, `go mod verify`
-und danach neu bauen, mit Handtest gegen deSEC (mindestens Staging).
-
-**Handys brauchen HTTPS.** Mit Caddy starten: `deploy/start-dev.sh` (Linux) bzw. `deploy\start-dev.ps1 -HostName <IP>`
-(Windows). Schneller Handytest unter Linux ohne Caddy: `./deploy/start-lan-test.sh` → `https://<LAN-IP>:8443/melder/`
+**Handys brauchen HTTPS.** Meldi spricht nur HTTP, HTTPS macht ein Reverse Proxy (`site/doku/eigener-proxy.md`). Schneller
+Handytest unter Linux ohne Proxy: `./deploy/start-lan-test.sh` → `https://<LAN-IP>:8443/melder/`
 (Firewall-Port 8443 freigeben, Zertifikatswarnung wegklicken oder `data/tls/ca.crt` installieren).
 
 **Frontend mit Hot-Reload:** Backend wie oben starten, dann `cd frontend && npm run dev` (Port 5173, leitet `/api`
@@ -86,7 +70,7 @@ frontend/  Vue 3
   src/shared/     API, Aufnahme, gemeinsame Komponenten
   public/         Favicon, unverändert nach dist/ kopiert
 tools/     Regressionstests, Leak-Schutz, Release-Paket, stt_bench, harness/
-deploy/    Caddyfile (HTTPS), Installer, Startskripte, caddy/ (Go-Modul für den eigenen Caddy)
+deploy/    Installer, Startskripte, beispiele/ (nginx.conf als Reverse-Proxy-Beispiel)
 docs/      Architektur, Betrieb, Teststrategie, Logo, plaene/
 ```
 
@@ -155,5 +139,5 @@ und lohnt sich erst bei größeren oder heiklen Änderungen.
 ## Release
 
 Ablauf über den Skill `/release` in Claude Code. Von Hand: `python tools/paket.py bauen` erzeugt das Windows-Paket in
-`paket/` (braucht ein aktuelles `frontend/dist` und `deploy/bin/caddy.exe` aus `python tools/caddy_bauen.py --ziel windows`). Änderungen kommen vorher in [CHANGELOG.md](../CHANGELOG.md) unter
+`paket/` (braucht ein aktuelles `frontend/dist`). Änderungen kommen vorher in [CHANGELOG.md](../CHANGELOG.md) unter
 „Unveröffentlicht“.

@@ -21,7 +21,7 @@ Das leistet die Einsatzleitsoftware. Neue Funktionen in diese Richtung werden ni
 | Eingabe per Smartphone, vor allem per Sprache | Web-App (kein App-Store), Mikrofon-Taste pro Feld, Erkennung auf dem ELW-Rechner |
 | Selbstgehostet auf Standard-Office-PC mit Windows | Python + SQLite, kein Docker, keine GPU nötig, Betrieb als Windows-Dienst |
 | **Sensible Daten dürfen nur im ELW ankommen** | Keine Cloud-Dienste, keine CDNs, keine Browser-Spracherkennung, Offline-Betrieb |
-| Melder nutzen **private Handys** | Nichts installieren außer ggf. Zertifikat/VPN; Daten auf dem Gerät nur im Offline-Puffer der Melder-Seite (4.4), sonst nichts |
+| Melder nutzen **private Handys** | Nichts installieren (HTTPS liefert der Reverse Proxy des Betreibers); Daten auf dem Gerät nur im Offline-Puffer der Melder-Seite (4.4), sonst nichts |
 
 **Qualitätsziele (Priorität absteigend):**
 1. **Datenschutz** – kein Datenabfluss außerhalb des ELW.
@@ -36,7 +36,7 @@ Das leistet die Einsatzleitsoftware. Neue Funktionen in diese Richtung werden ni
 ```
                  ┌────────────────────────── Einsatzstelle ──────────────────────────┐
                  │                                                                   │
-  Melder ──▶ Smartphone (Browser) ──HTTPS──┐                                         │
+  Melder ──▶ Smartphone (Browser) ──HTTPS──┐  (Reverse Proxy des Betreibers)         │
   (privat)       │                         │   ELW-WLAN oder VPN                     │
                  │                         ▼                                         │
                  │          ┌──────────────────────────────┐                         │
@@ -47,19 +47,12 @@ Das leistet die Einsatzleitsoftware. Neue Funktionen in diese Richtung werden ni
                  └───────────────────────────────────────────────────────────────────┘
 ```
 
-Externe Verbindungen gibt es **nur zur Einrichtung und für das Zertifikat**:
+Externe Verbindungen gibt es **nur zur Einrichtung**:
 
 - Sprachmodelle herunterladen (`meldi modell laden <kennung>`, Quelle huggingface.co, gepinnte Revision, SHA-256-Prüfung der Gewichte, Telemetrie aus). Das ist die einzige Stelle, die Modelle lädt, aufgerufen vom Startfenster auf ausdrücklichen Klick (E17). Der Installer lädt keines, der Server bleibt offline (`HF_HUB_OFFLINE=1`). Dazu kommen bei der Installation die Pakete aus `uv.lock` (auch `cohere` mit torch).
-- **Zertifikatserneuerung**, nur mit `zertifikat.json` im Datenordner: `lego` spricht mit Let's Encrypt (ACME) und mit
-  der DNS-API von deSEC e.V., um den Challenge-Eintrag `_acme-challenge` zu setzen. Das passiert beim Start eines
-  Einsatzes, im laufenden Einsatz nur bei höchstens 7 Tagen Rest (einmal am Tag), und nur, wenn das Zertifikat fällig
-  ist. Übertragen werden die Namen, der Challenge-Eintrag, der
-  deSEC-Token (nur an deSEC) und ggf. die E-Mail-Adresse (nur an Let's Encrypt), keine Einsatzdaten. Schlägt es fehl,
-  läuft Meldi mit dem vorhandenen Zertifikat oder der lokalen CA weiter (Abschnitt 9,
-  [betrieb.md](betrieb.md#https-zertifikat)).
 
-Meldi prüft nie selbst auf Updates. Im Einsatzbetrieb ist das System vollständig offline-fähig. Ohne Internet lösen die
-Handys einen Namen bei deSEC allerdings nur über einen lokalen DNS-Eintrag im Router auf (Roadmap).
+Meldi prüft nie selbst auf Updates. Im Einsatzbetrieb ist das System vollständig offline-fähig. Meldi spricht nur HTTP; HTTPS für die Handys macht ein
+Reverse Proxy, den der Betreiber selbst wählt (Abschnitt 9, [betrieb.md](betrieb.md#reverse-proxy)).
 
 ---
 
@@ -70,7 +63,7 @@ Handys einen Namen bei deSEC allerdings nur über einen lokalen DNS-Eintrag im R
 ```
 ┌────────────────────────── ELW-Rechner ──────────────────────────┐
 │                                                                 │
-│  Caddy  :443  ── TLS, Reverse Proxy, HTTP→HTTPS                 │
+│  (Reverse Proxy des Betreibers :443, TLS, ggf. auf anderem Gerät)│
 │    │                                                            │
 │    ▼                                                            │
 │  uvicorn 127.0.0.1:8000                                         │
@@ -93,12 +86,12 @@ Handys einen Namen bei deSEC allerdings nur über einen lokalen DNS-Eintrag im R
 
 | Modul | Verantwortung | Wichtige Dateien |
 |---|---|---|
-| `api/` | Ein-/Ausgabe: Request-Validierung, Rechteprüfung, Umwandlung in Schemas. **Keine Fachlogik.** | `deps.py` (Session aus Cookie, Rollen: `ElwAnmeldung`, `LeseAnmeldung`, `MeldeAnmeldung`, Prüfung des Zugangscodes), `auth.py`, `messages.py`, `speech.py`, `technik.py`, `uploads.py`, `ws.py`, `zugang.py` (Links und QR-Codes), `zertifikat.py` (Root-Zertifikat der lokalen CA für die Handys, außerhalb von `/api`) |
-| `services/` | Fachlogik und Transaktionen | `auth_service.py` (Login, Sessions), `zugang_service.py` (Zugangscodes, Ersetzen, Fehlversuche), `message_service.py` (lfd. Nr., Audit, Anhänge), `ablage.py` (Einsatzablage im Dateisystem), `foto.py` (Fotos prüfen, neu kodieren, GPS in EXIF), `notifier.py` (WebSocket-Verteilung), `technik.py` (Zustand der Technik und Ampelstufen, Prüfung der Einsatzablage im Thread), `ca.py` (Root-Zertifikat und Fingerabdruck der lokalen CA), `seed.py` (Standard-Funktionen) |
+| `api/` | Ein-/Ausgabe: Request-Validierung, Rechteprüfung, Umwandlung in Schemas. **Keine Fachlogik.** | `deps.py` (Session aus Cookie, Rollen: `ElwAnmeldung`, `LeseAnmeldung`, `MeldeAnmeldung`, Prüfung des Zugangscodes), `auth.py`, `messages.py`, `speech.py`, `technik.py`, `uploads.py`, `ws.py`, `zugang.py` (Links und QR-Codes) |
+| `services/` | Fachlogik und Transaktionen | `auth_service.py` (Login, Sessions), `zugang_service.py` (Zugangscodes, Ersetzen, Fehlversuche), `message_service.py` (lfd. Nr., Audit, Anhänge), `ablage.py` (Einsatzablage im Dateisystem), `foto.py` (Fotos prüfen, neu kodieren, GPS in EXIF), `notifier.py` (WebSocket-Verteilung), `technik.py` (Zustand der Technik und Ampelstufen, Prüfung der Einsatzablage im Thread), `seed.py` (Standard-Funktionen) |
 | `stt/` | Spracherkennung hinter einer Schnittstelle, unabhängig von Web und Datenbank | `base.py` (`SpeechToText`-Protokoll, `TranscribeHint`, `Transcript`, Fehler, `Faehigkeiten`), `engine.py` (Basisklasse `Engine`), `audio.py` (Audio-Dekodierung), `katalog.py` (Modelleinträge mit gepinnter Revision und SHA-256, Vorgabe `cohere-2-nano`), `laden.py` (Download mit Prüfsumme und Fortschritt, `meldi modell laden`), `fabrik.py` (`erzeuge(kennung, settings)`), `engines/` (eine Datei je Engine, z. B. `whisper.py`; schwere Bibliotheken nur dort und erst beim Laden), `vocabulary.py` (Prompts), `postprocess.py` (Filter, Empfänger-Zuordnung) |
 | `models/` | Datenbankmodelle | `einsatz.py`, `user.py`, `zugang.py`, `message.py`, `anhang.py`, `audit.py` |
 | `schemas/` | Pydantic-Modelle der API (Ein-/Ausgabe) | `auth.py`, `zugang.py`, `message.py`, `speech.py`, `technik.py` |
-| `starter/` | Startfenster (CustomTkinter): Einsatzordner wählen, Server und Caddy als Kindprozesse, Verbindungsart (lokal oder deSEC), Zertifikat über lego, Bestätigung beim Schließen. Kennt weder FastAPI noch die Datenbankmodelle | `ordner.py`, `prozesse.py`, `verbindung.py`, `zertifikat.py` (ohne Oberfläche), `fenster.py`, `farben.py` |
+| `starter/` | Startfenster (CustomTkinter): Einsatzordner wählen, Server als Kindprozess, Adresse für Handys, Bestätigung beim Schließen. Kennt weder FastAPI noch die Datenbankmodelle | `ordner.py`, `prozesse.py`, `proxy.py`, `einstellungen.py` (ohne Oberfläche), `fenster.py`, `farben.py` |
 | Querschnitt | Konfiguration, DB-Setup, App-Fabrik, CLI | `config.py`, `db.py`, `main.py` (`create_app`), `migrations.py`, `cli.py` |
 
 **Abhängigkeitsregel:** `api → services → models`; `api → stt`. `stt/` kennt weder FastAPI noch die Datenbank,
@@ -127,7 +120,7 @@ Kein Router, kein State-Management-Framework – bewusst klein gehalten.
 | Pfad | Zweck |
 |---|---|
 | `tools/stt_bench/` | Benchmark der Spracherkennung: synthetische Testaufnahmen (`synth.py`, lokale Piper-TTS) und Auswertung (`run.py`: Fehlerrate, Fachbegriffe, Empfänger-Zuordnung, Tempo) |
-| `deploy/` | `Caddyfile` (lokale CA in `data/caddy/`, per HTTP nur `/zertifikat`), `Caddyfile.zertifikat` (Zertifikat als Datei), Startskripte für die Entwicklung (`start-dev.ps1`, `start-dev.sh`), `caddy/` (Go-Modul für Meldis Caddy-Build) |
+| `deploy/` | Startskripte für die Entwicklung (`start-dev.ps1`, `start-dev.sh`, `start-lan-test.sh` mit eigener CA), `beispiele/nginx.conf` (Beispiel für den Reverse Proxy) |
 
 ---
 
@@ -286,7 +279,7 @@ nur in IndexedDB (`melder/puffer.ts`, Datenbank `meldi-melder`, Klartext):
   Cache, ein Update kommt also an, sobald der Rechner erreichbar ist. Dateien der Liste: Cache zuerst. **Alles andere
   beantwortet der Worker nicht**, insbesondere `/api` und den WebSocket. Es gibt kein `skipWaiting`, eine offene Seite
   läuft mit ihrer Version weiter. Der Worker übernimmt die Seite deshalb erst beim zweiten Laden, die erste
-  Offline-Fähigkeit gilt nach einmaligem Neuladen. Er braucht ein vertrauenswürdiges HTTPS (lokale CA auf dem Handy),
+  Offline-Fähigkeit gilt nach einmaligem Neuladen. Er braucht ein vertrauenswürdiges HTTPS (am Reverse Proxy),
   sonst registriert der Browser ihn nicht und die Seite läuft wie bisher nur mit Verbindung.
 - **Anmeldung ohne Verbindung** (`App.vue`, `shared/useSitzung.ts`): Scheitert `GET /api/auth/me` beim Start ohne Antwort
   (Status 0, nach 5 s) und liegt im Puffer eine Anmeldung (jünger als 48 h), gilt sie als Offline-Anmeldung. Die
@@ -310,8 +303,7 @@ nur in IndexedDB (`melder/puffer.ts`, Datenbank `meldi-melder`, Klartext):
 
 ## 5. Schnittstellen (HTTP-API)
 
-Alle Endpunkte unter `/api`. OpenAPI-Dokumentation: `/api/docs`. Authentifizierung über das Session-Cookie. Einzige Ausnahme
-sind `GET /zertifikat` und `GET /zertifikat/meldi-root.crt` ohne Anmeldung (Root-Zertifikat der lokalen CA, siehe Abschnitt 9).
+Alle Endpunkte unter `/api`. OpenAPI-Dokumentation: `/api/docs`. Authentifizierung über das Session-Cookie.
 
 | Methode & Pfad | Rolle | Zweck |
 |---|---|---|
@@ -439,8 +431,7 @@ funktioniert. Mit echter Stimme und `large-v3-turbo` liegt die Wortfehlerrate be
 | Spracherkennung | Lokal, Modelle aus dem Katalog. **Keine Web Speech API** (Chrome/Android sendet an Google, Safari an Apple). |
 | Externe Ressourcen | Keine CDNs, Schriften oder Telemetrie; erzwungen per CSP `default-src 'self'`. |
 | Offline | `MELDI_STT_LOCAL_FILES_ONLY=true`, `HF_HUB_OFFLINE=1` (in der Dienstkonfiguration gesetzt). Einzige Ausnahme ist der Modell-Download (E17), nur auf Klick im Startfenster. |
-| Netz | uvicorn nur auf `127.0.0.1`; von außen ausschließlich über Caddy/HTTPS. Mit `zertifikat.json` ein Let's-Encrypt-Zertifikat für den WLAN-Namen (`meldi.<name>.dedyn.io`, zeigt auf die private WLAN-Adresse), sonst die lokale CA. Im Zertifikat-Betrieb stehen in den QR-Links immer der erste Name, nie eine IP. |
-| Zertifikat | `lego` holt es per DNS-01 über deSEC, kein offener Port. Der deSEC-Token steht nur in `zertifikat.json` und als `DESEC_TOKEN` in der Umgebung von lego, nie bei Server oder Caddy, nie auf der Kommandozeile oder im Log. Token-Richtlinie nur für TXT unter `_acme-challenge.meldi.<name>`. CAA-Eintrag: nur Let's Encrypt, nur das eigene ACME-Konto, nur `dns-01`. Der echte Name steht in keiner versionierten Datei (`tools/leak_check.py`). |
+| Netz | uvicorn nur auf `127.0.0.1` (einstellbar in `einstellungen.json`). Meldi spricht nur HTTP, TLS endet am Reverse Proxy des Betreibers (`site/doku/eigener-proxy.md`). Proxy-Header (`X-Forwarded-*`) gelten nur von `proxy_adressen`. Die QR-Links nehmen die Adresse für Handys aus dem Startfenster (`MELDI_ADRESSE`). Meldi hält kein Zertifikat und keinen Token. Der echte Name steht in keiner versionierten Datei (`tools/leak_check.py`). |
 | Anmeldung | **Zugang per QR-Code** je Einsatz und Rolle (4.1), serverseitig in `zugang_service` geprüft, auch für `GET /auth/funktionen`. Codes stehen nie im Log, in der Ablage oder im Browser-Speicher und nach dem Laden nicht mehr in der Adressleiste. Fehlversuche werden gezählt und geloggt. Das ELW sieht unter „Angemeldet“, wer im System ist, und kann jeden Code ersetzen. Namen sind weiter nicht geprüft. |
 | Session | Zufallstoken (256 bit) im Cookie `HttpOnly; Secure; SameSite=Strict`; in der DB nur SHA-256; Abmelden beendet serverseitig. |
 | Rechte | Die Rolle folgt aus dem Code. Serverseitig je Endpunkt (`ElwAnmeldung`, `LeseAnmeldung`, `MeldeAnmeldung` in `api/deps.py`); WebSocket prüft Rolle beim Verbindungsaufbau. Melder sehen nur eigene Nachrichten der aktuellen Anmeldung. |
@@ -496,7 +487,7 @@ Umgebungsvariablen mit Präfix `MELDI_` oder `backend/.env` (Vorlage: `backend/.
 | API | `tests/test_api.py` | Anmeldung, Rechte, lfd. Nr., Audit, WebSocket, Transcribe (mit `FakeSTT`), Header |
 | Technik | `tests/test_technik.py` | Schwellen und Stufen (`bewerte`), Prüfung der Ablage mit eigener Uhr und ohne Warten, Endpunkt, Ladefehler, keine Daten in der Antwort |
 | Ablage | `tests/test_ablage.py`, `test_foto.py` | Ordner und Dateien je Nachricht, Übernahme/Löschen vorläufiger Uploads, Rollback, Sende-ID, fehlende Uploads, Fotos (GPS, Metadaten, Grenzen) |
-| Startfenster | `tests/test_starter.py` | Ordner analysieren, Kennungsdatei, Kindprozesse (ohne Tk), Zertifikat mit Fake-lego und selbst erzeugten Zertifikaten |
+| Startfenster | `tests/test_starter.py` | Ordner analysieren, Kennungsdatei, Kindprozesse (ohne Tk), Adresse für Handys, Einstellungen |
 | Migrationen | `tests/test_migrations.py` | Upgrade/Downgrade gegen eine Datenbank mit Daten (Fremdschlüssel bei Batch-Migrationen) |
 | Modell (langsam) | `tests/test_whisper.py` | Echte Erkennung + Stille ohne Halluzination (`MELDI_TEST_WHISPER=1`) |
 | Qualität | `tools/stt_bench` | Modellvergleich auf Testaufnahmen |
@@ -569,68 +560,24 @@ zusätzlich zur Datenbank als Ordner abgelegt (`services/ablage.py`):
 │        │                                            │
 │        └── LAN ── ELW-Rechner (Windows)             │
 │                    ├─ Startfenster (meldi-start)    │
-│                    │   ├─ Kind: Caddy   :443/:80      │
-│                    │   ├─ Kind: uvicorn 127.0.0.1:8000│
-│                    │   └─ Kind: lego (nur bei Bedarf) │
-│                    ├─ data/ (einsaetze/, models/,     │
-│                    │         caddy/, zertifikat/)     │
+│                    │   └─ Kind: uvicorn 127.0.0.1:8000│
+│                    ├─ data/ (einsaetze/, models/)    │
 │                    └─ Kabel ── NAS (Einsatzablage)    │
 └─────────────────────────────────────────────────────┘
          ┆ optional: WireGuard-VPN für Melder außer WLAN-Reichweite
 ```
 
-**HTTPS ist Pflicht**, weil Browser das Mikrofon nur in sicheren Kontexten freigeben (Ausnahme `localhost`). Der
-ELW-Rechner nutzt genau diese Ausnahme: „Im Browser öffnen“ geht immer auf `http://localhost:8000`, ohne Caddy und
-ohne Zertifikat. `Secure`-Cookies gelten dort auch ohne HTTPS. Die Links in den QR-Codes kommen weiter aus
-`MELDI_ADRESSE`, zeigen also auf die Adresse für die Handys.
+**HTTPS ist Pflicht für die Handys**, weil Browser das Mikrofon nur in sicheren Kontexten freigeben (Ausnahme
+`localhost`). Meldi selbst spricht nur HTTP. HTTPS liefert ein Reverse Proxy, den der Betreiber selbst wählt und
+einrichtet (Anforderungen: `site/doku/eigener-proxy.md`, Beispiel `deploy/beispiele/nginx.conf`). Der ELW-Rechner nutzt
+die Ausnahme: „Im Browser öffnen“ geht immer auf `http://localhost:8000`, ohne Proxy und ohne Zertifikat.
+`Secure`-Cookies gelten dort auch ohne HTTPS. Die Links in den QR-Codes kommen aus `MELDI_ADRESSE`, also aus dem Feld
+„Adresse für Handys“ im Startfenster (gespeichert in `einstellungen.json`).
 
 | Frage | Empfehlung | Details |
 |---|---|---|
 | Wie erreichen die Handys den ELW? | PoC: ELW-WLAN. Größere Einsatzstellen: WireGuard-VPN. **Kein offener Port** (Mobilfunk meist ohne feste/öffentliche IP; sonst Daten offen im Internet). | [betrieb.md](betrieb.md#netzwerk) |
-| Woher kommt das Zertifikat? | Wahl im Startfenster (`starter/verbindung.py`, gemerkt in `data/einstellungen.json`). „deSEC“: `meldi.<name>.dedyn.io` + Let's Encrypt per DNS-Challenge, geholt von `lego` (keine Installation auf den Handys, E15). „Lokal“ und Rückfall: lokale CA (`tls internal`) in `data/caddy/`, Root einmal je Handy über den Zertifikat-QR (E16). | [betrieb.md](betrieb.md#https-zertifikat) |
-
-**Lokale CA** (`deploy/Caddyfile`, Verbindung „Lokal“ und Rückfall):
-
-- `storage file_system {$MELDI_CADDY_DIR}` (`data/caddy/`) in beiden Caddyfiles und `skip_install_trust`. Die CA
-  hängt so nicht am Benutzerprofil und bleibt über Updates und Benutzer gleich. Eine CA am alten Ort (`%AppData%\Caddy`,
-  `$XDG_DATA_HOME/caddy`, `~/.local/share/caddy`) übernimmt das Startfenster einmalig (`verbindung.uebernimm_alte_ca`, Marke in `data/einstellungen.json`, damit ein
-  gelöschtes `data/caddy/` eine neue CA bekommt).
-- Per HTTP leitet Caddy nur `/zertifikat*` an den Server, alles andere per `308` auf HTTPS. `GET /zertifikat` ist eine
-  Anleitung mit Fingerabdruck, `GET /zertifikat/meldi-root.crt` die Datei aus `MELDI_CA_ROOT`. Beide ohne Anmeldung, der
-  Server liest nur diese eine Datei. Ohne `MELDI_CA_ROOT` (deSEC aktiv) `404`.
-
-**Zertifikat über deSEC** (`starter/zertifikat.py`, Verbindung „deSEC“, nur mit `zertifikat.json`):
-
-| Datei | Inhalt |
-|---|---|
-| `deploy/caddy/`, `deploy/bin/caddy(.exe)` | Meldis eigener Caddy: Go-Modul (`main.go`, `go.mod`, `go.sum`) mit dem offiziellen Caddy und dem deSEC-Modul `caddy-dns/desec`. Gebaut mit `tools/caddy_bauen.py`, in CI vom Job `Caddy-Build` geprüft, Updates über Dependabot (`gomod`). Kein Download mit Prüfsumme in `WERKZEUGE`, dafür `go.sum` und `go mod verify`. Der Bau schreibt die Lizenztexte aller eingebundenen Go-Module und von Go nach `deploy/bin/caddy-lizenzen-windows.txt`, das Paket legt sie als `lizenzen/caddy-lizenzen.txt` bei (fehlt einem Modul die Lizenzdatei, bricht der Bau ab) |
-| `deploy/bin/lego.exe` | lego v5.7.0 (MIT), offizielles Release mit Prüfsumme in `WERKZEUGE` (`tools/paket.py`), Lizenz unter `lizenzen/lego-LICENSE.txt` |
-| `deploy/Caddyfile.zertifikat` | Seite `https://{$MELDI_HOST}` mit `tls {$MELDI_TLS_CERT} {$MELDI_TLS_KEY}`. Teil ab `encode` gleich wie in `deploy/Caddyfile` |
-| `<MELDI_DATA_DIR>/zertifikat.json` | `namen` (der erste ist der WLAN-Name), `desec_token`, optional `email` und `server`. Von Hand angelegt, überlebt Updates |
-| `<MELDI_DATA_DIR>/zertifikat/` | von lego: `accounts/` (ACME-Konto), `certificates/meldi.crt` (mit Zwischenzertifikat) und `meldi.key` |
-| `<MELDI_DATA_DIR>/logs/lego.log` | Ausgabe von lego |
-
-Ablauf beim Start eines Einsatzes:
-
-- Bei „Lokal“ läuft `zertifikat.beim_start` gar nicht. Ohne oder mit fehlerhafter `zertifikat.json` ist „deSEC“ nicht
-  wählbar.
-- `lego --log.format text run --accept-tos --path <data>/zertifikat --dns desec --cert.name meldi --domains <name> …
-  [--email …] [--server …] --force-cert-domains --no-random-sleep --renew-days 30`, Token als `DESEC_TOKEN`.
-  `--force-cert-domains` stellt bei geänderter Namensliste neu aus, ARI bleibt an.
-- Ohne brauchbares Zertifikat (fehlt, abgelaufen, erster Name fehlt, Staging ohne Staging-Server) läuft lego vor dem
-  Start von Caddy, höchstens 180 s und abbrechbar („Ohne Zertifikat starten“, Schließen). Liegt schon ein Zertifikat
-  da, mit `--renew-force`. Klappt es nicht, startet Caddy mit der lokalen CA. lego läuft unter Windows wie Server und
-  Caddy in einem Job-Objekt, `DESEC_PROPAGATION_TIMEOUT=90` liegt klar unter jeder Zeitgrenze.
-- Mit brauchbarem Zertifikat startet Caddy sofort mit `Caddyfile.zertifikat`. Bei höchstens 30 Tagen Rest oder
-  geänderter Namensliste erneuert lego danach im Hintergrund. Weil Caddy Datei-Zertifikate nur beim Start liest,
-  startet das Startfenster Caddy nach einer Erneuerung neu (Zeitgrenze 600 s). Im laufenden Einsatz erneuert es nur
-  bei höchstens 7 Tagen Rest, höchstens einmal am Tag. Sonst startet lego gar nicht.
-- Caddy bekommt `MELDI_HOST` (erster Name, auch gegen ein gesetztes `MELDI_HOST`), `MELDI_TLS_CERT` und `MELDI_TLS_KEY`
-  (mit Schrägstrichen). `MELDI_ADRESSE` für die QR-Links wird `https://<erster Name>`.
-- Anzeige im Startfenster, im Takt neu bewertet: Gültigkeit, rot nach Ablauf, gelbe Hinweise unter 14 Tagen Rest, bei
-  einem Staging-Zertifikat, bei einem Namen, der am ELW-Rechner nicht auf eine eigene Adresse oder `127.x` auflöst
-  (Prüfung höchstens 3 s), und bei einem Zertifikat älter als 120 Tage (deSEC löscht Namen nach sechs Monaten ohne
-  Änderung).
+| Woher kommt das Zertifikat? | Vom Reverse Proxy des Betreibers, Meldi kennt keins. Die Adresse des Proxys steht im Startfenster. | [betrieb.md](betrieb.md#reverse-proxy) |
 
 ---
 
@@ -644,7 +591,7 @@ Ablauf beim Start eines Einsatzes:
 | E4 | **faster-whisper `large-v3-turbo`, int8, CPU** | Mit echter Stimme deutlich genauer als kleinere Modelle, ~3 s pro Meldung bei 8 Threads (siehe Messung) | Kleinere Whisper-Modelle (mehr Fehler), `large-v3` (nicht genauer, 50 % langsamer), andere Engines (schwächer bei Fachbegriffen) |
 | E5 | **Python/FastAPI + SQLite** | Whisper-Ökosystem in Python; SQLite ohne Serverbetrieb, eine Datei, WAL reicht für einen ELW | PostgreSQL (Betriebsaufwand), Node-Backend (Whisper-Anbindung umständlich) |
 | E6 | **Kein Docker**, Start über das Startfenster | Office-PC mit Windows; der Server soll genau so lange laufen, wie das Fenster offen ist | Docker Compose; Windows-Dienste (laufen ohne Fenster weiter) |
-| E7 | **Caddy** als TLS-Proxy | Eine Datei, lokale CA eingebaut, nimmt ein Zertifikat auch als Datei (E15), läuft unter Windows | nginx (Zertifikatsverwaltung manuell), TLS in uvicorn |
+| E7 | **Reverse Proxy des Betreibers** für TLS (früher Meldis eigener Caddy, überholt durch `plan-nur-http.md`) | Meldi spricht nur HTTP. Wer HTTPS betreibt, wählt Proxy, Zertifikat und Namen selbst; das Repository gibt keinen Weg vor | Eigener Caddy mit lokaler CA oder deSEC (Pflegeaufwand für Go, CA, lego, Zertifikate), TLS in uvicorn |
 | E8 | **Vue 3 ohne UI-Framework** | Kleine Bundles für Handys, keine externen Ressourcen, wenig Abhängigkeiten | React/Komponentenbibliotheken |
 | E9 | **Serverzeit maßgeblich**, Handyzeit informativ | Handyuhren weichen ab; eine Zeitquelle für die Dokumentation | Handyzeit als Erfassungszeit |
 | E10 | **Audit append-only** statt Überschreiben | Nachvollziehbarkeit: jede Änderung mit alt/neu und Name | Nur „zuletzt geändert“ |
@@ -652,9 +599,9 @@ Ablauf beim Start eines Einsatzes:
 | E12 | **Datenbank lokal, Ablage auf der NAS** | SQLite im WAL-Modus braucht ein lokales Laufwerk; die lesbare Einsatzakte gehört auf die NAS | Datenbank auf der NAS |
 | E13 | **Ablage ohne Puffer** | Die NAS steht per Kabel neben dem Rechner; bei Ausfall wird ein lokaler Einsatz geöffnet | Erst lokal sichern, dann auf die NAS übertragen |
 | E14 | **Zugang per QR-Code je Einsatz und Rolle** | Nichts zu merken oder zu verwalten, Codes verfallen mit dem Einsatz, das ELW gibt sie aus und kann sie ersetzen. Funktioniert ohne Benutzerliste auch mit Kräften anderer Wehren | PIN je Benutzer (bis Phase 4, Benutzerverwaltung nötig), freie Rollenwahl ohne Prüfung (Phase 5) |
-| E15 | **lego mit Datei-Zertifikat** statt Caddy-Build mit DNS-Modul | Das offizielle Caddy-Release enthält kein deSEC-Modul. Ein eigenes Build mit `xcaddy` bräuchte Go und ließe sich nicht als offizielles Release mit fester Prüfsumme in `WERKZEUGE` halten. lego (Provider `desec`) kommt wie Caddy und uv als offizielles Release mit Prüfsumme ins Paket. Nur lego sieht den deSEC-Token. Preis: Caddy liest Datei-Zertifikate nur beim Start, nach einer Erneuerung startet das Startfenster Caddy neu | Caddy mit DNS-Modul (`xcaddy` oder Download mit Plugin von caddyserver.com), Challenge per `http-01`/`tls-alpn-01` (offener Port, im ELW-WLAN von außen nicht erreichbar) |
-| E16 | **Verbindungsart im Startfenster, ELW-Rechner über `localhost`** | Ohne Internet bleibt nur die lokale CA. Damit sie nicht lästig ist: CA im Datenordner statt im Benutzerprofil (sonst je Benutzer, Rechner oder Startart eine neue CA mit gleichem Namen, Firefox meldet dann `SEC_ERROR_BAD_SIGNATURE`), Root per QR-Code auf die Handys, der ELW-Rechner braucht über `localhost` gar keins | Reines HTTP für die Handys (kein Mikrofon, kein Service Worker, Klartext im WLAN), `https://localhost` am ELW-Rechner mit `hosts`-Eintrag |
-| E17 | **Modelle lädt nur das Startfenster, nur auf Klick** | Der Betreiber wählt das Modell und lädt es bei der Einrichtung, ohne Kommandozeile. Erlaubt sind nur `huggingface.co` (Modelle, gepinnte Revision, SHA-256 geprüft) und der Paketindex aus `uv.lock`, ohne Telemetrie, ohne automatischen Download und ohne Update-Prüfung. Der Download läuft als Kindprozess (`meldi modell laden`, Job-Objekt wie Server und Caddy), Server und Frontend bleiben ohne externe Requests (`HF_HUB_OFFLINE=1`). Vorgabe ist Cohere 2.0 Nano, ein Wechsel geschieht über „Server beenden“ und Neustart | Download im Installer (keine Wahl, kein Klick), Offline-Zusatzpaket per USB-Stick, automatische Updates der Modelle |
+| E15 | *Überholt durch `plan-nur-http.md` (Meldi spricht nur HTTP, HTTPS macht der Reverse Proxy), nur als Verlauf.* **lego mit Datei-Zertifikat** statt Caddy-Build mit DNS-Modul | Das offizielle Caddy-Release enthält kein deSEC-Modul. Ein eigenes Build mit `xcaddy` bräuchte Go und ließe sich nicht als offizielles Release mit fester Prüfsumme in `WERKZEUGE` halten. lego (Provider `desec`) kommt wie Caddy und uv als offizielles Release mit Prüfsumme ins Paket. Nur lego sieht den deSEC-Token. Preis: Caddy liest Datei-Zertifikate nur beim Start, nach einer Erneuerung startet das Startfenster Caddy neu | Caddy mit DNS-Modul (`xcaddy` oder Download mit Plugin von caddyserver.com), Challenge per `http-01`/`tls-alpn-01` (offener Port, im ELW-WLAN von außen nicht erreichbar) |
+| E16 | *Überholt durch `plan-nur-http.md` (Meldi spricht nur HTTP, HTTPS macht der Reverse Proxy), nur als Verlauf.* **Verbindungsart im Startfenster, ELW-Rechner über `localhost`** | Ohne Internet bleibt nur die lokale CA. Damit sie nicht lästig ist: CA im Datenordner statt im Benutzerprofil (sonst je Benutzer, Rechner oder Startart eine neue CA mit gleichem Namen, Firefox meldet dann `SEC_ERROR_BAD_SIGNATURE`), Root per QR-Code auf die Handys, der ELW-Rechner braucht über `localhost` gar keins | Reines HTTP für die Handys (kein Mikrofon, kein Service Worker, Klartext im WLAN), `https://localhost` am ELW-Rechner mit `hosts`-Eintrag |
+| E17 | **Modelle lädt nur das Startfenster, nur auf Klick** | Der Betreiber wählt das Modell und lädt es bei der Einrichtung, ohne Kommandozeile. Erlaubt sind nur `huggingface.co` (Modelle, gepinnte Revision, SHA-256 geprüft) und der Paketindex aus `uv.lock`, ohne Telemetrie, ohne automatischen Download und ohne Update-Prüfung. Der Download läuft als Kindprozess (`meldi modell laden`, Job-Objekt wie der Server), Server und Frontend bleiben ohne externe Requests (`HF_HUB_OFFLINE=1`). Vorgabe ist Cohere 2.0 Nano, ein Wechsel geschieht über „Server beenden“ und Neustart | Download im Installer (keine Wahl, kein Klick), Offline-Zusatzpaket per USB-Stick, automatische Updates der Modelle |
 
 ---
 
@@ -665,9 +612,7 @@ Ablauf beim Start eines Einsatzes:
 | Fachbegriffe/Dialekt schlecht erkannt | Melder müssen mehr tippen | Echte Aufnahmen sammeln, Vokabular erweitern, ggf. Fine-Tuning |
 | ELW-Rechner langsamer als gemessen | Wartezeit > 5 s | Auf Zielhardware messen (≥ 8 Threads); Auslastung der Spracherkennung auf der Statusseite sichtbar |
 | Ähnlich klingende Empfänger (Einsatzleitwagen ↔ Einsatzleiter) | Falscher Empfänger übernommen | Melder sieht Ergebnis vor dem Senden; Sprachregelung „ELW“; ggf. höhere Schwelle |
-| HTTPS mit Privathandys | Ohne vertrautes Zertifikat kein Mikrofon | Let's Encrypt über deSEC (E15). Schlägt das Holen fehl, Rückfall auf die lokale CA mit roter Meldung im Startfenster |
-| Zertifikat oder Name verfällt | Startet der ELW-Rechner lange nicht mit Internet, läuft das Zertifikat ab (Let's Encrypt verkürzt bis 2028 auf 45 Tage), und deSEC löscht den Namen nach sechs Monaten ohne Änderung | Erneuerung bei jedem Start ab 30 Tagen Rest, gelbe Hinweise im Startfenster, Warnmail von deSEC an ein gelesenes Funktionspostfach |
-| Einsatz ohne Internet | Die Handys lösen den Namen bei deSEC nicht auf | Lokaler DNS-Eintrag im Router, sonst offen (Roadmap) |
-| Caddy-Konfiguration und Windows-Skripte noch nicht auf Zielsystem getestet | Inbetriebnahme hakt | Test auf ELW-Rechner (Roadmap) |
+| HTTPS mit Privathandys | Ohne vertrautes Zertifikat kein Mikrofon | Liegt beim Betreiber (Reverse Proxy, E7). Ohne HTTPS zeigt die Melder-Seite „Mikrofon nur über HTTPS verfügbar“, `http://` bei der Adresse warnt gelb im Startfenster |
+| Windows-Skripte und Proxy-Anbindung noch nicht auf Zielsystem getestet | Inbetriebnahme hakt | Test auf ELW-Rechner (Roadmap) |
 | Weitergegebener QR-Code | Wer ein Foto des Codes hat, kommt bis zum Einsatzende hinein; Namen sind nicht geprüft | Kurzanleitung: nicht per Messenger, Ausdrucke vernichten. ELW prüft „Angemeldet“ und ersetzt den Code bei Verdacht |
 | Gelöschter Einsatzordner | Audio und Fotos verloren, Texte neu schreibbar | NAS-Rechte, Snapshots, Warnung im Startfenster, Neuaufbau |

@@ -15,7 +15,7 @@ from app.starter import farben, modelle
 from app.starter import prozesse as p
 from app.starter.modelle import Zustand
 from app.starter.ordner import Startauftrag
-from app.starter.verbindung import Verbindung
+from app.starter.proxy import EigenerProxy
 from app.stt import katalog
 from app.stt.base import Faehigkeiten
 
@@ -58,11 +58,11 @@ def test_ohne_gespeicherte_wahl_gilt_die_vorgabe(tmp_path):
 
 
 def test_wahl_speichern_und_lesen_laesst_andere_schluessel_stehen(tmp_path):
-    (tmp_path / "einstellungen.json").write_text(json.dumps({"verbindung": "desec", "adresse": "x"}), encoding="utf-8")
+    (tmp_path / "einstellungen.json").write_text(json.dumps({"port": 9000, "adresse": "x"}), encoding="utf-8")
     modelle.speichere_wahl(tmp_path, "whisper-turbo")
     assert modelle.lade_wahl(tmp_path) == "whisper-turbo"
     daten = json.loads((tmp_path / "einstellungen.json").read_text(encoding="utf-8"))
-    assert daten == {"verbindung": "desec", "adresse": "x", "modell": "whisper-turbo"}
+    assert daten == {"port": 9000, "adresse": "x", "modell": "whisper-turbo"}
     assert not list(tmp_path.glob(".einstellungen.json.*"))  # atomar geschrieben, kein Rest
 
 
@@ -158,9 +158,9 @@ def test_ladebefehl_nutzt_den_interpreter_und_die_cli():
     assert modelle.ladebefehl("x")[0] == sys.executable
 
 
-def test_ladeumgebung_ohne_offline_ohne_telemetrie_ohne_desec_token(tmp_path):
-    u = modelle.ladeumgebung(tmp_path, {"HF_HUB_OFFLINE": "1", "DESEC_TOKEN": "geheim", "PATH": "x"})
-    assert "HF_HUB_OFFLINE" not in u and "DESEC_TOKEN" not in u and u["PATH"] == "x"
+def test_ladeumgebung_ohne_offline_ohne_telemetrie(tmp_path):
+    u = modelle.ladeumgebung(tmp_path, {"HF_HUB_OFFLINE": "1", "PATH": "x"})
+    assert "HF_HUB_OFFLINE" not in u and u["PATH"] == "x"
     assert u["HF_HUB_DISABLE_TELEMETRY"] == "1" and u["MELDI_STT_MODEL_DIR"] == str(tmp_path / "models")
 
 
@@ -437,9 +437,8 @@ def test_betriebsansicht_nennt_den_modellnamen(tmp_path):
     try:
         ansicht.auftrag = Startauftrag(KENNUNG, "Brand", tmp_path / "ablage")
         ansicht.dienste = SimpleNamespace(
-            server=SimpleNamespace(laeuft=True, exitcode=None, logdatei="server.log"), caddy=None, caddy_fehler=None,
-            caddy_laeuft=False, abgestuerzt=False, adresse="https://192.168.8.10/", host="192.168.8.10", token="t",
-            zertifikat=None, erneuerung_noetig=lambda: False, verbindung=Verbindung.LOKAL, ca_root=None, proxy=None,
+            server=SimpleNamespace(laeuft=True, exitcode=None, logdatei="server.log"), abgestuerzt=False,
+            adresse="https://192.168.8.10/", token="t", proxy=EigenerProxy("https://192.168.8.10"),
         )
         ansicht.zeige_betrieb()
         ansicht._wird_beendet = True

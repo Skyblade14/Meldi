@@ -14,8 +14,8 @@ from enum import StrEnum
 from pathlib import Path
 
 from app.config import BACKEND_DIR
-from app.starter import job, zertifikat
-from app.starter import verbindung as verb
+from app.starter import job
+from app.starter.einstellungen import lese_einstellungen, schreibe_einstellung
 from app.stt import katalog, laden
 from app.stt.katalog import Modell
 
@@ -38,14 +38,14 @@ class Zustand(StrEnum):
 
 def lade_wahl(data_dir: Path) -> str:
     """Die gespeicherte Kennung. Fehlt sie oder ist sie unbekannt, gilt die Vorgabe."""
-    kennung = verb.lese_einstellungen(data_dir).get(SCHLUESSEL)
+    kennung = lese_einstellungen(data_dir).get(SCHLUESSEL)
     return kennung if isinstance(kennung, str) and katalog.finde(kennung) is not None else katalog.VORGABE
 
 
 def speichere_wahl(data_dir: Path, kennung: str) -> None:
     if katalog.finde(kennung) is None:
         raise ValueError(f"Unbekanntes Modell {kennung!r}")
-    verb._schreibe_einstellung(data_dir, **{SCHLUESSEL: kennung})
+    schreibe_einstellung(data_dir, **{SCHLUESSEL: kennung})
 
 
 def auswahl_namen() -> dict[str, str]:
@@ -164,7 +164,6 @@ def ladeumgebung(data_dir: Path, basis: dict[str, str] | None = None) -> dict[st
     """Anders als beim Server ohne `HF_HUB_OFFLINE`: Nur dieser Kindprozess darf ins Netz, ohne Telemetrie."""
     umgebung = dict(os.environ if basis is None else basis)
     umgebung.pop("HF_HUB_OFFLINE", None)
-    umgebung.pop(zertifikat.TOKEN_VARIABLE, None)  # der deSEC-Token gehört nur zu lego
     umgebung.update({
         "MELDI_STT_MODEL_DIR": str(data_dir / "models"),
         "HF_HUB_DISABLE_TELEMETRY": "1",
@@ -194,7 +193,7 @@ class Ladevorgang:
             stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace",
             creationflags=subprocess.CREATE_NO_WINDOW if WINDOWS else 0,
         )
-        if WINDOWS:  # Wie bei Server und Caddy: Der Download endet mit dem Fenster, auch bei einem Absturz.
+        if WINDOWS:  # Wie beim Server: Der Download endet mit dem Fenster, auch bei einem Absturz.
             try:
                 self._job = job.Job(self._prozess)
             except OSError:

@@ -21,7 +21,6 @@ const zeige = async () => {
 describe("Zugang.vue", () => {
   beforeEach(() => {
     vi.restoreAllMocks();
-    vi.spyOn(api, "zertifikat").mockResolvedValue(null);
   });
 
   it("zeigt die Codes mit Drucken, wenn es eine Adresse gibt", async () => {

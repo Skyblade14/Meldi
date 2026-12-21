@@ -1,9 +1,5 @@
-import hashlib
-import re
 from datetime import UTC, datetime, timedelta
 
-import pytest
-from cryptography.hazmat.primitives import serialization
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
@@ -11,7 +7,7 @@ from app.config import get_settings
 from app.db import new_session
 from app.main import create_app
 from app.models import Anmeldung, Einsatz, Nachricht, Status
-from app.services import ca, message_service
+from app.services import message_service
 from tests.conftest import login_daten
 
 
@@ -438,133 +434,6 @@ def test_service_worker_wird_ohne_cache_und_als_javascript_ausgeliefert(db_url, 
         assert r.headers["cache-control"] == "no-cache"
         assert "service-worker-allowed" not in r.headers  # Gültigkeitsbereich /melder/ ergibt sich aus dem Pfad
         assert "cache-control" not in c.get("/melder/").headers
-
-
-# --- Root-Zertifikat der lokalen CA (/zertifikat) ---
-
-
-def _fingerabdruck(zertifikat) -> str:
-    digest = hashlib.sha256(zertifikat.public_bytes(serialization.Encoding.DER)).hexdigest().upper()
-    return ":".join(digest[i : i + 2] for i in range(0, 64, 2))
-
-
-def test_zertifikatsseite_ohne_anmeldung_mit_fingerabdruck(app, ca_root):
-    _, zertifikat = ca_root
-    with TestClient(app) as c:
-        r = c.get("/zertifikat")
-    assert r.status_code == 200
-    assert r.headers["content-type"].startswith("text/html")
-    assert _fingerabdruck(zertifikat) in r.text
-    assert re.fullmatch(r"([0-9A-F]{2}:){31}[0-9A-F]{2}", re.search(r"fingerabdruck\">([^<]+)<", r.text).group(1))
-    assert "/zertifikat/meldi-root.crt" in r.text
-    assert "<script" not in r.text.lower()
-    # Nur eigene Adressen: Die CSP erlaubt nichts anderes, und die Seite lädt nichts nach
-    assert not re.findall(r"(?:https?:)?//[^\s\"'<>]+", r.text)
-    assert "default-src 'self'" in r.headers["content-security-policy"]
-    assert r.headers["x-content-type-options"] == "nosniff"
-
-
-def test_zertifikatsdatei_ist_die_konfigurierte_datei(app, ca_root):
-    pfad, _ = ca_root
-    with TestClient(app) as c:
-        r = c.get("/zertifikat/meldi-root.crt")
-    assert r.status_code == 200
-    assert r.content == pfad.read_bytes()
-    assert r.headers["content-type"] == "application/x-x509-ca-cert"
-    assert r.headers["content-disposition"] == 'attachment; filename="meldi-root.crt"'
-    assert b"PRIVATE KEY" not in r.content
-
-
-def test_zertifikat_wird_bei_jeder_anfrage_neu_gelesen(app, ca_root):
-    pfad, zertifikat = ca_root
-    daten = pfad.read_bytes()
-    pfad.unlink()  # Caddy legt die Datei erst nach dem Serverstart an
-    with TestClient(app) as c:
-        assert c.get("/zertifikat").status_code == 404
-        pfad.write_bytes(daten)
-        assert _fingerabdruck(zertifikat) in c.get("/zertifikat").text
-
-
-def test_zertifikat_ohne_ca_root_ist_404(app):
-    with TestClient(app) as c:
-        for pfad in ("/zertifikat", "/zertifikat/meldi-root.crt"):
-            r = c.get(pfad)
-            assert r.status_code == 404 and r.json()["detail"] == "Kein lokales Zertifikat. Meldi läuft mit deSEC."
-
-
-def test_zertifikat_ohne_datei_ist_404(app, ca_root):
-    pfad, _ = ca_root
-    pfad.unlink()
-    with TestClient(app) as c:
-        for url in ("/zertifikat", "/zertifikat/meldi-root.crt"):
-            r = c.get(url)
-            assert r.status_code == 404 and r.json()["detail"] == "Zertifikat noch nicht erzeugt."
-
-
-def test_elw_bekommt_zertifikat_link_und_qr_code(ca_root, elw, monkeypatch):
-    """Die ELW-Ansicht zeigt den Code unter »Zugang«. Er führt per HTTP auf die Zertifikatsseite, nie mit Zugangscode."""
-    _, zertifikat = ca_root
-    monkeypatch.setenv("MELDI_ADRESSE", "https://192.168.8.10/")
-    get_settings.cache_clear()
-    r = elw.get("/api/zugang/zertifikat")
-    assert r.status_code == 200
-    assert r.json() == {"link": "http://192.168.8.10/zertifikat", "fingerabdruck": _fingerabdruck(zertifikat)}
-    assert r.headers["cache-control"] == "no-store"
-    qr = elw.get("/api/zugang/zertifikat/qr.svg")
-    assert qr.status_code == 200 and qr.headers["content-type"] == "image/svg+xml"
-    assert qr.text.startswith("<svg") and "<script" not in qr.text
-    assert qr.text != elw.get("/api/zugang/melder/qr.svg").text
-
-
-def test_zertifikat_zugang_bevor_caddy_es_erzeugt_hat(ca_root, elw):
-    pfad, _ = ca_root
-    pfad.unlink()
-    assert elw.get("/api/zugang/zertifikat").json() == {"link": "http://testserver/zertifikat", "fingerabdruck": None}
-    assert elw.get("/api/zugang/zertifikat/qr.svg").status_code == 200  # der Link steht schon fest
-
-
-def test_bei_desec_gibt_es_keinen_zertifikat_code(elw):
-    r = elw.get("/api/zugang/zertifikat")
-    assert r.status_code == 200 and r.json() is None
-    assert elw.get("/api/zugang/zertifikat/qr.svg").status_code == 404
-
-
-@pytest.mark.parametrize(
-    ("basis", "link"),
-    [
-        ("https://192.168.8.10", "http://192.168.8.10/zertifikat"),
-        ("https://meldi.example:8443/", "http://meldi.example/zertifikat"),  # Caddy gibt die Seite nur auf Port 80 frei
-        ("https://[fd00::10]", "http://[fd00::10]/zertifikat"),
-    ],
-)
-def test_zertifikat_link_ohne_port(basis, link):
-    assert ca.anleitung_link(basis) == link
-
-
-def test_zertifikat_liefert_nie_etwas_anderes_als_ein_zertifikat(app, ca_root, monkeypatch):
-    """Zeigt MELDI_CA_ROOT versehentlich auf den Schlüssel oder ein Verzeichnis, kommt nichts heraus."""
-    pfad, _ = ca_root
-    for ziel in (pfad.with_name("root.key"), pfad.parent):
-        monkeypatch.setenv("MELDI_CA_ROOT", str(ziel))
-        get_settings.cache_clear()
-        with TestClient(app) as c:
-            for url in ("/zertifikat", "/zertifikat/meldi-root.crt"):
-                r = c.get(url)
-                assert r.status_code == 404 and b"PRIVATE KEY" not in r.content
-
-
-@pytest.mark.parametrize(
-    "url",
-    ["/zertifikat/root.key", "/zertifikat/%2e%2e/root.key", "/zertifikat/%2E%2E/root.key", "/zertifikat/.%2e/root.key",
-     "/zertifikat/meldi-root.crt/root.key", "/zertifikat/..%2froot.key", "/zertifikat/%2e%2e%2froot.key",
-     "/zertifikat/%2Froot.key"],
-)
-def test_zertifikat_pfadanhaenge_liefern_den_schluessel_nie(app, ca_root, url):
-    # Ein wörtliches `..` normalisiert schon der Client zu `/root.key`. Kodiert kommt es als `..` beim Server an.
-    with TestClient(app) as c:
-        r = c.get(url)
-    assert r.status_code == 404
-    assert b"PRIVATE KEY" not in r.content
 
 
 # --- Proxy-Header: Meldi hinter einem Reverse Proxy ---

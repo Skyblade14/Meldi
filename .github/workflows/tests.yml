@@ -46,36 +46,6 @@ jobs:
       - name: Dateien und Adressen
         run: python3 tools/leak_check.py
 
-  caddy-build:
-    # Pflichtprüfung im Ruleset, deshalb ohne paths-Filter und ohne Bedingung auf den Dateien: Sonst bliebe ein PR, der
-    # ihn nicht auslöst, für immer „ausstehend“. Dependabot-PRs für deploy/caddy laufen so immer durch einen echten Build.
-    name: Caddy-Build
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          # Die go-Zeile in go.mod ist nur die Mindestversion. Gebaut wird mit dem neuesten Patch der Linie (Sicherheits-
-          # korrekturen der Standardbibliothek stecken im Programm), die Linie hebt man von Hand mit go.mod an.
-          go-version: "1.26.x"
-          check-latest: true
-          cache-dependency-path: deploy/caddy/go.sum
-
-      - name: Prüfsummen der Abhängigkeiten
-        working-directory: deploy/caddy
-        run: go mod verify
-
-      - name: Linux bauen, deSEC-Modul und beide Caddyfiles prüfen
-        run: python3 tools/caddy_bauen.py --ziel linux --validiere
-
-      - name: Windows bauen und deSEC-Modul im Programm prüfen
-        run: python3 tools/caddy_bauen.py --ziel windows
-
   regression:
     name: Regression (${{ matrix.os }})
     # Branches dieses Repositorys laufen schon über push, sonst liefe alles doppelt.

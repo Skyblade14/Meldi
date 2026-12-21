@@ -43,13 +43,9 @@ MATRIX: dict[tuple[str, str], set[str]] = {
     ("POST", "/api/speech/transcribe"): MELDEN,
     ("GET", "/api/technik"): ELW,
     ("POST", "/api/uploads/foto"): MELDEN,
-    ("GET", "/zertifikat"): ALLE,  # öffentlich: das Handy hat vor der Installation weder Zertifikat noch Anmeldung
-    ("GET", "/zertifikat/meldi-root.crt"): ALLE,
     ("GET", "/api/zugang"): MELDEN,
     ("GET", "/api/zugang/{rolle}/qr.svg"): MELDEN,  # mit rolle=melder, die übrigen Codes zeigt nur das ELW
     ("POST", "/api/zugang/{rolle}/ersetzen"): ELW,
-    ("GET", "/api/zugang/zertifikat"): ELW,  # zum Ausdrucken, die Handys laden das Zertifikat über /zertifikat
-    ("GET", "/api/zugang/zertifikat/qr.svg"): ELW,
 }
 # Passen nicht ins Rollenschema: nur mit dem Token des Startfensters, sonst 404 (test_zugang.py).
 NUR_STARTER = {("GET", "/api/zugang/starter")}
@@ -103,6 +99,18 @@ def test_rechtematrix(client_als, nachricht_id, methode, pfad, rolle):
 def test_nur_starter_ohne_token_unsichtbar(client_als, rolle):
     for methode, pfad in NUR_STARTER:
         assert client_als(rolle).request(methode, pfad).status_code == 404
+
+
+@pytest.mark.parametrize("rolle", sorted(ALLE))
+@pytest.mark.parametrize("pfad", ["/zertifikat", "/zertifikat/meldi-root.crt", "/api/zugang/zertifikat", "/api/zugang/zertifikat/qr.svg"])
+def test_keine_zertifikatsseite_mehr(client_als, rolle, pfad):
+    """Meldi verteilt kein Root-Zertifikat mehr: HTTPS macht ein Reverse Proxy, die Handys brauchen nichts zu installieren."""
+    r = client_als(rolle).get(pfad)
+    if pfad.startswith("/api/"):
+        assert r.status_code in (401, 403, 404, 422)
+    else:
+        assert r.status_code == 404
+    assert b"Zertifikat laden" not in r.content and b"BEGIN CERTIFICATE" not in r.content
 
 
 @pytest.mark.parametrize("code_rolle", ["elw", "beobachter"])

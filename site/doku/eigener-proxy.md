@@ -1,8 +1,9 @@
 # Eigener Reverse Proxy
 
-Meldi bringt einen HTTPS-Vorbau mit (Caddy mit Zertifikat über deSEC oder einer lokalen Zertifizierungsstelle, siehe
-[Betrieb und Installation](../../docs/betrieb.md)). Wer schon einen Proxy betreibt, etwa Caddy, nginx, Traefik oder den Proxy einer
-NAS, kann Meldi ohne den Vorbau betreiben. Dann übernimmt dieser Proxy TLS.
+Meldi spricht nur HTTP. HTTPS für die Handys macht ein Reverse Proxy, den du selbst wählst und einrichtest, etwa
+Caddy, nginx, Traefik oder der Proxy einer NAS. Meldi liefert dafür kein Zertifikat und keinen eigenen Proxy mit. Ohne
+HTTPS gibt es auf den Handys kein Mikrofon, und die Sitzung kommt nicht zustande. Am ELW-Rechner selbst geht
+`http://localhost:8000` ohne Proxy.
 
 ## Schnittstelle
 
@@ -18,27 +19,16 @@ Ein Beispiel für nginx liegt unter [`deploy/beispiele/nginx.conf`](../../deploy
 reicht Host-Header und Forwarded-Header in der Grundeinstellung ebenfalls weiter. Das Upload-Limit ist dort gesondert
 einzustellen.
 
-## Wann läuft Meldi ohne Vorbau?
-
-Meldi startet den mitgelieferten Vorbau (Caddy) immer dann, wenn es ihn findet: als `deploy/bin/caddy.exe` bzw.
-`deploy/bin/caddy` im Meldi-Ordner oder als `caddy` im `PATH`. Nur wenn beides fehlt, läuft Meldi ohne Vorbau und gelten
-die Einstellungen unten.
-
-!!! warning "Ein eigener Caddy im PATH"
-    Liegt auf dem ELW-Rechner ein eigener Caddy im `PATH`, startet Meldi **diesen** mit seiner eigenen Konfiguration und
-    nicht den Betrieb ohne Vorbau. Das Paket „nur-http“ ohne mitgelieferten Caddy gibt es noch nicht. Bis dahin lässt sich
-    der eigene Caddy nur auf einem anderen Gerät betreiben, auf dem Meldi nicht läuft.
-
 ## Einstellungen
 
-Ohne den mitgelieferten Vorbau liest Meldi die Einstellungen aus `data/einstellungen.json` im Datenordner. Die Datei
-ist optional, es gelten dann die Vorgaben. Ist die Datei nicht lesbar oder kein JSON, gelten ebenfalls die Vorgaben.
+Meldi liest die Einstellungen aus `data/einstellungen.json` im Datenordner. Die Datei
+ist optional, es gelten dann die Vorgaben. Ist die Datei nicht lesbar oder kein JSON, gelten ebenfalls die Vorgaben. Das Startfenster ersetzt eine solche Datei beim Start durch `{"adresse": …}`, von Hand gesetzte Schlüssel gehen dabei verloren.
 Ein einzelner unbrauchbarer Wert dagegen bricht den Start ab. Das Startfenster nennt dann den Schlüssel und was
-erwartet wird. Mit dem Vorbau werden alle Schlüssel hier ignoriert.
+erwartet wird.
 
 | Schlüssel | Bedeutung | Vorgabe |
 |---|---|---|
-| `adresse` | Öffentliche Adresse, unter der die Handys Meldi erreichen, z. B. `https://meldi.example.org`. Ohne Pfad und ohne Benutzerangaben, ein Port ist erlaubt. Fehlt sie, zeigt das Startfenster einen gelben Hinweis, und Meldi gibt keine QR-Codes aus: Auch die Seite „Zugang“ im ELW zeigt dann statt der Codes einen Hinweis und nichts zum Drucken, „Code ersetzen“ geht weiter. Die Links zeigten sonst auf `localhost` und taugten für Handys nicht. Mit `http://` gibt es einen gelben Hinweis: Handys bekommen darüber keine Sitzung. | keine |
+| `adresse` | Öffentliche Adresse, unter der die Handys Meldi erreichen, z. B. `https://meldi.beispiel.org`. Sie steht im Startfenster im Feld „Adresse für Handys“, das Fenster speichert sie hier. Ohne Pfad und ohne Benutzerangaben, ein Port ist erlaubt. Fehlt sie, zeigt das Startfenster einen gelben Hinweis, und Meldi gibt keine QR-Codes aus: Auch die Seite „Zugang“ im ELW zeigt dann statt der Codes einen Hinweis und nichts zum Drucken, „Code ersetzen“ geht weiter. Die Links zeigten sonst auf `localhost` und taugten für Handys nicht. Mit `http://` gibt es einen gelben Hinweis: Handys bekommen darüber keine Sitzung. | keine |
 | `lauschadresse` | IP-Adresse (oder `localhost`), auf der Meldi lauscht | `127.0.0.1` |
 | `port` | Port, auf dem Meldi lauscht (1 bis 65535) | `8000` |
 | `proxy_adressen` | Liste von IP-Adressen oder Netzen (CIDR, z. B. `192.168.1.0/24`), denen Meldi die `X-Forwarded-*`-Header glaubt. `*` ist nicht erlaubt, ebenso zu weite Netze: IPv4 mindestens `/8`, IPv6 mindestens `/32`. Besser nur die Adresse des Proxys eintragen. | `["127.0.0.1"]` |
@@ -57,7 +47,7 @@ Beispiel, wenn der Proxy auf einem anderen Gerät mit der Adresse `192.168.1.10`
 !!! warning "Unverschlüsselt zwischen Proxy und Meldi"
     Liegt der Proxy auf einem anderen Gerät als Meldi, läuft die Verbindung zwischen beiden unverschlüsselt. Dabei
     sind auch Zugangscodes und Aufnahmen im Klartext sichtbar. Das ist nur in einem vertrauenswürdigen Netz vertretbar.
-    Die Firewall des ELW-Rechners lässt Port 8000 nur vom Proxy zu. Der Installer öffnet den Port nicht. Dafür eine
+    Die Firewall des ELW-Rechners lässt Port 8000 nur vom Proxy zu. Der Installer öffnet keinen Port. Dafür eine
     Regel in PowerShell (als Administrator):
 
     ```powershell

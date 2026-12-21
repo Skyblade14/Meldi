@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Handytest im selben WLAN ohne Caddy (nur Linux-Entwicklungsrechner):
+# Handytest im selben WLAN ohne Proxy (nur Linux-Entwicklungsrechner):
 #   ./deploy/start-lan-test.sh            → https://<LAN-IP>:8443/melder/#z=<Code>, als QR-Code im Terminal
 # Erzeugt einmalig eine lokale CA + Serverzertifikat in data/tls/ und startet uvicorn direkt mit TLS.
-# Nicht für den Einsatz: dort läuft uvicorn nur auf 127.0.0.1 hinter Caddy (deploy/Caddyfile).
+# Nicht für den Einsatz: dort läuft uvicorn nur auf 127.0.0.1 hinter einem Reverse Proxy.
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 port="${MELDI_PORT:-8443}"

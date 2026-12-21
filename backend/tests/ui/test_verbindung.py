@@ -1,14 +1,11 @@
-"""ELW-Rechner über http://localhost:<port> ohne HTTPS und die Zertifikatsseite für Handys (docs/plan-verbindung.md).
+"""ELW-Rechner über http://localhost:<port> ohne HTTPS (docs/plan-nur-http.md).
 
 `localhost` gilt im Browser als sicherer Kontext: `Secure`-Cookies und Mikrofon funktionieren ohne Zertifikat. Der
 UI-Server lauscht auf 127.0.0.1, `localhost` löst darauf auf.
 """
 
-import hashlib
-from pathlib import Path
 
 import pytest
-from cryptography.hazmat.primitives import serialization
 from playwright.sync_api import expect
 
 from app.config import get_settings
@@ -49,20 +46,3 @@ def test_elw_ueber_localhost_mit_secure_cookie_und_websocket(server, desktop, ha
     expect(elw.get_by_role("button", name="Abmelden")).to_be_visible()
     expect(elw.get_by_test_id("verbindung")).to_have_text("● live")
     expect(elw.get_by_test_id("nachricht-zeile")).to_have_count(1)
-
-
-def test_zertifikatsseite_im_browser(ca_root, handy):
-    """Ohne Anmeldung, nur Inline-Style: Der Wächter meldet jede CSP-Verletzung und jede externe Anfrage."""
-    pfad, zertifikat = ca_root
-    digest = hashlib.sha256(zertifikat.public_bytes(serialization.Encoding.DER)).hexdigest().upper()
-    erwartet = ":".join(digest[i : i + 2] for i in range(0, 64, 2))
-    page = handy()
-    page.goto("/zertifikat")
-    expect(page.get_by_role("heading", name="Meldi-Zertifikat installieren")).to_be_visible()
-    expect(page.get_by_test_id("fingerabdruck")).to_have_text(erwartet)
-    knopf = page.get_by_role("link", name="Zertifikat laden")
-    expect(knopf).to_have_attribute("href", "/zertifikat/meldi-root.crt")
-    with page.expect_download() as download:
-        knopf.click()
-    assert download.value.suggested_filename == "meldi-root.crt"
-    assert Path(download.value.path()).read_bytes() == pfad.read_bytes()

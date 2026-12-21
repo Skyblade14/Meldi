@@ -1,5 +1,7 @@
 # Umsetzungsplan: HTTPS-Vorbau herauslösen, Caddy mit deSEC-Modul statt lego
 
+> **Überholt durch [`plan-nur-http.md`](plan-nur-http.md).** Meldi spricht nur HTTP, HTTPS macht ein Reverse Proxy des Betreibers. Caddy, deSEC, lego und die lokale CA sind entfallen. Der Plan bleibt als Verlauf.
+
 Stand: 18.12.2026 · Für die Umsetzung in einer neuen Session. Vorher `CLAUDE.md` lesen. Es gelten alle Regeln, nur die
 zum deSEC-Token ändert sich (Abschnitt 6).
 
