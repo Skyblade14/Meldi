@@ -25,12 +25,6 @@ export interface Zugang {
   erstellt_at: string;
 }
 
-/** Root-Zertifikat der lokalen CA. `fingerabdruck` fehlt, solange Caddy es noch nicht erzeugt hat. */
-export interface ZertifikatZugang {
-  link: string;
-  fingerabdruck: string | null;
-}
-
 export interface Funktion {
   id: number;
   name: string;

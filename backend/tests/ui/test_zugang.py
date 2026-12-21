@@ -90,7 +90,6 @@ def test_elw_zeigt_alle_drei_codes(elw_seite):
     for rolle in ("melder", "beobachter", "elw"):
         expect(elw_seite.get_by_test_id(f"zugang-{rolle}").get_by_role("img")).to_be_visible()
     qr_geladen(elw_seite, ".codes img")
-    expect(elw_seite.get_by_test_id("zugang-zertifikat")).to_have_count(0)  # mit deSEC braucht es keins
     elw_seite.get_by_role("button", name="Schließen").click()
     expect(elw_seite.get_by_test_id("zugang-melder")).to_have_count(0)
 
@@ -109,7 +108,6 @@ def test_ohne_oeffentliche_adresse_zeigt_zugang_nur_einen_hinweis(elw_seite, mon
     hinweis = elw_seite.get_by_test_id("zugang-ohne-adresse")
     expect(hinweis).to_contain_text("Keine öffentliche Adresse eingestellt")
     expect(hinweis).to_contain_text("einstellungen.json")
-    expect(elw_seite.get_by_test_id("zugang-zertifikat")).to_have_count(0)
     expect(elw_seite.locator(".codes img")).to_have_count(0)
     expect(elw_seite.get_by_role("button", name="Drucken")).to_have_count(0)
     expect(elw_seite.get_by_text("Kamera des Handys")).to_have_count(0)
@@ -182,28 +180,6 @@ def test_elw_druckt_einen_code(elw_seite):
     elw_seite.wait_for_function("() => window.gedruckt === 2")
     expect(blatt.locator("h1")).to_have_text("Melder")
     expect(elw_seite.get_by_test_id("druckblatt")).to_have_count(1)
-
-
-def test_elw_zeigt_und_druckt_den_zertifikat_code(ca_root, elw_seite):
-    """Nur mit der lokalen CA. Die Handys installieren es einmal, danach scannen sie den Melder-Code."""
-    pfad, zertifikat = ca_root
-    digest = hashlib.sha256(zertifikat.public_bytes(serialization.Encoding.DER)).hexdigest().upper()
-    fingerabdruck = ":".join(digest[i : i + 2] for i in range(0, 64, 2))
-    drucken_abfangen(elw_seite)
-    elw_seite.get_by_role("button", name="Zugang").click()
-    kachel = elw_seite.get_by_test_id("zugang-zertifikat")
-    expect(kachel.get_by_role("img")).to_be_visible()
-    expect(kachel).to_contain_text(fingerabdruck)
-    qr_geladen(elw_seite, ".codes img")
-    expect(elw_seite.locator(".codes > section").first).to_have_attribute("data-testid", "zugang-zertifikat")
-
-    kachel.get_by_role("button", name="Drucken").click()
-    elw_seite.wait_for_function("() => window.gedruckt === 1")
-    blatt = nur_das_blatt_beim_drucken(elw_seite)
-    expect(blatt.locator("h1")).to_have_text("Zertifikat (einmal je Handy)")
-    expect(blatt).to_contain_text(fingerabdruck)
-    expect(blatt).to_contain_text("http://127.0.0.1/zertifikat")
-    qr_geladen(elw_seite, ".druckblatt img")
 
 
 def test_melder_holt_weiteren_melder_dazu(melder_seite, waechter):
