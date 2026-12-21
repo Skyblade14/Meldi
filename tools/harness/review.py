@@ -94,7 +94,22 @@ def _commit(worktree: Path, nachricht: str) -> None:
     )
 
 
-def _review_prompt(plan_text: str, diff_text: str, art: str) -> str:
+def _review_prompt(plan_text: str, diff_text: str, art: str, offene: list[dict] | None = None) -> str:
+    if offene:
+        # Nachreview ohne Plan: Runde 1 hat den ganzen Diff gegen den Plan geprüft. Der Plan kostet je Werkzeugaufruf
+        # des Reviewers erneut Tokens, gebraucht werden nur die Befunde und die Korrektur.
+        return (
+            "# Nachreview\n\n"
+            "Runde 1 hat den ganzen Diff gegen den Plan geprüft und die folgenden Befunde geliefert. Der Fixer hat sie "
+            "bearbeitet. Prüfe nur den Korrektur-Diff: Ist jeder Befund behoben, und bringt der Korrektur-Diff neue "
+            "Fehler oder Regelverstöße? Melde zu unverändertem Code nichts Neues. Lies Dateien nur, wenn der Diff "
+            "zum Urteilen nicht reicht. Ein nicht behobener Befund wird erneut gemeldet. "
+            "Antworte nur mit JSON nach dem vorgegebenen Schema.\n\n"
+            "## Befunde der Vorrunde\n\n"
+            f"{_befunde_text(offene)}\n\n"
+            f"## Diff ({art})\n\n"
+            f"```diff\n{diff_text.strip()}\n```\n"
+        )
     return (
         "# Review\n\n"
         "Prüfe den folgenden Diff gegen den Plan und die Regeln aus CLAUDE.md. "
@@ -154,6 +169,7 @@ def _rufe_reviewer(
     diff_text: str,
     art: str,
     runde: int,
+    offene: list[dict] | None = None,
 ) -> list[dict]:
     programm = os.environ.get("MELDI_HARNESS_CLAUDE", "claude")
     befehl = [
@@ -168,7 +184,7 @@ def _rufe_reviewer(
         "--json-schema",
         json.dumps(SCHEMA, ensure_ascii=False),
     ]
-    prompt = _review_prompt(plan_text, diff_text, art)
+    prompt = _review_prompt(plan_text, diff_text, art, offene)
     try:
         ergebnis = subprocess.run(
             befehl,
@@ -268,6 +284,7 @@ def review(plan_pfad: Path, *, root: Path | None = None) -> int:
     pruef_fehler: list[str] = []
     diff_voll = _git_text(worktree, "diff", f"{BASIS_REF}...{branch}")
     korrektur_diff = ""
+    offen: list[dict] = []
 
     for runde in range(1, MAX_RUNDEN + 1):
         if runde == 1:
@@ -275,7 +292,7 @@ def review(plan_pfad: Path, *, root: Path | None = None) -> int:
         else:
             diff_text, art = korrektur_diff, "Korrektur-Diff"
         try:
-            befunde = _rufe_reviewer(root, slug, worktree, plan_text, diff_text, art, runde)
+            befunde = _rufe_reviewer(root, slug, worktree, plan_text, diff_text, art, runde, offen)
         except ValueError as fehler:
             _schreibe_review(review_pfad, slug, runden_daten, alle_befunde)
             return _eskaliere(root, plan, branch, "Review fehlgeschlagen", str(fehler))
