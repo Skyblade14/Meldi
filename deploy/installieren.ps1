@@ -132,24 +132,6 @@ function Lege-Verknuepfung-An {
     $link.Save()
 }
 
-function Biete-Firewall-An {
-    $name = "Meldi HTTPS"
-    if ($Still -or (Get-NetFirewallRule -DisplayName $name -ErrorAction SilentlyContinue)) {
-        return
-    }
-    $antwort = Read-Host "Firewall-Regel fuer TCP 80 und 443 nur im privaten Netz anlegen? Das braucht Adminrechte. (j/n)"
-    if ($antwort -notmatch '^[jJ]') {
-        Write-Host "Ohne die Regel erreichen die Handys den Server nicht. Siehe docs/betrieb.md."
-        return
-    }
-    $befehl = "New-NetFirewallRule -DisplayName '$name' -Direction Inbound -Protocol TCP -LocalPort 80,443 -Profile Private -Action Allow"
-    try {
-        Start-Process powershell.exe -Verb RunAs -Wait -ArgumentList "-NoProfile", "-Command", $befehl
-    } catch {
-        Write-Host "Die Regel wurde nicht angelegt: $_"
-    }
-}
-
 function Raeume-Auf {
     $aktuell = Lies-Version $aktiv
     $Vorige = ""
@@ -209,7 +191,6 @@ function Installieren {
     }
     Setze-Aktiv $ordner
     Lege-Verknuepfung-An
-    Biete-Firewall-An
     Raeume-Auf
     Meldung "Meldi $version ist installiert. Start ueber die Verknuepfung Meldi auf dem Desktop."
 }

@@ -2,9 +2,7 @@
 
 import importlib.util
 import json
-import os
 import re
-import subprocess
 import sys
 import zipfile
 from pathlib import Path
@@ -12,7 +10,6 @@ from pathlib import Path
 import pytest
 
 from app.config import PROJECT_DIR, installierte_version
-from app.starter import prozesse
 
 spec = importlib.util.spec_from_file_location("paket", PROJECT_DIR / "tools" / "paket.py")
 paket = importlib.util.module_from_spec(spec)
@@ -107,20 +104,16 @@ def test_sensible_dateien_blockieren_das_paket(name):
 
 
 def test_fehlende_pflichtdatei_blockiert_das_paket():
-    namen = [n for n in paket.PFLICHT if n != "deploy/bin/caddy.exe"]
-    assert any("caddy.exe" in f for f in paket.pruefe_paketnamen(namen))
+    namen = [n for n in paket.PFLICHT if n != "deploy/bin/uv.exe"]
+    assert any("uv.exe" in f for f in paket.pruefe_paketnamen(namen))
 
 
 def test_werkzeuge_liefern_alle_programme_und_lizenzen():
-    """Caddy kommt nicht aus WERKZEUGE, sondern aus dem eigenen Build (`tools/caddy_bauen.py`), samt Lizenzen aus dem Repo."""
     geliefert = {name for download in paket.WERKZEUGE for name in download.inhalt.values()}
     programme = {name for name in paket.PFLICHT if name.startswith("deploy/bin/")}
-    assert programme == {"deploy/bin/caddy.exe", "deploy/bin/lego.exe", "deploy/bin/uv.exe"}
-    assert programme - {paket.CADDY} <= geliefert and paket.CADDY not in geliefert
-    assert "lizenzen/lego-LICENSE.txt" in geliefert
-    assert paket.CADDY_LIZENZEN_IM_PAKET in paket.PFLICHT and paket.CADDY_LIZENZEN_IM_PAKET not in geliefert
+    assert programme == {"deploy/bin/uv.exe"}
+    assert programme <= geliefert
     assert not any(v.startswith("lizenzen") for v in paket.VERSIONIERT)  # nichts doppelt im Repository
-    assert "deploy/Caddyfile.zertifikat" in paket.VERSIONIERT and "deploy/Caddyfile.zertifikat" in paket.PFLICHT
 
 
 def test_positivliste_laesst_nur_app_dateien_durch():
@@ -129,7 +122,7 @@ def test_positivliste_laesst_nur_app_dateien_durch():
     assert not [n for n in namen if n.startswith(("backend/tests/", "tools/", "docs/", ".github/", "frontend/src/"))]
 
 
-def _projekt_zum_bauen(tmp_path: Path, mit_caddy: bool = True, mit_lizenzen: bool = True) -> Path:
+def _projekt_zum_bauen(tmp_path: Path) -> Path:
     wurzel = tmp_path / "repo"
     (wurzel / "frontend" / "dist").mkdir(parents=True)
     (wurzel / "deploy" / "bin").mkdir(parents=True)
@@ -138,32 +131,7 @@ def _projekt_zum_bauen(tmp_path: Path, mit_caddy: bool = True, mit_lizenzen: boo
     (wurzel / "deploy" / "installieren.cmd").write_bytes(b"@echo off\necho hallo\n")
     (wurzel / "backend" / "pyproject.toml").write_text('[project]\nversion = "1.2.3"\n', encoding="utf-8")
     (wurzel / "backend" / ".env").write_text("GEHEIM=1\n", encoding="utf-8")
-    if mit_caddy:
-        (wurzel / "deploy" / "bin" / "caddy.exe").write_bytes(b"MZ-gebaut")
-    if mit_lizenzen:
-        (wurzel / "deploy" / "bin" / "caddy-lizenzen-windows.txt").write_text("Lizenzen", encoding="utf-8")
     return wurzel
-
-
-def test_bau_nimmt_den_gebauten_caddy_ins_paket(tmp_path, monkeypatch):
-    monkeypatch.setattr(paket, "WERKZEUGE", [])
-    monkeypatch.setattr(paket, "PFLICHT", ("VERSION", paket.CADDY, paket.CADDY_LIZENZEN_IM_PAKET))
-    monkeypatch.setattr(paket, "versionierte_dateien", lambda _: [])
-    ziel = paket.bauen(tmp_path / "ausgabe", _projekt_zum_bauen(tmp_path))
-    with zipfile.ZipFile(ziel) as archiv:
-        assert archiv.read("meldi-1.2.3/deploy/bin/caddy.exe") == b"MZ-gebaut"
-        assert archiv.read("meldi-1.2.3/lizenzen/caddy-lizenzen.txt") == b"Lizenzen"
-
-
-@pytest.mark.parametrize("mit_caddy, mit_lizenzen, fehlt", [
-    (False, True, "caddy.exe"), (True, False, "caddy-lizenzen-windows.txt"), (False, False, "caddy.exe"),
-])
-def test_bau_ohne_gebauten_caddy_oder_lizenzen_bricht_ab(tmp_path, monkeypatch, mit_caddy, mit_lizenzen, fehlt):
-    monkeypatch.setattr(paket, "versionierte_dateien", lambda _: [])
-    ausgabe = tmp_path / "ausgabe"
-    with pytest.raises(SystemExit, match=rf"{re.escape(fehlt)} fehlt.*caddy_bauen\.py"):
-        paket.bauen(ausgabe, _projekt_zum_bauen(tmp_path, mit_caddy, mit_lizenzen))
-    assert not list(ausgabe.glob("*.zip"))
 
 
 def test_bau_schreibt_version_und_crlf(tmp_path, monkeypatch):
@@ -212,29 +180,3 @@ def test_installierte_version(tmp_path):
     assert installierte_version(tmp_path) is None
     (tmp_path / "VERSION").write_text("0.2.0\n", encoding="utf-8")
     assert installierte_version(tmp_path) == "0.2.0"
-
-
-def test_caddy_pruefumgebung_setzt_die_variablen_des_caddyfiles(tmp_path):
-    umgebung = paket.caddy_pruefumgebung(tmp_path / "data" / "caddy", {"X": "y"})
-    assert umgebung == {
-        "X": "y", "MELDI_HOST": "192.168.8.10", "MELDI_CADDY_DIR": (tmp_path / "data" / "caddy").as_posix(),
-    }
-
-
-def test_caddy_pruefumgebung_nennt_auf_wunsch_das_zertifikat(tmp_path):
-    crt, key = tmp_path / "a" / "x.crt", tmp_path / "a" / "x.key"
-    umgebung = paket.caddy_pruefumgebung(tmp_path / "caddy", {}, (crt, key))
-    assert umgebung["MELDI_TLS_CERT"] == crt.as_posix() and umgebung["MELDI_TLS_KEY"] == key.as_posix()
-    assert "MELDI_TLS_CERT" not in paket.caddy_pruefumgebung(tmp_path / "caddy", {})
-
-
-@pytest.mark.skipif(prozesse.caddy_programm() is None, reason="caddy nicht installiert")
-def test_caddyfile_ist_mit_der_pruefumgebung_gueltig_und_ohne_nicht(tmp_path):
-    """Der Rauchtest ruft `caddy validate` mit dieser Umgebung auf. Ohne `MELDI_CADDY_DIR` scheitert das Caddyfile."""
-    caddyfile = PROJECT_DIR / "deploy" / "Caddyfile"
-    kommando = [prozesse.caddy_programm(), "validate", "--adapter", "caddyfile", "--config", str(caddyfile)]
-    ohne = {k: v for k, v in os.environ.items() if k not in {"MELDI_CADDY_DIR", "MELDI_HOST"}}
-    assert subprocess.run(kommando, env=ohne, capture_output=True).returncode != 0
-    mit = paket.caddy_pruefumgebung(tmp_path / "caddy", ohne)
-    ergebnis = subprocess.run(kommando, env=mit, capture_output=True, text=True)
-    assert ergebnis.returncode == 0, ergebnis.stderr
