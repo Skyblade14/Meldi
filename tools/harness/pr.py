@@ -316,6 +316,11 @@ def fuehre_pr_aus(plan_pfad: Path, root: Path | None = None) -> int:
     katalog_eintraege = _neue_katalog_eintraege(worktree, basis)
     testinfra = _testinfrastruktur(worktree, basis, geaendert)
     body = _build_body(plan, plan_text, plan_rel, katalog_eintraege, testinfra)
+    # Als Datei, nicht als Argument: Unter Windows läuft gh über cmd.exe, das Argumente am
+    # ersten Zeilenumbruch abschneidet.
+    body_datei = root / ".harness" / plan.slug / "pr-body.md"
+    body_datei.parent.mkdir(parents=True, exist_ok=True)
+    body_datei.write_text(body, encoding="utf-8")
 
     ergebnis = _gh(
         worktree,
@@ -328,8 +333,8 @@ def fuehre_pr_aus(plan_pfad: Path, root: Path | None = None) -> int:
             branch,
             "--title",
             titel,
-            "--body",
-            body,
+            "--body-file",
+            str(body_datei),
         ],
     )
     if ergebnis.returncode != 0:

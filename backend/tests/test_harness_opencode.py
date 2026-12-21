@@ -132,6 +132,32 @@ def test_befehl_enthaelt_agent_modell_format_auto_und_worktree_als_cwd(tmp_path,
     assert Path(aufruf["cwd"]).resolve() == worktree.resolve()
 
 
+def test_mehrzeiliger_auftrag_geht_ueber_stdin_und_kein_argument_enthaelt_einen_zeilenumbruch(tmp_path, monkeypatch):
+    # Unter Windows startet opencode über eine .cmd-Datei, cmd.exe schneidet Argumente am Zeilenumbruch ab.
+    worktree = tmp_path / "worktree"
+    aufnahme = tmp_path / "aufruf.json"
+    fake_skript(
+        worktree,
+        """
+        import json, os, sys
+        with open(os.environ["FAKE_AUFNAHME"], "w", encoding="utf-8") as datei:
+            json.dump({"argumente": sys.argv[1:], "stdin": sys.stdin.read()}, datei)
+        print(json.dumps({"type": "step_finish", "part": {"cost": 0.0, "tokens": {"input": 0, "output": 0, "reasoning": 0}}}), flush=True)
+        """,
+    )
+    python_fuer_fake(monkeypatch)
+    monkeypatch.setenv("FAKE_AUFNAHME", str(aufnahme))
+    auftrag = "Erste Zeile des Auftrags\n\nZWEITE-ZEILE-W3 mit Umlauten äöü\n"
+
+    ergebnis = opencode.rufe_auf("fixer", auftrag, worktree, "deepseek/x#high", 10, tmp_path / "log.txt")
+
+    assert ergebnis.ok is True
+    aufruf = json.loads(aufnahme.read_text(encoding="utf-8"))
+    assert aufruf["stdin"] == auftrag
+    assert all("\n" not in arg and "\r" not in arg for arg in aufruf["argumente"])
+    assert not any("ZWEITE-ZEILE-W3" in arg for arg in aufruf["argumente"])
+
+
 def test_text_tokens_und_kosten_werden_aus_json_ereignissen_gelesen(tmp_path, monkeypatch):
     worktree = tmp_path / "worktree"
     log_pfad = tmp_path / "opencode.log"

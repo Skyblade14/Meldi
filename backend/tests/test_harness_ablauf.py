@@ -34,7 +34,8 @@ def wert(flag):
 
 
 AGENT = wert("--agent")
-AUFTRAG = ARGV[-1] if ARGV else ""
+# Wie opencode run: Die Nachricht kommt über stdin.
+AUFTRAG = sys.stdin.read()
 STEP = Path.cwd().name
 CONFIG = json.loads(Path(os.environ["FAKE_CONFIG"]).read_text(encoding="utf-8"))
 LOG_DIR = Path(os.environ["FAKE_LOG"])

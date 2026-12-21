@@ -32,7 +32,7 @@ CONFIG = json.loads(Path(os.environ["FAKE_CONFIG"]).read_text(encoding="utf-8"))
 LOG_DIR = Path(os.environ["FAKE_LOG"])
 LOG_DIR.mkdir(parents=True, exist_ok=True)
 ZEIT = time.time_ns()
-AUFRUF = {"agent": AGENT, "step": STEP, "auftrag": ARGV[-1] if ARGV else "", "zeit": ZEIT}
+AUFRUF = {"agent": AGENT, "step": STEP, "auftrag": sys.stdin.read(), "zeit": ZEIT}
 dateiname = f"{ZEIT}_{os.getpid()}_{os.urandom(4).hex()}_{AGENT}.json"
 (LOG_DIR / dateiname).write_text(json.dumps(AUFRUF, ensure_ascii=False), encoding="utf-8")
 EINTRAG = CONFIG.get("steps", {}).get(STEP, {})

@@ -79,7 +79,6 @@ def rufe_auf(
         "--archived",
         "--title",
         _titel(agent, auftrag),
-        auftrag,
     ]
 
     start = time.monotonic()
@@ -87,7 +86,9 @@ def rufe_auf(
         "cwd": str(worktree),
         "stdout": subprocess.PIPE,
         "stderr": subprocess.STDOUT,
-        "stdin": subprocess.DEVNULL,
+        # Der Auftrag geht über stdin, nicht als Argument: Unter Windows startet opencode über eine
+        # .cmd-Datei, und cmd.exe schneidet Argumente am ersten Zeilenumbruch ab.
+        "stdin": subprocess.PIPE,
     }
     if os.name == "nt":
         popen_kwargs["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP
@@ -97,7 +98,7 @@ def rufe_auf(
     prozess = subprocess.Popen(befehl, **popen_kwargs)
     timeout = False
     try:
-        roh, _ = prozess.communicate(timeout=timeout_s)
+        roh, _ = prozess.communicate(auftrag.encode("utf-8"), timeout=timeout_s)
     except subprocess.TimeoutExpired:
         timeout = True
         _beende_prozessgruppe(prozess)

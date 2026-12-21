@@ -32,7 +32,8 @@ def wert(flag):
 
 
 AGENT = wert("--agent")
-AUFTRAG = ARGV[-1] if ARGV else ""
+# Wie opencode run: Die Nachricht kommt über stdin.
+AUFTRAG = sys.stdin.read()
 LOG = Path(os.environ["FAKE_OPENCODE_LOG"])
 with LOG.open("a", encoding="utf-8") as datei:
     datei.write(
@@ -437,6 +438,22 @@ def test_mit_fake_gh_entsteht_pr_mit_steps_und_testinfrastruktur(tmp_path):
     assert "ui/conftest.py" in body or "waechter" in body or "Wächter" in body
     assert "addopts" in body or "pyproject.toml" in body
     assert "vite.config.ts" in body or "vitest" in body.casefold()
+
+
+def test_pr_text_geht_als_datei_und_kein_argument_enthaelt_einen_zeilenumbruch(tmp_path):
+    # Unter Windows läuft gh über cmd.exe, das Argumente am Zeilenumbruch abschneidet.
+    repo, _, plan_pfad, umgebung, gh_log, _ = repo_bauen(tmp_path)
+    ergebnis = pr_ausfuehren(repo, plan_pfad, umgebung)
+    assert ergebnis.returncode == 0, ergebnis.stdout + ergebnis.stderr
+
+    create = pr_create_eintrag(log_lesen(gh_log))
+    argv = create["argv"]
+    assert "--body-file" in argv
+    assert "--body" not in argv
+    assert all("\n" not in arg and "\r" not in arg for arg in argv)
+    body = create.get("body") or ""
+    assert "Ziel des Probeplans" in body
+    assert body.count("\n") > 3
 
 
 def test_kein_erzeugter_befehl_enthaelt_label_merge_oder_auto(tmp_path):

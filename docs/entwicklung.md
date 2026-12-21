@@ -144,6 +144,13 @@ Entwicklungsrechners: je Step läuft nur die Stufe aus `pruefung`, `voll` erst n
 Eskalation liest den Kontext der Planungssitzung erneut (nach mehr als 1 h ohne Cache), deshalb ist sie teuer und
 soll selten bleiben.
 
+**Light-Pfad:** Kleine, klare Aufgaben (wenige Dateien, keine Architekturentscheidung, kein Rechte-, Datenschutz- oder
+Kernmodul-Code, keine Migration, keine Testinfrastruktur, kein neuer UI-Ablauf) setzt die Planungssitzung nach
+Freigabe eines Kurzplans selbst um, ohne Plandatei, opencode-Agents und Opus-Review. Das Netz bleiben Test zuerst,
+`regression.py`, Test-Schutz und die Pflichtprüfungen im PR. Kriterien und Ablauf in `.claude/skills/planen/SKILL.md`
+(Schritt 2b). Grund: Die Umsetzung mit DeepSeek ist billig, das Review mit Opus kostet je Runde ein Vielfaches davon
+und lohnt sich erst bei größeren oder heiklen Änderungen.
+
 ## Release
 
 Ablauf über den Skill `/release` in Claude Code. Von Hand: `python tools/paket.py bauen` erzeugt das Windows-Paket in

@@ -133,7 +133,8 @@ def naechste(pfad):
 
 
 AGENT = wert("--agent")
-AUFTRAG = ARGV[-1] if ARGV else ""
+# Wie opencode run: Die Nachricht kommt über stdin.
+AUFTRAG = sys.stdin.read()
 LOG_DIR = Path(os.environ["FAKE_OPENCODE_LOG"])
 LOG_DIR.mkdir(parents=True, exist_ok=True)
 nummer = naechste(LOG_DIR / "zaehler.txt")
@@ -142,6 +143,7 @@ aufruf = {
     "agent": AGENT,
     "auftrag": AUFTRAG,
     "argv": ARGV,
+    "stdin": AUFTRAG,
     "cwd": os.getcwd(),
 }
 (LOG_DIR / f"{nummer:04d}.json").write_text(json.dumps(aufruf, ensure_ascii=False), encoding="utf-8")

@@ -1,15 +1,15 @@
 ---
 name: planen
-description: Ziel klären, Code erkunden, Architekturentscheidungen abfragen und einen prüfbaren Plan nach docs/plaene/<slug>.md schreiben. Startet nach Freigabe den Harness-Lauf, der Tests, Umsetzung, Review und PR übernimmt.
+description: Ziel klären, Code erkunden, Architekturentscheidungen abfragen und einen prüfbaren Plan nach docs/plaene/<slug>.md schreiben. Startet nach Freigabe den Harness-Lauf, der Tests, Umsetzung, Review und PR übernimmt. Kleine, klare Aufgaben setzt die Sitzung nach Freigabe selbst um (Light-Pfad, ohne Harness und Review).
 argument-hint: "<Ziel oder Aufgabe in einem Satz>"
 disable-model-invocation: true
 ---
 
 # Planen
 
-Ziel: Ein Plan unter `docs/plaene/<slug>.md`, den `python tools/harness/harness.py check` fehlerfrei liest und aus
+Ziel (Harness-Pfad): Ein Plan unter `docs/plaene/<slug>.md`, den `python tools/harness/harness.py check` fehlerfrei liest und aus
 dem `harness.py run` ohne weitere Fragen einen geprüften Pull Request baut. Der einzige Haltepunkt ist die Freigabe
-des Plans in Schritt 6.
+des Plans in Schritt 6. Kleine, klare Aufgaben gehen den Light-Pfad (Schritt 2b).
 
 Grundregeln:
 
@@ -38,7 +38,45 @@ Mehrere `Explore`-Subagents parallel starten, jeder mit einer engen Frage, zum B
   Datenmodell, Migrationen, Frontend-Komponenten)?
 - Welche ähnlichen Pläne unter `docs/plaene/` und welche Stolperfallen in `CLAUDE.md` sind einschlägig?
 
-Ergebnisse sammeln und die Fundstellen selbst nachlesen, bevor sie in den Plan kommen.
+Ergebnisse sammeln und die Fundstellen selbst nachlesen, bevor sie in den Plan kommen. Ist die Aufgabe offensichtlich
+klein (eine Stelle, klarer Auftrag), keine Subagents starten, sondern selbst gezielt nachlesen (`grep`, `sed -n`).
+
+## 2b. Pfad wählen: Harness oder Light
+
+**Light-Pfad** nur, wenn alles zutrifft:
+
+- höchstens etwa 5 Dateien und 200 geänderte Zeilen, ein zusammenhängender Auftrag ohne Wellen
+- keine offene Architekturentscheidung (Schritt 3 entfällt oder hat höchstens eine einfache Frage)
+- nicht berührt: Rechte- oder Datenschutzcode (`api/deps.py`, `zugang_service.py`, `ablage.py`, `melder/puffer.ts`,
+  `melder/sw*.ts`, `shared/zugang.ts`, CSP in `main.py`), Kernmodule aus `tools/mutation_schwellen.json`,
+  Alembic-Migrationen, `.github/`, Testinfrastruktur (`conftest.py`, `waechter`, `addopts`, Vitest-Konfiguration),
+  `tools/testschutz.py`
+- kein neuer Ablauf, der einen UI-Test braucht
+
+Sonst, oder im Zweifel, der Harness-Pfad (Schritte 3 bis 7). Die Wahl mit einem Satz Begründung nennen; der Nutzer
+kann sie bei der Freigabe umdrehen.
+
+**Light-Pfad, Ablauf:**
+
+1. **Kurzplan im Chat** statt Plandatei: Ziel, „Kein Ziel“, betroffene Dateien, Tests (welcher Test zeigt den Fehler
+   bzw. sichert die Funktion), Akzeptanz in prüfbaren Sätzen, Eintrag in `docs/funktionen.md` ja/nein.
+2. **STOPP, Freigabe einholen** wie in Schritt 6. Ohne klares Ja nichts ändern.
+3. **Selbst umsetzen**, in dieser Sitzung und mit ihrem Modell, weil sie den Kontext schon hat. Einen Subagent
+   (`general-purpose`, Modell `sonnet`) mit dem Kurzplan als Auftrag nur dann, wenn diese Sitzung schon sehr viel
+   Kontext trägt und die Arbeit mechanisch ist; seinen Diff danach selbst lesen.
+   - Branch `light/<slug>` von `origin/main`. Ist der Haupt-Worktree nicht sauber, vorher fragen.
+   - Test zuerst: Er muss vor der Änderung rot sein (Bugfix) bzw. die neue Funktion beschreiben.
+   - Alle Regeln aus `CLAUDE.md` gelten unverändert, vor allem der Test-Schutz: keine Tests entfernen oder
+     abschwächen, nie `MELDI_TESTS_ENTFERNEN_OK`, nie das Label `tests-entfernt-ok`.
+   - `python tools/regression.py schnell` (bei Frontend-Änderungen `voll`) und `python tools/testschutz.py` grün.
+4. **Abbruchkriterium:** Zeigt sich unterwegs, dass eine Bedingung für Light nicht mehr gilt (mehr Dateien, ein
+   gesperrter Bereich, eine Architekturentscheidung), anhalten, dem Nutzer sagen und mit Schritt 3 auf den
+   Harness-Pfad wechseln. Den bisherigen Stand nicht committen.
+5. **Commit, Push, PR** (`gh pr create --body-file`): Ziel, Änderungen, Tests, „Light-Pfad, ohne Harness-Review“,
+   Änderungen an der Testinfrastruktur ausdrücklich. Mit `gh pr checks --watch` die CI abwarten, rote CI selbst
+   beheben (höchstens 2 Runden, danach dem Nutzer melden). Labels, Auto-Merge und Merge bleiben beim Nutzer.
+
+Die Schritte 3 bis 7 gelten nur für den Harness-Pfad.
 
 ## 3. Entscheidungen gesammelt abfragen
 
