@@ -69,3 +69,6 @@ site/doku/quelle/
 backend/mutants/
 frontend/reports/
 frontend/.stryker-tmp/
+
+# Harness (Zustand, Logs, Worktrees der Agents)
+.harness/
