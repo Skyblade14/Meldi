@@ -118,7 +118,8 @@ Format und Ablauf stehen in [plaene/harness.md](plaene/harness.md), die Regeln d
    Leak-Schutz, Regression; höchstens 3 Runden), Eintrag in `docs/funktionen.md`. Nach der Welle werden die
    Step-Branches gemergt und `regression voll` läuft.
 3. `harness.py review` lässt den Reviewer über den ganzen Diff laufen, Befunde mit Schwere hoch oder mittel gehen an
-   den Fixer, danach nur Nachreview des Korrektur-Diffs (höchstens 2 Runden).
+   den Fixer, danach nur Nachreview des Korrektur-Diffs mit den offenen Befunden der Vorrunde statt des Plans (höchstens 2
+   Runden).
 4. `harness.py pr` pusht, legt den PR an, verfolgt die CI und gibt CI-Fehler mit Log-Auszug an den Fixer
    (höchstens 3 Runden). Labels, Merge und `MELDI_TESTS_ENTFERNEN_OK` setzt niemand automatisch.
 

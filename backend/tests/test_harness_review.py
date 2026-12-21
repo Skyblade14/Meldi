@@ -463,6 +463,47 @@ def test_zweite_runde_bekommt_nur_den_korrektur_diff(tmp_path, monkeypatch):
     assert "QUELLCODE-ORIGINAL" not in zweite
 
 
+def test_nachreview_bekommt_offene_befunde_der_vorrunde_statt_des_plans(tmp_path, monkeypatch):
+    befunde = {
+        "befunde": [
+            {
+                "datei": "tools/quelle.py",
+                "zeile": 1,
+                "schwere": "hoch",
+                "text": "HOCH-NACHREVIEW-N1",
+                "vorschlag": "korrigieren",
+            },
+            {
+                "datei": "tools/quelle.py",
+                "zeile": 2,
+                "schwere": "niedrig",
+                "text": "NIEDRIG-NACHREVIEW-N2",
+                "vorschlag": "optional",
+            },
+        ]
+    }
+    umgebung = repo_bauen(
+        tmp_path,
+        "nachreview",
+        claude_antworten=[befunde, {"befunde": []}],
+        opencode_config={"fixer": {"anhaengen": {"tools/quelle.py": "\nKORREKTUR-N3\n"}}},
+    )
+
+    ergebnis = starte_review(monkeypatch, umgebung)
+
+    assert ergebnis.returncode == 0, ergebnis.stdout + ergebnis.stderr
+    claude_aufrufe = log_aufrufe(umgebung["claude_log"])
+    assert len(claude_aufrufe) == 2
+    erste = aufruf_text(claude_aufrufe[0])
+    zweite = aufruf_text(claude_aufrufe[1])
+    assert "Lege tools/quelle.py an." in erste
+    assert "Lege tools/quelle.py an." not in zweite
+    assert "Ein Plan für das Review." not in zweite
+    assert "HOCH-NACHREVIEW-N1" in zweite
+    assert "NIEDRIG-NACHREVIEW-N2" not in zweite
+    assert "KORREKTUR-N3" in zweite
+
+
 def test_nach_zwei_runden_mit_offenen_befunden_wird_eskaliert(tmp_path, monkeypatch):
     offen = {
         "befunde": [

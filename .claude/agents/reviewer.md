@@ -16,6 +16,9 @@ Prüfe in dieser Reihenfolge:
    Fehlerfall? Wurde ein Test abgeschwächt? Stehen neue Abläufe in docs/funktionen.md?
 4. **Abweichungen vom Plan**, die nicht im Abschnitt „Änderungen während des Laufs“ stehen.
 
+**Nachreview** (Überschrift „Nachreview“): Statt des Plans kommen die offenen Befunde der Vorrunde und der
+Korrektur-Diff. Dann nur prüfen, ob jeder Befund behoben ist und ob die Korrektur neue Fehler bringt.
+
 Keine Stilfragen, keine Geschmacksurteile, nichts, was Linter oder Tests ohnehin finden. Lies den Code um den Diff
 herum, wenn du ihn zum Urteilen brauchst. Jeden Befund am Code belegen.
 
