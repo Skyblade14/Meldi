@@ -102,7 +102,7 @@ class EigenerProxy:
 
 def pruefe_adresse(wert: object) -> str:
     """Die Adresse ohne Schrägstrich am Ende, leer bei keiner Angabe. `ProxyFehler`, wenn sie unbrauchbar ist."""
-    if wert is None or wert == "":
+    if wert is None:
         return ""
     fehler = ProxyFehler(
         "adresse: Erwartet wird eine Adresse wie https://meldi.beispiel.org, ohne Pfad und ohne Benutzerangaben."
@@ -110,6 +110,10 @@ def pruefe_adresse(wert: object) -> str:
     if not isinstance(wert, str):
         raise fehler
     wert = wert.strip().rstrip("/")
+    if not wert:
+        return ""
+    if any(z.isspace() or z in "#?" for z in wert):  # sonst kaputte QR-Links
+        raise fehler
     try:
         teile = urlsplit(wert)
         teile.port  # noqa: B018 - löst bei einem ungültigen Port einen ValueError aus
@@ -119,7 +123,7 @@ def pruefe_adresse(wert: object) -> str:
         raise fehler
     if "@" in teile.netloc:  # Benutzer und Kennwort gehörten nie in einen Link, der auf Papier und in QR-Codes landet
         raise fehler
-    return wert
+    return teile.scheme + wert[len(teile.scheme):]  # das Schema klein, `HTTP://x` ist sonst kein `http://`
 
 
 def _lauschadresse(wert: object) -> str:

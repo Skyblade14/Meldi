@@ -225,7 +225,7 @@ def test_der_server_laeuft_und_ist_nicht_abgestuerzt(tmp_path):
 @pytest.mark.parametrize(
     ("wert", "erwartet"),
     [
-        (None, ""), ("", ""), ("  https://meldi.beispiel.org/  ", "https://meldi.beispiel.org"),
+        (None, ""), ("", ""), ("  ", ""), ("/", ""), ("HTTPS://Meldi.beispiel.org", "https://Meldi.beispiel.org"), ("  https://meldi.beispiel.org/  ", "https://meldi.beispiel.org"),
         ("https://meldi.beispiel.org:8443", "https://meldi.beispiel.org:8443"),
         ("http://192.168.8.10:8000", "http://192.168.8.10:8000"),
     ],
@@ -237,13 +237,19 @@ def test_pruefe_adresse_nimmt_brauchbare_werte_an(wert, erwartet):
 @pytest.mark.parametrize(
     "wert",
     ["ftp://x", "https://x/pfad", "https://a@b", "meldi.beispiel.org", "https://nutzer:kennwort@meldi.beispiel.org",
-     "https://meldi.beispiel.org?x=1", "https://meldi.beispiel.org:abc", 5, ["https://meldi.beispiel.org"]],
+     "https://meldi.beispiel.org?x=1", "https://meldi.beispiel.org:abc", "https://meldi.beispiel.org#",
+     "https://meldi.beispiel.org?", "https://x y", "https://x\ty", 5, ["https://meldi.beispiel.org"]],
 )
 def test_pruefe_adresse_lehnt_unbrauchbare_werte_ab(wert):
     with pytest.raises(ProxyFehler) as fehler:
         px.pruefe_adresse(wert)
     assert str(fehler.value).startswith("adresse: Erwartet wird eine Adresse wie https://meldi.beispiel.org")
     assert "einstellungen.json" not in str(fehler.value)  # die Meldung erscheint im Startfenster vor dem Feld
+
+
+def test_adresse_mit_grossgeschriebenem_http_bekommt_den_hinweis():
+    px_ = px.EigenerProxy(px.pruefe_adresse("HTTP://192.168.8.10:8000"))
+    assert px_.adresse.startswith("http://") and px.ADRESSE_HTTP in px_.hinweise
 
 
 def test_adresse_fehlt_nennt_das_startfenster():

@@ -4,11 +4,8 @@
 UI-Server lauscht auf 127.0.0.1, `localhost` löst darauf auf.
 """
 
-import hashlib
-from pathlib import Path
 
 import pytest
-from cryptography.hazmat.primitives import serialization
 from playwright.sync_api import expect
 
 from app.config import get_settings

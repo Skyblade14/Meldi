@@ -27,7 +27,6 @@ Write-Host ""
 
 try {
     Push-Location "$root\backend"
-    $env:MELDI_COOKIE_SECURE = "false"
     uv run uvicorn --factory app.main:create_app --host 127.0.0.1 --port 8000
 } finally {
     Pop-Location

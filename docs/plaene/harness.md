@@ -111,7 +111,7 @@ bisherige Eskalationen dieses Laufs) und ruft Opus als Fork der Planungssitzung 
 ## Rechte der Agents (opencode)
 
 - Jeder Agent arbeitet in einem frischen Worktree: Gitignorierte Dateien (`data/`, `.leak-begriffe.local`,
-  `zertifikat.json`, `.env`) gibt es dort nicht, und Zugriff außerhalb des Worktrees ist verboten.
+  `.env`) gibt es dort nicht, und Zugriff außerhalb des Worktrees ist verboten.
 - Bash nur auf einer Positivliste (`uv run pytest`, `npm test`, `npm run typecheck`, `python tools/regression.py`,
   Lesebefehle). Verboten: `git commit/push/reset/checkout`, `gh`, `curl`, `wget`, Paketinstallation. Commits macht nur
   das Skript.

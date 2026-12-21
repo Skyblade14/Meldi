@@ -9,7 +9,7 @@ import sys
 import textwrap
 import threading
 import time
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from types import SimpleNamespace
@@ -651,7 +651,9 @@ def test_schliessen_waehrend_des_starts_wartet_auf_den_start_thread(tmp_path):
 def _start_vorbereiten(ansicht, monkeypatch, tmp_path, adresse: str):
     """Stellt den Start bis zur Ordneranalyse bereit. Gibt die Liste zurück, in die `_gestartet` das Ergebnis legt."""
     ansicht.ordner_var.set(str(tmp_path / "nas"))
-    ansicht.adresse_var.set(adresse)
+    ansicht.adresse_eingabe.delete(0, "end")
+    if adresse:
+        ansicht.adresse_eingabe.insert(0, adresse)
     monkeypatch.setattr(o, "analysiere", lambda *a: None)
     monkeypatch.setattr(o, "vorbereiten", lambda *a: Startauftrag(KENNUNG, "Brand", tmp_path / "nas"))
     monkeypatch.setattr(p.Dienste, "starten", lambda self: None)  # kein echter Server
@@ -664,24 +666,29 @@ def _start_vorbereiten(ansicht, monkeypatch, tmp_path, adresse: str):
 
 
 def test_adressfeld_ist_mit_der_gespeicherten_adresse_vorbelegt(tmp_path):
-    from app.starter.farben import MUTED  # noqa: F401 - Farbe des Hinweises, siehe unten
+    from app.starter.farben import MUTED
     from app.starter.fenster import ADRESSE_HINWEIS
 
     root, ansicht, ctk = _fenster(tmp_path)
     try:
-        assert ansicht.adresse_var.get() == ""  # ohne Datei leer
+        assert ansicht.adresse_eingabe.get() == ""  # ohne Datei leer, der Platzhalter zählt nicht als Eingabe
+        assert ansicht.adresse_eingabe._placeholder_text_active  # und ist sichtbar
         assert ansicht.adresse_eingabe.cget("placeholder_text") == "https://meldi.beispiel.org"
         assert ansicht.adresse_eingabe.cget("height") == 40
         texte = [k.cget("text") for k in ansicht.rahmen.winfo_children() if isinstance(k, ctk.CTkLabel)]
         assert "Adresse für Handys" in texte
         assert ADRESSE_HINWEIS in texte and ADRESSE_HINWEIS.endswith("keine QR-Codes für die Handys.")
+        hinweis = next(k for k in ansicht.rahmen.winfo_children() if isinstance(k, ctk.CTkLabel)
+                       and k.cget("text") == ADRESSE_HINWEIS)
+        assert hinweis.cget("text_color") == MUTED
         assert "Verbindung" not in texte
     finally:
         root.destroy()
     einstellungen.schreibe_einstellung(tmp_path, adresse="https://meldi.beispiel.org")
     root, ansicht, _ = _fenster(tmp_path)
     try:
-        assert ansicht.adresse_var.get() == "https://meldi.beispiel.org"
+        assert ansicht.adresse_eingabe.get() == "https://meldi.beispiel.org"
+        assert not ansicht.adresse_eingabe._placeholder_text_active
     finally:
         root.destroy()
 
@@ -758,17 +765,18 @@ def test_adresse_nicht_speicherbar_bricht_den_start_ab(tmp_path, monkeypatch):
         gemeldet = []
         monkeypatch.setattr(einstellungen, "schreibe_einstellung", voll)
         monkeypatch.setattr(o, "vorbereiten", lambda *a: pytest.fail("Einsatz angelegt trotz Fehler"))
-        ansicht._start_fehler = gemeldet.append
+        monkeypatch.setattr("tkinter.messagebox.showerror", lambda titel, text, **kw: gemeldet.append(text))
         ansicht._starten_klick()
         _warte_bis(lambda: root.update() or gemeldet)
         assert "konnte nicht gespeichert werden" in str(gemeldet[0]) and "Datenträger voll" in str(gemeldet[0])
+        assert ansicht.start_knopf.cget("state") == "normal"  # der Start lässt sich wiederholen
     finally:
         ansicht._wird_beendet = True
         root.destroy()
 
 
 def _betrieb(tmp_path, **felder):
-    """Betriebsansicht mit dem Server hinter einem Reverse Proxy (ohne Adresse, wenn `proxy` fehlt)."""
+    """Betriebsansicht mit dem Server hinter einem Reverse Proxy, standardmäßig mit Adresse (`proxy=EigenerProxy()` ohne)."""
     from app.starter.proxy import EigenerProxy
 
     root, ansicht, ctk = _fenster(tmp_path)
@@ -831,6 +839,9 @@ def test_betriebsansicht_mit_eigenem_proxy_ohne_adresse_hat_hinweis_und_keinen_q
         assert ansicht.hinweis.cget("text") == ADRESSE_FEHLT and ansicht.warnung.cget("text") == ""
         assert QR_FEHLT in _labels(ansicht) and einstellungen.QR_HINWEIS not in _labels(ansicht)
         assert ansicht.netz_var.get() == "Meldi lauscht auf 127.0.0.1:8000"
+        ansicht.dienste.proxy = EigenerProxy("https://meldi.beispiel.org")
+        ansicht._aktualisiere()
+        assert ansicht.hinweis.winfo_manager() == ""  # der gelbe Hinweis verschwindet mit der Adresse
     finally:
         root.destroy()
 

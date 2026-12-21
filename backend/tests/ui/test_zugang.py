@@ -1,9 +1,7 @@
 """Zugang per QR-Code im Browser. Ablauf der Sitzung mit Neuanmeldung ohne neuen Scan: test_melden.py."""
 
-import hashlib
 
 import pytest
-from cryptography.hazmat.primitives import serialization
 from playwright.sync_api import Locator, Page, expect
 
 from app.config import get_settings

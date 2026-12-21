@@ -60,7 +60,7 @@ def zugaenge(anmeldung: CurrentAnmeldung, request: Request, db: DB) -> list[Zuga
 def starter(request: Request, db: DB, token: Annotated[str, Header(alias="X-Meldi-Starter")] = "") -> StarterZugangOut:
     """Nur für das Startfenster, das das Token beim Start an den Server gibt.
 
-    Hinter dem Reverse Proxy kommt jede Anfrage von 127.0.0.1, die Absenderadresse taugt also nicht als Prüfung. Ohne Token
+    Hinter dem Reverse Proxy kommt jede Anfrage vom Proxy, die Absenderadresse taugt also nicht als Prüfung. Ohne Token
     sieht der Endpunkt aus, als gäbe es ihn nicht.
     """
     erwartet = get_settings().starter_token

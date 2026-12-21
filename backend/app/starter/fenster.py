@@ -31,7 +31,7 @@ _FELD_HOEHE = 40
 ADRESSE_HINWEIS = "HTTPS-Adresse Ihres Reverse Proxys. Ohne sie gibt es keine QR-Codes für die Handys."
 _TEXTBREITE = 680
 _GROESSE_START = "780x780"
-_GROESSE_BETRIEB = "780x620"  # mit Platz für zwei gelbe Hinweise
+_GROESSE_BETRIEB = "780x620"  # mit Platz für drei gelbe Hinweise
 _FORTSCHRITT_MS = 200
 
 
@@ -150,11 +150,13 @@ class Fenster:
         self.name_eingabe = ctk.CTkEntry(rahmen, textvariable=self.name_var, height=_FELD_HOEHE)
         self.name_eingabe.grid(row=5, column=1, columnspan=2, sticky="ew", pady=(8, 0))
 
-        self.adresse_var = tk.StringVar(value=proxy_modul.lade_adresse_text(self.data_dir))
         self._feld_titel(rahmen, "Adresse für Handys").grid(row=6, column=0, sticky="w", padx=(0, 12), pady=(8, 0))
         self.adresse_eingabe = ctk.CTkEntry(
-            rahmen, textvariable=self.adresse_var, placeholder_text="https://meldi.beispiel.org", height=_FELD_HOEHE
+            rahmen, placeholder_text="https://meldi.beispiel.org", height=_FELD_HOEHE  # mit textvariable bliebe er unsichtbar
         )
+        gespeichert = proxy_modul.lade_adresse_text(self.data_dir)
+        if gespeichert:
+            self.adresse_eingabe.insert(0, gespeichert)
         self.adresse_eingabe.grid(row=6, column=1, columnspan=2, sticky="ew", pady=(8, 0))
         ctk.CTkLabel(
             rahmen, text=ADRESSE_HINWEIS, wraplength=_TEXTBREITE, justify="left", text_color=farben.MUTED
@@ -418,7 +420,6 @@ class Fenster:
             return
         messagebox.showerror("Meldi", farben.darstellbar(str(exc)), parent=self.root)
 
-
     def _starten_klick(self) -> None:
         text = self.ordner_var.get().strip()
         if not text:
@@ -426,7 +427,7 @@ class Fenster:
             return
         # Vor der Ordneranalyse: Eine unbrauchbare Adresse soll nichts anlegen und nichts speichern.
         try:
-            adresse = proxy_modul.pruefe_adresse(self.adresse_var.get())
+            adresse = proxy_modul.pruefe_adresse(self.adresse_eingabe.get())
         except ProxyFehler as exc:
             messagebox.showerror("Meldi", farben.darstellbar(str(exc)), parent=self.root)
             return
@@ -548,7 +549,7 @@ class Fenster:
         # Über localhost: Dort braucht der ELW-Rechner kein HTTPS. Nur mit LAN-Lauschadresse und gesetzter
         # `adresse` geht es über diese (Cookie `Secure`).
         ziel = prozesse.oeffnen_ziel(
-            self._zugang["elw"] if self._zugang is not None else None, prozesse.lokale_adresse(self.dienste.proxy)
+            self._zugang["elw"] if self._zugang is not None else None, self.dienste.proxy.lokale_adresse
         )
         if not webbrowser.open(ziel):
             messagebox.showerror("Meldi", "Der Browser konnte nicht geöffnet werden.", parent=self.root)

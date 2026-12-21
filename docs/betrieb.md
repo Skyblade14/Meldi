@@ -208,7 +208,7 @@ Zertifizierungsstelle musst du selbst auf den Handys einrichten.
   Firewall auf diese Adresse beschränken. Die Strecke Proxy zu Meldi ist dann unverschlüsselt.
 
 **Adresse eintragen:** Im Startfenster in das Feld „Adresse für Handys“ die HTTPS-Adresse des Proxys schreiben (z. B.
-`https://meldi.beispiel.org`, ohne Pfad). Meldi prüft sie beim Klick auf „Starten“ und speichert sie in
+`https://meldi.beispiel.org`, ohne Pfad). Meldi prüft sie beim Klick auf „Einsatz starten“ und speichert sie in
 `einstellungen.json`. Sie gilt ab diesem Start für die Links in den QR-Codes. Ändern geht nur beim nächsten Start. Ohne
 Adresse läuft Meldi, gibt aber keine QR-Codes aus. Mit `http://` zeigt das Startfenster einen gelben Hinweis, denn Handys
 bekommen darüber keine Sitzung.

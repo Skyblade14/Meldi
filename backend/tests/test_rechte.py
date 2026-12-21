@@ -108,6 +108,8 @@ def test_keine_zertifikatsseite_mehr(client_als, rolle, pfad):
     r = client_als(rolle).get(pfad)
     if pfad.startswith("/api/"):
         assert r.status_code in (401, 403, 404, 422)
+    else:
+        assert r.status_code == 404
     assert b"Zertifikat laden" not in r.content and b"BEGIN CERTIFICATE" not in r.content
 
 

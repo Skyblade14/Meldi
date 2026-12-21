@@ -10,4 +10,4 @@ root="$(cd "$(dirname "$0")/.." && pwd)"
 echo
 (cd "$root/backend" && uv run meldi zugang --adresse "http://localhost:8000")  # Links mit Zugangscode
 echo
-cd "$root/backend" && MELDI_COOKIE_SECURE=false uv run uvicorn --factory app.main:create_app --host 127.0.0.1 --port 8000
+cd "$root/backend" && uv run uvicorn --factory app.main:create_app --host 127.0.0.1 --port 8000

@@ -77,7 +77,6 @@ python tools/testschutz.py                             # Test-Schutz allein: was
 pre-commit install                                     # einmalig pro Klon
 pre-commit run --all-files                             # alle Prüfungen von Hand
 
-
 # Release (Ablauf über den Skill /release)
 python tools/paket.py bauen                            # Windows-Paket nach paket/, braucht ein aktuelles frontend/dist
 python tools/paket.py rauchtest paket/<zip>            # Installieren, Update, Rückweg (nur Windows, sonst in release.yml)
@@ -154,7 +153,7 @@ Abhängigkeitsrichtung: `api → services → models`, `api → stt`. `stt` darf
 
 ## Stolperfallen
 
-- **Harness-Agents nur in Worktrees:** opencode-Agents (`.opencode/agents/`) nie im Haupt-Worktree starten. `harness.py` legt für jeden Step einen eigenen Worktree unter `.harness/wt/` an; dort fehlen die gitignorierten Dateien (`data/`, `.leak-begriffe.local`, `zertifikat.json`, `.env`), und die Rechte aus `opencode.json` sperren Pfade außerhalb des Worktrees. Commits, Push und Labels macht nur das Skript, nie ein Agent; `MELDI_TESTS_ENTFERNEN_OK` setzt es nie.
+- **Harness-Agents nur in Worktrees:** opencode-Agents (`.opencode/agents/`) nie im Haupt-Worktree starten. `harness.py` legt für jeden Step einen eigenen Worktree unter `.harness/wt/` an; dort fehlen die gitignorierten Dateien (`data/`, `.leak-begriffe.local`, `.env`), und die Rechte aus `opencode.json` sperren Pfade außerhalb des Worktrees. Commits, Push und Labels macht nur das Skript, nie ein Agent; `MELDI_TESTS_ENTFERNEN_OK` setzt es nie.
 - **Leak-Schutz:** `tools/leak_check.py` lehnt Binärdateien, Zertifikate, öffentliche oder Tailscale-Adressen und Namen
   unter `dedyn.io` ab. Für Domainnamen nur Platzhalter verwenden (`meldi.beispiel.org`, `meldi.<name>.dedyn.io`).
   Der echte Name steht nirgends im Repository. Andere konkrete Namen oder Adressen gehören in die
@@ -180,7 +179,7 @@ Abhängigkeitsrichtung: `api → services → models`, `api → stt`. `stt` darf
 - **GitHub Actions** (`.github/workflows/tests.yml`) fährt `voll` auf Ubuntu und Windows, nie Whisper. Das Repository wird
   öffentlich: keine echten Aufnahmen oder Einsatzdaten in Tests, Actions auf Commits pinnen, keine Secrets im Workflow.
 - **`main` ist per Ruleset geschützt** (ohne Ausnahme, auch für Admins): nur Pull Requests, nur Squash, Pflichtprüfungen
-  `Leak-Prüfung`, `Regression (ubuntu-latest)`, `Regression (windows-latest)`, und `Test-Schutz` (`testschutz.yml`). Wer
+  `Leak-Prüfung`, `Regression (ubuntu-latest)`, `Regression (windows-latest)` und `Test-Schutz` (`testschutz.yml`). Wer
   diese Jobs umbenennt, muss das Ruleset anpassen, sonst lässt sich nichts mehr mergen. Das Ruleset nie lockern, um einen
   PR durchzubekommen. Auch der Release-Commit kommt per PR (Skill `/release`).
 - **Audio-Dekodierung:** `faster_whisper.decode_audio` ist mit PyAV ≥ 15 kaputt (`metadata_errors`). Deshalb
@@ -211,7 +210,6 @@ Abhängigkeitsrichtung: `api → services → models`, `api → stt`. `stt` darf
   Handytest unter Linux ohne Proxy: `MELDI_STT_KEEP_AUDIO=true ./deploy/start-lan-test.sh` (Port 8443, lokale CA in `data/tls/`).
 - **Datenbank nie auf die NAS:** SQLite im WAL-Modus braucht ein lokales Laufwerk. Sie liegt unter
   `<MELDI_DATA_DIR>/einsaetze/<kennung>/`, eine Datei pro Einsatz. Auf der NAS liegt nur die Einsatzablage.
-
 - **Meldi spricht nur HTTP, HTTPS macht der Reverse Proxy des Betreibers.** Keinen TLS-Weg, keine CA, kein Zertifikat und
   keinen eigenen Proxy (Caddy o. ä.) wieder einbauen, ohne vorher den Nutzer zu fragen (`docs/plan-nur-http.md`).
 

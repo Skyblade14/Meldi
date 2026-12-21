@@ -338,9 +338,17 @@ def rauchtest(zip_datei: Path) -> None:
     (einsatz / "meldi.db").write_bytes(b"alt")
     (einsatz / "vorlaeufig" / "nie-abgesendet.bin").write_bytes(b"x")
 
+    einstellungen = ziel / "data" / "einstellungen.json"
+    einstellungen_inhalt = json.dumps({"adresse": "https://meldi.beispiel.org"})
+    einstellungen.write_text(einstellungen_inhalt, encoding="utf-8")
+
     print("\n=== Update ===", flush=True)
     _installiere(neu, ziel)
     _soll(aktive() == version, "Die neue Version ist nicht aktiv")
+    _soll(
+        einstellungen.exists() and einstellungen.read_text(encoding="utf-8") == einstellungen_inhalt,
+        "Das Update hat einstellungen.json verändert",
+    )
     sicherung = ziel / "data" / "sicherung" / alt_version / "einsaetze" / "rauchtest"
     _soll((sicherung / "meldi.db").read_bytes() == b"alt", "Die Datenbank wurde nicht gesichert")
     _soll(not (sicherung / "vorlaeufig").exists(), "Vorläufige Uploads gehören nicht in die Sicherung")

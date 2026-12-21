@@ -2,16 +2,11 @@ import asyncio
 import importlib.util
 import os
 import threading
-from datetime import UTC, datetime, timedelta
 
 os.environ["MELDI_COOKIE_SECURE"] = "false"  # TestClient spricht http://
 os.environ["MELDI_STT_ENABLED"] = "false"
 
 import pytest
-from cryptography import x509
-from cryptography.hazmat.primitives import hashes, serialization
-from cryptography.hazmat.primitives.asymmetric import ec
-from cryptography.x509.oid import NameOID
 from fastapi.testclient import TestClient
 
 from app.config import get_settings
