@@ -16,12 +16,11 @@ from tkinter import filedialog, messagebox, ttk
 import customtkinter as ctk
 
 from app.config import Settings, installierte_version
-from app.starter import farben, modelle, prozesse, zertifikat
+from app.starter import einstellungen, farben, modelle, prozesse
 from app.starter import ordner as ordner_modul
 from app.starter import proxy as proxy_modul
-from app.starter import verbindung as verb
 from app.starter.ordner import Analyse, EinsatzInfo, Startauftrag
-from app.starter.verbindung import Verbindung
+from app.starter.proxy import ProxyFehler
 
 log = logging.getLogger("meldi.starter")
 
@@ -29,10 +28,10 @@ _TAKT_MS = 2000
 _KENNUNG_TAKT_MS = 5000
 _KEIN_ORDNER = "Bitte einen Ordner wählen."
 _FELD_HOEHE = 40
+ADRESSE_HINWEIS = "HTTPS-Adresse Ihres Reverse Proxys. Ohne sie gibt es keine QR-Codes für die Handys."
 _TEXTBREITE = 680
 _GROESSE_START = "780x780"
-_GROESSE_BETRIEB = "780x560"
-_GROESSE_BETRIEB_ZERTIFIKAT = "780x620"
+_GROESSE_BETRIEB = "780x620"  # mit Platz für zwei gelbe Hinweise
 _FORTSCHRITT_MS = 200
 
 
@@ -47,17 +46,14 @@ class Fenster:
         self.bekannte: dict[str, EinsatzInfo] = {}
         self._generation = 0  # Ergebnisse älterer Ordnerprüfungen verwerfen
         self._startet = False
+        self._adresse = ""  # die geprüfte Adresse des laufenden Starts
         self._wird_beendet = False
         self._health: dict | None = None
         self._health_laeuft = False
         self._zugang: dict[str, str] | None = None
         self._zugang_laeuft = False
         self._kennung_laeuft = False
-        self._fortschritt: str | None = None  # aus dem Start-Thread, angezeigt im Hauptthread
-        self._hinweis_vor_fortschritt: str | None = None
-        self._start_abbruch = threading.Event()  # beendet lego vor dem Start
         self._schliessen_nach_start = False
-        self._erneuerung_laeuft = False
         self._modell_zustand: modelle.Zustand | None = None  # None: wird noch geprüft
         self._modell_generation = 0  # Ergebnisse älterer Prüfungen verwerfen
         self._ladevorgang: modelle.Ladevorgang | None = None
@@ -154,20 +150,15 @@ class Fenster:
         self.name_eingabe = ctk.CTkEntry(rahmen, textvariable=self.name_var, height=_FELD_HOEHE)
         self.name_eingabe.grid(row=5, column=1, columnspan=2, sticky="ew", pady=(8, 0))
 
-        wahl = verb.auswahl(self.data_dir)
-        self._desec_gesperrt = wahl.desec_gesperrt
-        self._feld_titel(rahmen, "Verbindung").grid(row=6, column=0, sticky="w", padx=(0, 12), pady=(8, 0))
-        self.verbindung_wahl = ctk.CTkSegmentedButton(
-            rahmen, values=[art.titel for art in Verbindung], command=lambda _: self._verbindung_gewaehlt(),
-            height=_FELD_HOEHE,
+        self.adresse_var = tk.StringVar(value=proxy_modul.lade_adresse_text(self.data_dir))
+        self._feld_titel(rahmen, "Adresse für Handys").grid(row=6, column=0, sticky="w", padx=(0, 12), pady=(8, 0))
+        self.adresse_eingabe = ctk.CTkEntry(
+            rahmen, textvariable=self.adresse_var, placeholder_text="https://meldi.beispiel.org", height=_FELD_HOEHE
         )
-        self.verbindung_wahl.grid(row=6, column=1, columnspan=2, sticky="w", pady=(8, 0))
-        self.verbindung_wahl.set(wahl.gewaehlt.titel)
-        self.verbindung_var = tk.StringVar()
+        self.adresse_eingabe.grid(row=6, column=1, columnspan=2, sticky="ew", pady=(8, 0))
         ctk.CTkLabel(
-            rahmen, textvariable=self.verbindung_var, wraplength=_TEXTBREITE, justify="left", text_color=farben.MUTED
+            rahmen, text=ADRESSE_HINWEIS, wraplength=_TEXTBREITE, justify="left", text_color=farben.MUTED
         ).grid(row=7, column=0, columnspan=3, sticky="w", pady=(4, 0))
-        self._verbindung_gewaehlt()
         self._baue_spracherkennung(rahmen, 8)
 
         self.hinweis_var = tk.StringVar(value=_KEIN_ORDNER)
@@ -178,26 +169,9 @@ class Fenster:
             rahmen, text="Einsatz starten", command=self._starten_klick, state="disabled"
         )
         self.start_knopf.grid(row=12, column=1, columnspan=2, sticky="e")
-        # Nur sichtbar, solange vor dem Start lego läuft.
-        self.ohne_zertifikat_knopf = self._knopf(rahmen, "Ohne Zertifikat starten", self._ohne_zertifikat)
-        self.ohne_zertifikat_knopf.grid(row=12, column=0, columnspan=2, sticky="w")
-        self.ohne_zertifikat_knopf.grid_remove()
         self._im_hintergrund(
             lambda: ordner_modul.bekannte_einsaetze(self.data_dir), self._zeige_bekannte, lambda _: None
         )
-
-    def _gewaehlte_verbindung(self) -> Verbindung:
-        return Verbindung.DESEC if self.verbindung_wahl.get() == Verbindung.DESEC.titel else Verbindung.LOKAL
-
-    def _verbindung_gewaehlt(self) -> None:
-        # Bei jeder Wahl neu prüfen: zertifikat.json kann bei offenem Fenster entstehen. CTkSegmentedButton kann
-        # einzelne Segmente nur über ein privates Attribut sperren, deshalb wird deSEC verweigert statt ausgegraut.
-        self._desec_gesperrt = verb.desec_sperre(self.data_dir)
-        art = self._gewaehlte_verbindung()
-        if art is Verbindung.DESEC and self._desec_gesperrt:
-            self.verbindung_wahl.set(Verbindung.LOKAL.titel)
-            art = Verbindung.LOKAL
-        self.verbindung_var.set(verb.erklaerung(art, self._desec_gesperrt))
 
     # --- Spracherkennung (Logik in modelle.py) --------------------------------------------------------------
 
@@ -434,7 +408,6 @@ class Fenster:
 
     def _start_abbrechen(self) -> None:
         self._startet = False
-        self._fortschritt_zuruecksetzen()
         self.start_knopf.configure(state="normal")
 
     def _start_fehler(self, exc: Exception) -> None:
@@ -445,24 +418,20 @@ class Fenster:
             return
         messagebox.showerror("Meldi", farben.darstellbar(str(exc)), parent=self.root)
 
-    def _fortschritt_zuruecksetzen(self) -> None:
-        self._fortschritt = None
-        if self._hinweis_vor_fortschritt is not None:
-            self.hinweis_var.set(self._hinweis_vor_fortschritt)
-            self._hinweis_vor_fortschritt = None
-        self.ohne_zertifikat_knopf.grid_remove()
-
-    def _ohne_zertifikat(self) -> None:
-        self._start_abbruch.set()
-        self.ohne_zertifikat_knopf.configure(state="disabled")
 
     def _starten_klick(self) -> None:
         text = self.ordner_var.get().strip()
         if not text:
             messagebox.showwarning("Meldi", _KEIN_ORDNER, parent=self.root)
             return
+        # Vor der Ordneranalyse: Eine unbrauchbare Adresse soll nichts anlegen und nichts speichern.
+        try:
+            adresse = proxy_modul.pruefe_adresse(self.adresse_var.get())
+        except ProxyFehler as exc:
+            messagebox.showerror("Meldi", farben.darstellbar(str(exc)), parent=self.root)
+            return
+        self._adresse = adresse
         self._startet = True
-        self._start_abbruch = threading.Event()
         self.start_knopf.configure(state="disabled")
         self._generation += 1
         pfad = Path(text)
@@ -487,44 +456,27 @@ class Fenster:
         if not self._modell_vor_start_klaeren():
             self._start_abbrechen()
             return
-        umzug, bezeichnung, abbruch = self.umzug, self.name_var.get(), self._start_abbruch
-        art = self._gewaehlte_verbindung()
-
-        def melde(text: str) -> None:
-            self._fortschritt = text  # Tk nur im Hauptthread anfassen, siehe _zeige_fortschritt
+        umzug, bezeichnung, adresse = self.umzug, self.name_var.get(), self._adresse
 
         def arbeit() -> tuple[Startauftrag, prozesse.Dienste]:
+            # Gespeichert, bevor der Server die Adresse für die QR-Codes liest. Scheitert das, zeigten die QR-Codes
+            # eine andere Adresse als eingetragen: Dann lieber gar nicht starten.
+            try:
+                einstellungen.schreibe_einstellung(self.data_dir, adresse=adresse)
+            except OSError as exc:
+                raise OSError(f"Die Adresse für Handys konnte nicht gespeichert werden: {exc}") from exc
             prozesse.eigener_proxy(self.data_dir)  # ein unbrauchbarer Wert bricht ab, bevor ein Einsatz angelegt wird
             auftrag = ordner_modul.vorbereiten(self.data_dir, analyse, umzug, bezeichnung)
-            try:
-                verb.speichere_wahl(self.data_dir, art)  # gemerkt für den nächsten Start
-            except OSError:
-                log.exception("Verbindungsart nicht gespeichert")
-            dienste = prozesse.dienste_fuer(self.data_dir, auftrag, melde=melde, abbruch=abbruch, verbindung=art)
-            if not self._schliessen_nach_start:  # Fenster wurde während lego geschlossen
+            dienste = prozesse.dienste_fuer(self.data_dir, auftrag)
+            if not self._schliessen_nach_start:
                 dienste.starten()
             return auftrag, dienste
 
         self._im_hintergrund(arbeit, self._gestartet, self._start_fehler)
-        self._zeige_fortschritt()
-
-    def _zeige_fortschritt(self) -> None:
-        if not self._startet:
-            return
-        text, self._fortschritt = self._fortschritt, None
-        if text:
-            if self._hinweis_vor_fortschritt is None:
-                self._hinweis_vor_fortschritt = self.hinweis_var.get()
-            self.hinweis_var.set(text)
-            if not self._start_abbruch.is_set():
-                self.ohne_zertifikat_knopf.configure(state="normal")
-                self.ohne_zertifikat_knopf.grid()
-        self.root.after(_FORTSCHRITT_MS, self._zeige_fortschritt)
 
     def _gestartet(self, ergebnis: object) -> None:
         self.auftrag, self.dienste = ergebnis  # type: ignore[misc]
         self._startet = False
-        self._fortschritt_zuruecksetzen()
         if self._schliessen_nach_start:
             self._wird_beendet = True
             self._im_hintergrund(self.dienste.stoppen, lambda _: self._beendet(), lambda _: self._beendet())
@@ -537,10 +489,7 @@ class Fenster:
     def zeige_betrieb(self) -> None:
         assert self.auftrag is not None and self.dienste is not None
         self._leeren()
-        mit_zertifikat = self.dienste.zertifikat is not None
-        # Mit eigenem Proxy können zwei gelbe Hinweise dazukommen, die brauchen dieselbe Höhe wie das Zertifikat.
-        hoeher = mit_zertifikat or self.dienste.proxy is not None
-        self.root.geometry(_GROESSE_BETRIEB_ZERTIFIKAT if hoeher else _GROESSE_BETRIEB)
+        self.root.geometry(_GROESSE_BETRIEB)
         rahmen = self.rahmen
         rahmen.columnconfigure(1, weight=1)
         ctk.CTkLabel(rahmen, text=farben.darstellbar(self.auftrag.bezeichnung), font=self._titel_schrift).grid(
@@ -550,30 +499,27 @@ class Fenster:
         farben.HauptKnopf(rahmen, text="Im Browser öffnen", command=self._browser_oeffnen, width=170).grid(
             row=0, column=2, sticky="e", padx=(8, 0), pady=(0, 12)
         )
-        self.server_var, self.stt_var, self.caddy_var = tk.StringVar(), tk.StringVar(), tk.StringVar()
+        self.server_var, self.stt_var, self.netz_var = tk.StringVar(), tk.StringVar(), tk.StringVar()
         # Am Objekt halten: Tk hält keine Referenz, eine eingesammelte StringVar leert ihr Feld.
         self.datenpfad_var = tk.StringVar(value=str(self.auftrag.ordner))
-        self.zertifikat_var = tk.StringVar()
         zeilen: list[tuple[str, tk.StringVar]] = [
             ("Datenpfad", self.datenpfad_var), ("Server", self.server_var),
             ("Spracherkennung", self.stt_var),
-            ("Eigener Proxy" if self.dienste.proxy is not None else "HTTPS (Caddy)", self.caddy_var),
+            ("Netzwerk", self.netz_var),
         ]
-        if mit_zertifikat:  # ohne zertifikat.json bleibt das Fenster wie bisher
-            zeilen.append(("Zertifikat", self.zertifikat_var))
         for i, (titel, variable) in enumerate(zeilen, start=1):
             self._feld_titel(rahmen, titel).grid(row=i, column=0, sticky="w", padx=(0, 12), pady=4)
             # Schreibgeschützte Felder, damit der Pfad markiert und kopiert werden kann.
             feld = ctk.CTkEntry(rahmen, textvariable=variable, state="readonly", height=_FELD_HOEHE)
-            if variable is self.caddy_var:
-                self._caddy_feld = feld
+            if variable is self.netz_var:
+                self._netz_feld = feld
             feld.grid(row=i, column=1, columnspan=2, sticky="ew", pady=4)
 
         zeile = len(zeilen) + 1
-        # Ohne öffentliche Adresse (nur mit eigenem Proxy möglich) gäbe es nur Links, die die Handys nicht erreichen.
-        ohne_adresse = self.dienste.proxy is not None and not self.dienste.proxy.adresse
+        # Ohne öffentliche Adresse gäbe es nur Links, die die Handys nicht erreichen.
+        ohne_adresse = not self.dienste.proxy.adresse
         ctk.CTkLabel(
-            rahmen, text=proxy_modul.QR_FEHLT if ohne_adresse else verb.QR_HINWEIS, font=self._feld_schrift,
+            rahmen, text=proxy_modul.QR_FEHLT if ohne_adresse else einstellungen.QR_HINWEIS, font=self._feld_schrift,
             text_color=farben.MUTED, wraplength=_TEXTBREITE, justify="left",
         ).grid(row=zeile, column=0, columnspan=3, sticky="w", pady=(12, 0))
 
@@ -599,8 +545,8 @@ class Fenster:
     def _browser_oeffnen(self) -> None:
         """Öffnet die ELW-Ansicht gleich mit dem ELW-Code, ohne den nur die Startseite käme."""
         assert self.dienste is not None
-        # Über localhost, auch wenn Caddy läuft: Dort braucht der ELW-Rechner kein Zertifikat. Nur beim eigenen Proxy
-        # mit LAN-Lauschadresse und gesetzter `adresse` geht es über diese (Cookie `Secure`).
+        # Über localhost: Dort braucht der ELW-Rechner kein HTTPS. Nur mit LAN-Lauschadresse und gesetzter
+        # `adresse` geht es über diese (Cookie `Secure`).
         ziel = prozesse.oeffnen_ziel(
             self._zugang["elw"] if self._zugang is not None else None, prozesse.lokale_adresse(self.dienste.proxy)
         )
@@ -612,7 +558,6 @@ class Fenster:
             return
         self._hole_health()
         self._hole_zugang()
-        self._zertifikat_erneuern()
         self._aktualisiere()
         self.root.after(_TAKT_MS, self._takt)
 
@@ -668,34 +613,15 @@ class Fenster:
             self.stt_var.set(f"Modell konnte nicht geladen werden, Log: {dienste.server.logdatei}")
         else:
             self.stt_var.set("Modell lädt...")
-        abgestuerzt = None
-        if dienste.caddy is not None and not dienste.caddy_laeuft:
-            abgestuerzt = f"abgestürzt (Code {dienste.caddy.exitcode}), Log: {dienste.caddy.logdatei}"
-        if dienste.proxy is not None:
-            text, gelb = dienste.proxy.zeile
-        else:
-            caddy = verb.caddy_zeile(dienste.verbindung, dienste.ca_root is None, dienste.caddy_fehler, abgestuerzt)
-            text, gelb = caddy.text, caddy.gelb
-        self.caddy_var.set(text)
-        self._caddy_feld.configure(text_color=farben.WARN if gelb else farben.TEXT)
+        text, gelb = dienste.proxy.zeile
+        self.netz_var.set(text)
+        self._netz_feld.configure(text_color=farben.WARN if gelb else farben.TEXT)
 
-        warnungen, hinweise = [], []
-        if dienste.proxy is not None:
-            hinweise += dienste.proxy.hinweise
+        warnungen, hinweise = [], list(dienste.proxy.hinweise)
         if self._ordner_fehlt:
             warnungen.append("Einsatzordner fehlt oder ist nicht erreichbar! Neue Nachrichten sind gefährdet.")
         if dienste.abgestuerzt:
             warnungen.append("Ein Dienst ist abgestürzt.")
-        # Mit eigenem Proxy steht die Adresse in den Einstellungen, der Rechnername spielt keine Rolle.
-        host_problem = verb.host_warnung(dienste.host) if dienste.proxy is None else None
-        if host_problem:
-            warnungen.append(host_problem)
-        if dienste.zertifikat is not None:
-            anzeige = dienste.zertifikat.anzeige()
-            if self.zertifikat_var.get() != anzeige.zeile:
-                self.zertifikat_var.set(anzeige.zeile)
-            for meldung in anzeige.meldungen:
-                (warnungen if meldung.stufe == zertifikat.Stufe.FEHLER else hinweise).append(meldung.text)
         self.warnung.configure(text="\n".join(warnungen))
         self.hinweis.configure(text="\n".join(hinweise))
         if hinweise:
@@ -706,20 +632,6 @@ class Fenster:
             self.neu_knopf.pack(side="right", padx=(0, 8))
         else:
             self.neu_knopf.pack_forget()
-
-    def _zertifikat_erneuern(self) -> None:
-        """Im Takt. Ob nötig, entscheidet `Stand.erneuern_noetig`: nach dem Start, im Einsatz nur im Notfall."""
-        dienste = self.dienste
-        if self._erneuerung_laeuft or dienste is None or not dienste.erneuerung_noetig():
-            return
-        self._erneuerung_laeuft = True
-
-        def fertig(_: object) -> None:
-            self._erneuerung_laeuft = False
-            if not self._wird_beendet:
-                self._aktualisiere()
-
-        self._im_hintergrund(dienste.zertifikat_erneuern, fertig, fertig)
 
     def _kennung_takt(self) -> None:
         if self._wird_beendet or self.auftrag is None:
@@ -761,11 +673,9 @@ class Fenster:
         if self._ladevorgang is not None:
             self._ladevorgang.abbrechen()  # der Download soll nicht ohne Fenster weiterlaufen
         if self._startet:
-            # Bricht ein laufendes lego ab. Der Start-Thread endet dann rasch, danach schließt das Fenster.
+            # Der Start-Thread endet rasch, danach schließt das Fenster.
             self._schliessen_nach_start = True
-            self._start_abbruch.set()
             self.hinweis_var.set("Wird beendet...")
-            self.ohne_zertifikat_knopf.grid_remove()
             return
         if self.dienste is None:
             self.root.destroy()

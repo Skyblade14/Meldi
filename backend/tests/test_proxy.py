@@ -1,4 +1,4 @@
-"""Meldi hinter einem eigenen Reverse Proxy: Einstellungen aus `einstellungen.json` (Startfenster ohne Tk)."""
+"""Meldi hinter einem Reverse Proxy: Einstellungen aus `einstellungen.json` (Startfenster ohne Tk)."""
 
 import json
 import sys
@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from app.starter import einstellungen
 from app.starter import proxy as px
 from app.starter import prozesse as p
 from app.starter.ordner import Startauftrag
@@ -21,18 +22,6 @@ def _einstellungen(data_dir: Path, **werte) -> None:
 
 def _auftrag(tmp_path: Path) -> Startauftrag:
     return Startauftrag(KENNUNG, "Brand", tmp_path / "nas")
-
-
-@pytest.fixture
-def mit_vorbau(monkeypatch):
-    monkeypatch.setattr(p, "caddy_kommando", lambda datei: [sys.executable, "-c", "pass", str(datei)])
-    monkeypatch.setattr(p, "meldi_host", lambda: "192.168.8.10")
-
-
-@pytest.fixture
-def ohne_vorbau(monkeypatch):
-    monkeypatch.setattr(p, "caddy_kommando", lambda datei: None)
-    monkeypatch.setattr(p, "meldi_host", lambda: "192.168.8.10")
 
 
 # --- Server-Kommando ---
@@ -130,7 +119,7 @@ def test_localhost_als_lauschadresse_heisst_loopback(tmp_path):
 
 def test_loopback_ohne_weiteres_ist_ruhig():
     proxy = EigenerProxy(adresse=ADRESSE)
-    assert proxy.hinweise == [] and proxy.zeile == ("Eigener Proxy, Meldi lauscht auf 127.0.0.1:8000", False)
+    assert proxy.hinweise == [] and proxy.zeile == ("Meldi lauscht auf 127.0.0.1:8000", False)
 
 
 @pytest.mark.parametrize("lausch", ["192.168.8.10", "0.0.0.0", "::"])
@@ -194,31 +183,19 @@ def test_ohne_eigenen_proxy_bleibt_die_lokale_adresse():
 # --- Zusammenspiel in dienste_fuer ---
 
 
-def test_mit_vorbau_werden_die_einstellungen_ignoriert(tmp_path, mit_vorbau):
-    # Auch ein `*`, das ohne Vorbau abgelehnt würde: Hier gilt nichts davon.
-    _einstellungen(tmp_path, adresse=ADRESSE, lauschadresse="0.0.0.0", port=9000, proxy_adressen=["*"])
-    d = p.dienste_fuer(tmp_path, _auftrag(tmp_path))
-    assert d.proxy is None and d.caddy is not None
-    assert d.server.befehl.kommando == p.server_kommando()
-    assert d.server.befehl.kommando[-6:] == ["--host", "127.0.0.1", "--port", "8000", "--forwarded-allow-ips", "127.0.0.1"]
-    assert d.server.befehl.umgebung["MELDI_ADRESSE"] == "https://192.168.8.10"  # nicht die Adresse aus der Datei
-    assert d.adresse == "http://localhost:8000/"  # Caddy läuft noch nicht
-
-
-def test_ohne_vorbau_gelten_die_einstellungen(tmp_path, ohne_vorbau):
+def test_die_einstellungen_gelten(tmp_path):
     _einstellungen(tmp_path, adresse=ADRESSE, lauschadresse="192.168.8.10", port=9000, proxy_adressen=["192.168.8.2"])
     d = p.dienste_fuer(tmp_path, _auftrag(tmp_path))
-    assert d.caddy is None and d.caddy_fehler is None  # gewollt, kein Fehler
     assert d.proxy == EigenerProxy(ADRESSE, "192.168.8.10", 9000, ("192.168.8.2",))
     assert d.server.befehl.kommando[-6:] == [
         "--host", "192.168.8.10", "--port", "9000", "--forwarded-allow-ips", "192.168.8.2",
     ]
     assert d.server.befehl.umgebung["MELDI_ADRESSE"] == ADRESSE
     assert "MELDI_ADRESSE_FEHLT" not in d.server.befehl.umgebung
-    assert d.adresse == ADRESSE + "/" and d.host == "meldi.beispiel.org"
+    assert d.adresse == ADRESSE + "/"
 
 
-def test_ohne_vorbau_und_ohne_adresse_bleibt_der_hinweis(tmp_path, ohne_vorbau):
+def test_ohne_adresse_bleibt_der_hinweis(tmp_path):
     d = p.dienste_fuer(tmp_path, _auftrag(tmp_path))
     assert d.proxy.hinweise == [px.ADRESSE_FEHLT]
     # Keine Adresse für die Handys: Der Server bekommt das Kennzeichen und liefert keine QR-Codes aus.
@@ -226,32 +203,85 @@ def test_ohne_vorbau_und_ohne_adresse_bleibt_der_hinweis(tmp_path, ohne_vorbau):
     assert d.adresse == "http://localhost:8000/"
 
 
-def test_eigener_proxy_ist_mit_vorbau_none_und_prueft_ohne_vorbau_frueh(tmp_path, mit_vorbau, monkeypatch):
-    _einstellungen(tmp_path, port=0)
-    assert p.eigener_proxy(tmp_path) is None  # mit Vorbau zählt nichts davon
-    monkeypatch.setattr(p, "caddy_kommando", lambda datei: None)
-    with pytest.raises(ProxyFehler, match="^einstellungen.json im Datenordner: port: "):
-        p.eigener_proxy(tmp_path)
-
-
-def test_ohne_vorbau_lehnt_stern_beim_start_ab(tmp_path, ohne_vorbau):
+def test_stern_wird_beim_start_abgelehnt(tmp_path):
     _einstellungen(tmp_path, proxy_adressen=["*"])
     with pytest.raises(ProxyFehler, match="nicht erlaubt"):
         p.dienste_fuer(tmp_path, _auftrag(tmp_path))
 
 
-def test_ohne_vorbau_gibt_es_weder_lego_noch_lokale_ca(tmp_path, ohne_vorbau):
-    (tmp_path / "zertifikat.json").write_text(json.dumps({"namen": ["x"], "desec_token": "t"}), encoding="utf-8")
-    d = p.dienste_fuer(tmp_path, _auftrag(tmp_path), lego=[sys.executable, "-c", "raise SystemExit('lego gestartet')"])
-    assert d.zertifikat is None and d.ca_root is None and "MELDI_CA_ROOT" not in d.server.befehl.umgebung
-    assert not (tmp_path / "logs" / "lego.log").exists() and not (tmp_path / "caddy").exists()
-
-
-def test_ohne_vorbau_laeuft_der_server_ohne_caddy_hinweis(tmp_path, ohne_vorbau):
+def test_der_server_laeuft_und_ist_nicht_abgestuerzt(tmp_path):
     d = p.dienste_fuer(tmp_path, _auftrag(tmp_path))
     d.server.befehl = p.Befehl("server", [sys.executable, "-c", "import time; time.sleep(30)"], {}, tmp_path)
     d.starten()
     try:
-        assert d.server.laeuft and not d.abgestuerzt and d.caddy_fehler is None
+        assert d.server.laeuft and not d.abgestuerzt
     finally:
         d.stoppen(5)
+
+
+# --- Adresse für Handys (Eingabefeld im Startfenster) ---
+
+
+@pytest.mark.parametrize(
+    ("wert", "erwartet"),
+    [
+        (None, ""), ("", ""), ("  https://meldi.beispiel.org/  ", "https://meldi.beispiel.org"),
+        ("https://meldi.beispiel.org:8443", "https://meldi.beispiel.org:8443"),
+        ("http://192.168.8.10:8000", "http://192.168.8.10:8000"),
+    ],
+)
+def test_pruefe_adresse_nimmt_brauchbare_werte_an(wert, erwartet):
+    assert px.pruefe_adresse(wert) == erwartet
+
+
+@pytest.mark.parametrize(
+    "wert",
+    ["ftp://x", "https://x/pfad", "https://a@b", "meldi.beispiel.org", "https://nutzer:kennwort@meldi.beispiel.org",
+     "https://meldi.beispiel.org?x=1", "https://meldi.beispiel.org:abc", 5, ["https://meldi.beispiel.org"]],
+)
+def test_pruefe_adresse_lehnt_unbrauchbare_werte_ab(wert):
+    with pytest.raises(ProxyFehler) as fehler:
+        px.pruefe_adresse(wert)
+    assert str(fehler.value).startswith("adresse: Erwartet wird eine Adresse wie https://meldi.beispiel.org")
+    assert "einstellungen.json" not in str(fehler.value)  # die Meldung erscheint im Startfenster vor dem Feld
+
+
+def test_adresse_fehlt_nennt_das_startfenster():
+    assert "Im Startfenster eintragen" in px.ADRESSE_FEHLT and "https://meldi.beispiel.org" in px.ADRESSE_FEHLT
+    assert "einstellungen.json" not in px.ADRESSE_FEHLT and "Vorbau" not in px.ADRESSE_FEHLT
+
+
+def test_lade_adresse_text_fuer_die_vorbelegung(tmp_path):
+    assert px.lade_adresse_text(tmp_path) == ""
+    _einstellungen(tmp_path, adresse=ADRESSE + "/")
+    assert px.lade_adresse_text(tmp_path) == ADRESSE
+    _einstellungen(tmp_path, adresse="ftp://x")  # kein Absturz des Fensters, das Feld bleibt leer
+    assert px.lade_adresse_text(tmp_path) == ""
+
+
+def test_betriebszeile_nennt_die_lauschadresse():
+    assert EigenerProxy().zeile == ("Meldi lauscht auf 127.0.0.1:8000", True)
+    assert EigenerProxy(ADRESSE, "127.0.0.1", 9000).zeile == ("Meldi lauscht auf 127.0.0.1:9000", False)
+
+
+# --- einstellungen.json lesen und schreiben ---
+
+
+@pytest.mark.parametrize("inhalt", [b"", b"kein json", b"[]", b"5", b"\xff\xfe\x00"])
+def test_kaputte_einstellungen_lesen_sich_als_leeres_dict_und_werden_ersetzt(tmp_path, inhalt):
+    (tmp_path / "einstellungen.json").write_bytes(inhalt)
+    assert einstellungen.lese_einstellungen(tmp_path) == {}
+    einstellungen.schreibe_einstellung(tmp_path, adresse=ADRESSE)
+    assert json.loads((tmp_path / "einstellungen.json").read_text(encoding="utf-8")) == {"adresse": ADRESSE}
+
+
+def test_schreiben_legt_den_datenordner_an_und_laesst_andere_schluessel_stehen(tmp_path):
+    ziel = tmp_path / "neu"
+    einstellungen.schreibe_einstellung(ziel, port=9000)
+    einstellungen.schreibe_einstellung(ziel, adresse=ADRESSE)
+    assert einstellungen.lese_einstellungen(ziel) == {"port": 9000, "adresse": ADRESSE}
+    assert [d.name for d in ziel.iterdir()] == ["einstellungen.json"]  # keine liegengebliebene Zwischendatei
+
+
+def test_qr_hinweis_nennt_kein_zertifikat():
+    assert "»Zugang«" in einstellungen.QR_HINWEIS and "ertifikat" not in einstellungen.QR_HINWEIS

@@ -156,7 +156,7 @@ def test_gesetzte_adresse_gilt_auch_mit_dem_kennzeichen(elw, monkeypatch):
 
 
 def test_ohne_kennzeichen_bleibt_alles_wie_bisher(elw):
-    """Entwicklung (`npm run dev`) und Betrieb mit Caddy: Links aus dem Host der Anfrage bzw. MELDI_ADRESSE."""
+    """Entwicklung (`npm run dev`) und Betrieb hinter einem Reverse Proxy: Links aus dem Host der Anfrage bzw. MELDI_ADRESSE."""
     assert elw.get("/api/zugang").status_code == 200
     assert elw.get("/api/zugang/melder/qr.svg").status_code == 200
 

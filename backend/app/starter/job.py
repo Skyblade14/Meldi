@@ -1,4 +1,4 @@
-"""Windows-Job-Objekte für Kindprozesse (Server, Caddy, lego). Eigenes Modul, damit auch zertifikat.py es nutzt."""
+"""Windows-Job-Objekte für Kindprozesse (Server). Eigenes Modul, damit `prozesse.py` und das Startfenster es teilen."""
 
 import subprocess
 import sys

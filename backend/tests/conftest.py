@@ -22,7 +22,6 @@ from app.models import Rolle
 from app.services import technik, zugang_service
 from app.services.auth_service import aktiver_einsatz
 from app.services.seed import neuer_einsatz
-from app.starter import verbindung
 from app.stt.base import Transcript, TranscribeHint
 
 
@@ -65,21 +64,6 @@ class FakeSTT:
         if isinstance(antwort, Exception):
             raise antwort
         return Transcript(text=antwort, raw_text=antwort, model="fake", audio_seconds=2.0, processing_seconds=0.1)
-
-
-_ECHTE_STANDARD_ORTE = verbindung.standard_orte
-
-
-@pytest.fixture(autouse=True)
-def keine_fremde_ca(monkeypatch):
-    """Tests dürfen nie die echte CA des Entwicklers aus dem Profil (`~/.local/share/caddy`) in ihren Ordner kopieren."""
-    monkeypatch.setattr(verbindung, "standard_orte", lambda: [])
-
-
-@pytest.fixture
-def echte_standard_orte():
-    """Die ungepatchte Funktion, für Tests, die den Standardort selbst prüfen (mit Umgebung und Home im tmp_path)."""
-    return _ECHTE_STANDARD_ORTE
 
 
 @pytest.fixture
