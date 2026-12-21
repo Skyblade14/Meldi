@@ -14,7 +14,7 @@ def test_kennungen_sind_eindeutig():
     assert len(kennungen) == len(set(kennungen))
 
 
-def test_vorgabe_ist_whisper_turbo_und_im_katalog():
+def test_vorgabe_ist_cohere_nano_und_im_katalog():
     assert katalog.VORGABE == "cohere-2-nano"  # geplant seit dem Startfenster mit Download (Plan, Entscheidung 19.12.)
     assert katalog.finde(katalog.VORGABE) is not None
 
