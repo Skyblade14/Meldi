@@ -45,7 +45,9 @@ klein (eine Stelle, klarer Auftrag), keine Subagents starten, sondern selbst gez
 
 **Light-Pfad** nur, wenn alles zutrifft:
 
-- höchstens etwa 5 Dateien und 200 geänderte Zeilen, ein zusammenhängender Auftrag ohne Wellen
+- ein zusammenhängender Auftrag, den eine Sitzung ohne Wellen schafft, mit höchstens etwa 300 geänderten Zeilen
+  Produktivcode. Tests, `docs/funktionen.md`, `MATRIX` in `test_rechte.py` und Doku zählen nicht mit, die Zahl der
+  Dateien auch nicht (ein Endpunkt mit Schema, Service, Frontend und Tests ist schnell bei zehn Dateien)
 - keine offene Architekturentscheidung (Schritt 3 entfällt oder hat höchstens eine einfache Frage)
 - nicht berührt: Rechte- oder Datenschutzcode (`api/deps.py`, `zugang_service.py`, `ablage.py`, `melder/puffer.ts`,
   `melder/sw*.ts`, `shared/zugang.ts`, CSP in `main.py`), Kernmodule aus `tools/mutation_schwellen.json`,

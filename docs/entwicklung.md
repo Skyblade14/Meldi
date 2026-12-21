@@ -144,7 +144,7 @@ Entwicklungsrechners: je Step läuft nur die Stufe aus `pruefung`, `voll` erst n
 Eskalation liest den Kontext der Planungssitzung erneut (nach mehr als 1 h ohne Cache), deshalb ist sie teuer und
 soll selten bleiben.
 
-**Light-Pfad:** Kleine, klare Aufgaben (wenige Dateien, keine Architekturentscheidung, kein Rechte-, Datenschutz- oder
+**Light-Pfad:** Kleine, klare Aufgaben (ein Auftrag ohne Wellen, bis etwa 300 Zeilen Produktivcode, keine Architekturentscheidung, kein Rechte-, Datenschutz- oder
 Kernmodul-Code, keine Migration, keine Testinfrastruktur, kein neuer UI-Ablauf) setzt die Planungssitzung nach
 Freigabe eines Kurzplans selbst um, ohne Plandatei, opencode-Agents und Opus-Review. Das Netz bleiben Test zuerst,
 `regression.py`, Test-Schutz und die Pflichtprüfungen im PR. Kriterien und Ablauf in `.claude/skills/planen/SKILL.md`
