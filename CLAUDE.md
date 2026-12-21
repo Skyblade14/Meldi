@@ -34,8 +34,6 @@ Die Daten sind sensibel und dürfen **nur auf dem ELW-Rechner und der NAS danebe
 - **Zugangscodes nie loggen** und nie in die Ablage oder den Browser-Speicher schreiben. Sie kommen im Fragment
   (`#z=`), als Header `X-Meldi-Zugang` oder im Body, nie als Query-Parameter. Das Frontend hält sie nur in
   `shared/zugang.ts`. Ein abgelehnter Code ergibt `403`, nicht `401`.
-- **deSEC-Token** (`zertifikat.json` im Datenordner) nur als `DESEC_TOKEN` in die Umgebung von lego
-  (`starter/zertifikat.py`), nie in die von Server oder Caddy, nie auf die Kommandozeile oder ins Log.
 - **Nachvollziehbarkeit:** `audit_event` ist append-only. Jede Änderung an einer Nachricht erzeugt einen
   Audit-Eintrag mit alt/neu. Maßgeblicher Zeitstempel ist die Serverzeit (`eingang_at`).
 
@@ -79,9 +77,6 @@ python tools/testschutz.py                             # Test-Schutz allein: was
 pre-commit install                                     # einmalig pro Klon
 pre-commit run --all-files                             # alle Prüfungen von Hand
 
-# Caddy mit deSEC-Modul bauen (braucht Go, Version in deploy/caddy/go.mod; lädt nie selbst eine Toolchain)
-python tools/caddy_bauen.py [--validiere]              # nach deploy/bin/caddy bzw. caddy.exe samt Lizenztexten, prüft das Modul; --validiere auch die Caddyfiles
-python tools/caddy_bauen.py --ziel windows             # für das Paket, `paket.py bauen` braucht es
 
 # Release (Ablauf über den Skill /release)
 python tools/paket.py bauen                            # Windows-Paket nach paket/, braucht ein aktuelles frontend/dist
@@ -119,7 +114,7 @@ uv run python ../tools/stt_bench/run.py --threads 8 [--audio ../tools/stt_bench/
 
 - `backend/app/api/`: HTTP und WebSocket, nur Ein-/Ausgabe und Rechteprüfung
 - `backend/app/services/`: Fachlogik und Transaktionen
-- `backend/app/starter/`: Startfenster (`meldi-start`, CustomTkinter, Farben in `farben.py` passend zu `shared/style.css`). Kennt weder FastAPI noch die Datenbankmodelle. `modelle.py`: Modellwahl, Zustand und Download ohne Tk.
+- `backend/app/starter/`: Startfenster (`meldi-start`, CustomTkinter, Farben in `farben.py` passend zu `shared/style.css`). Kennt weder FastAPI noch die Datenbankmodelle. `modelle.py`: Modellwahl, Zustand und Download ohne Tk. `einstellungen.py`: `einstellungen.json` lesen und schreiben (u. a. die Adresse für Handys). `proxy.py`: Adresse und Lauschadresse prüfen.
 - `backend/app/stt/`: Spracherkennung. Kennt weder FastAPI noch die Datenbank. Wird auch von `tools/stt_bench` importiert.
   `stt/engines/`: eine Datei je Engine. Schwere Bibliotheken (`faster_whisper`, `torch`, `transformers`) nur dort und erst beim Laden importieren. `stt/katalog.py`: Modellkatalog mit gepinnter Revision und SHA-256.
 - `backend/app/models/`: SQLAlchemy-Modelle. `backend/app/schemas/`: Pydantic-Modelle der API.
@@ -161,8 +156,8 @@ Abhängigkeitsrichtung: `api → services → models`, `api → stt`. `stt` darf
 
 - **Harness-Agents nur in Worktrees:** opencode-Agents (`.opencode/agents/`) nie im Haupt-Worktree starten. `harness.py` legt für jeden Step einen eigenen Worktree unter `.harness/wt/` an; dort fehlen die gitignorierten Dateien (`data/`, `.leak-begriffe.local`, `zertifikat.json`, `.env`), und die Rechte aus `opencode.json` sperren Pfade außerhalb des Worktrees. Commits, Push und Labels macht nur das Skript, nie ein Agent; `MELDI_TESTS_ENTFERNEN_OK` setzt es nie.
 - **Leak-Schutz:** `tools/leak_check.py` lehnt Binärdateien, Zertifikate, öffentliche oder Tailscale-Adressen und Namen
-  unter `dedyn.io` ab. Für deSEC-Namen nur Platzhalter verwenden (`meldi.<name>.dedyn.io`, `meldi.beispiel.dedyn.io`),
-  der echte Name steht nur in `zertifikat.json` im Datenordner. Andere konkrete Namen oder Adressen gehören in die
+  unter `dedyn.io` ab. Für Domainnamen nur Platzhalter verwenden (`meldi.beispiel.org`, `meldi.<name>.dedyn.io`).
+  Der echte Name steht nirgends im Repository. Andere konkrete Namen oder Adressen gehören in die
   gitignorierte `.leak-begriffe.local`, nie in eine versionierte Datei. In Tests Adressen und Namen zur Laufzeit
   zusammensetzen oder private Bereiche verwenden. Treffer nur mit Datei und Zeile melden, denn die Actions-Logs sind
   öffentlich.
@@ -173,27 +168,19 @@ Abhängigkeitsrichtung: `api → services → models`, `api → stt`. `stt` darf
   `@vue/test-utils`). Entfernen, sobald js-beautify selbst glob ≥ 14.0.2 und minimatch ≥ 11.0.1 zieht. Der Override
   `qs` schließt DoS-Lücken in qs ≤ 6.16.0, das typed-rest-client 2.3 (über `@stryker-mutator/core`) exakt pinnt.
   Entfernen, sobald Stryker typed-rest-client ≥ 3.1 zieht.
-  Die Gruppe `caddy` (`gomod`, `deploy/caddy`) ändert Meldis eigenen Caddy. CI baut und validiert ihn (`Caddy-Build`), prüft
-  aber nie gegen deSEC: Vor dem Merge den Handtest mit deSEC machen, mindestens gegen Staging.
 - **Startfenster nur Latin-1:** Texte im Startfenster (`backend/app/starter/`) enthalten nur Zeichen bis U+00FF, also »x« statt „x“, `-` statt –, `...` statt … (Tk ohne Xft unter Linux zeichnet alles darüber als Müll). Prüft `test_texte_des_startfensters_nur_latin1`, Texte von außen laufen durch `farben.darstellbar()`.
 - **Pins im Modellkatalog** (`stt/katalog.py`, gepinnte Revision und SHA-256 je Modell) pflegt Dependabot nicht. Sie ändern sich nur von Hand, zusammen mit der Prüfsumme des neuen Stands.
 - **Extra `cohere`** (torch, transformers) kommt aus dem CPU-Index von PyTorch (`[tool.uv.index]`, `explicit = true`). Nach jedem `uv lock` prüfen, dass im Lock keine `nvidia-*`- oder CUDA-Pakete stehen. Torch nie ins Grundpaket, Cohere ist ohne Extra nicht wählbar (Server startet dann ohne Spracherkennung).
 - **Release-Paket:** `tools/paket.py` nimmt nur Dateien aus der Positivliste `VERSIONIERT` auf. Braucht die App zur Laufzeit
-  eine neue Datei außerhalb von `backend/app/`, muss sie dort eingetragen werden. Die Versionen von lego, uv und
-  Python (`WERKZEUGE`, `PYTHON_VERSION`) pflegt Dependabot nicht. Caddy steht nicht in `WERKZEUGE`: Das Paket nimmt
-  `deploy/bin/caddy.exe` aus dem eigenen Build (`tools/caddy_bauen.py`), `paket.py bauen` bricht ohne ihn ab. Statt einer
-  Prüfsumme stehen `go.sum` und `go mod verify` dafür ein, Dependabot pflegt `deploy/caddy/go.mod`. Die Lizenztexte aller
-  eingebundenen Go-Module sammelt der Bau in `deploy/bin/caddy-lizenzen-windows.txt` (fehlt eine Lizenzdatei, bricht er ab),
-  das Paket legt sie nach `lizenzen/caddy-lizenzen.txt`. Die Go-Hauptlinie (`1.26.x` in `tests.yml` und `release.yml`, `go`-Zeile in
-  `go.mod` als Mindestversion) pflegt Dependabot nicht: bei Ende des Supports der Linie von Hand anheben. Meldi prüft nie selbst auf Updates
+  eine neue Datei außerhalb von `backend/app/`, muss sie dort eingetragen werden. Die Versionen von uv und
+  Python (`WERKZEUGE`, `PYTHON_VERSION`) pflegt Dependabot nicht. Meldi prüft nie selbst auf Updates
   (keine Requests nach außen).
 - **Installer:** `deploy/installieren.ps1` und `.cmd` nur in ASCII halten, PowerShell 5.1 liest Dateien ohne BOM als ANSI.
   Unter Linux lässt er sich nicht ausführen, geprüft wird er vom Rauchtest in `release.yml`.
 - **GitHub Actions** (`.github/workflows/tests.yml`) fährt `voll` auf Ubuntu und Windows, nie Whisper. Das Repository wird
   öffentlich: keine echten Aufnahmen oder Einsatzdaten in Tests, Actions auf Commits pinnen, keine Secrets im Workflow.
 - **`main` ist per Ruleset geschützt** (ohne Ausnahme, auch für Admins): nur Pull Requests, nur Squash, Pflichtprüfungen
-  `Leak-Prüfung`, `Regression (ubuntu-latest)`, `Regression (windows-latest)`, `Test-Schutz` (`testschutz.yml`) und
-  `Caddy-Build` (baut Meldis Caddy für Linux und Windows und prüft ihn, ohne `paths`-Filter). Wer
+  `Leak-Prüfung`, `Regression (ubuntu-latest)`, `Regression (windows-latest)`, und `Test-Schutz` (`testschutz.yml`). Wer
   diese Jobs umbenennt, muss das Ruleset anpassen, sonst lässt sich nichts mehr mergen. Das Ruleset nie lockern, um einen
   PR durchzubekommen. Auch der Release-Commit kommt per PR (Skill `/release`).
 - **Audio-Dekodierung:** `faster_whisper.decode_audio` ist mit PyAV ≥ 15 kaputt (`metadata_errors`). Deshalb
@@ -220,13 +207,16 @@ Abhängigkeitsrichtung: `api → services → models`, `api → stt`. `stt` darf
   eingrenzen.
 - `data/` (DB, Modelle, Testaufnahmen) und `tools/stt_bench/{audio,results,voices}/` sind gitignored und
   dürfen nie committet werden.
-- Mikrofon im Browser nur über HTTPS oder `localhost`. Handys brauchen Caddy (`deploy/Caddyfile`). Zum schnellen
-  Handytest unter Linux ohne Caddy: `MELDI_STT_KEEP_AUDIO=true ./deploy/start-lan-test.sh` (Port 8443, lokale CA in `data/tls/`).
+- Mikrofon im Browser nur über HTTPS oder `localhost`. Handys brauchen HTTPS über einen Reverse Proxy (`site/doku/eigener-proxy.md`). Zum schnellen
+  Handytest unter Linux ohne Proxy: `MELDI_STT_KEEP_AUDIO=true ./deploy/start-lan-test.sh` (Port 8443, lokale CA in `data/tls/`).
 - **Datenbank nie auf die NAS:** SQLite im WAL-Modus braucht ein lokales Laufwerk. Sie liegt unter
   `<MELDI_DATA_DIR>/einsaetze/<kennung>/`, eine Datei pro Einsatz. Auf der NAS liegt nur die Einsatzablage.
 
+- **Meldi spricht nur HTTP, HTTPS macht der Reverse Proxy des Betreibers.** Keinen TLS-Weg, keine CA, kein Zertifikat und
+  keinen eigenen Proxy (Caddy o. ä.) wieder einbauen, ohne vorher den Nutzer zu fragen (`docs/plan-nur-http.md`).
+
 ## Zielplattform
 
-Windows-Office-PC ohne GPU, ohne Docker: Python 3.12 über `uv`, Start über das Startfenster (Server und Caddy als Kindprozesse), PowerShell 5.1 in
+Windows-Office-PC ohne GPU, ohne Docker: Python 3.12 über `uv`, Start über das Startfenster (der Server als Kindprozess), PowerShell 5.1 in
 `deploy/*.ps1`. Also keine Features ab PowerShell 7 wie `?.` oder `??`. Code muss unter Windows laufen:
 Pfade über `pathlib`, keine Unix-only-Abhängigkeiten.

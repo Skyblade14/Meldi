@@ -1,4 +1,4 @@
-"""ELW-Rechner über http://localhost:<port> ohne HTTPS und die Zertifikatsseite für Handys (docs/plan-verbindung.md).
+"""ELW-Rechner über http://localhost:<port> ohne HTTPS (docs/plan-nur-http.md).
 
 `localhost` gilt im Browser als sicherer Kontext: `Secure`-Cookies und Mikrofon funktionieren ohne Zertifikat. Der
 UI-Server lauscht auf 127.0.0.1, `localhost` löst darauf auf.

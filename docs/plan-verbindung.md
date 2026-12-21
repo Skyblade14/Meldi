@@ -1,5 +1,7 @@
 # Umsetzungsplan: Verbindungsart im Startfenster (lokal oder deSEC)
 
+> **Überholt durch [`plan-nur-http.md`](plan-nur-http.md).** Meldi spricht nur HTTP, HTTPS macht ein Reverse Proxy des Betreibers. Caddy, deSEC, lego und die lokale CA sind entfallen. Der Plan bleibt als Verlauf.
+
 Stand: 17.12.2026 · Für die Umsetzung in einer neuen Session. Vorher `CLAUDE.md` lesen. Alle Regeln gelten unverändert.
 
 Ein Branch, ein Pull Request. Vor dem Merge `python tools/regression.py voll`.

@@ -1,5 +1,7 @@
 # Umsetzungsplan: Statusseite „Technik“ in der ELW-Ansicht
 
+> Hinweis: Meldi hat seit `plan-nur-http.md` weder Caddy noch Zertifikat im Startfenster. Die Angaben dazu unten sind überholt.
+
 Stand: 17.12.2026 · Für die Umsetzung in einer neuen Session. Vorher `CLAUDE.md` lesen. Alle Regeln gelten unverändert.
 
 Ein Paket, ein Branch, ein Pull Request. Vor dem Merge `python tools/regression.py voll`.

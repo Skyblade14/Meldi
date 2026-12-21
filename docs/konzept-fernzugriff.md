@@ -1,5 +1,7 @@
 # Konzept: Fernzugriff über Mobilfunk mit Zugang per QR-Code
 
+> **Hinweis:** Seit [`plan-nur-http.md`](plan-nur-http.md) spricht Meldi nur HTTP, TLS endet künftig am Reverse Proxy des Betreibers. Aussagen zu deSEC, lego und der lokalen CA unten sind überholt, die Idee des Relays bleibt.
+
 Stand: 29.11.2026 · Status: **Entwurf. Schritte 1 und 2 geplant, Mobilfunk über ein Relay am Heimanschluss eines
 Mitglieds** · Verwandt: [Umsetzungsplan Schritte 1 und 2](plan-zugang-zertifikat.md) · [Architektur](architecture.md) ·
 [Betrieb](betrieb.md#netzwerk) · [Roadmap](../ROADMAP.md)

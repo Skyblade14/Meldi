@@ -81,7 +81,7 @@ Internet braucht nur die Einrichtung: die Installation und der Download des Spra
 2. `installieren.cmd` doppelklicken. Der Installer richtet alles ein und legt die Verknüpfung „Meldi“ auf den Desktop.
 3. NAS und HTTPS einrichten.
 
-Die ausführliche Anleitung mit Update, Rückweg zur vorigen Version, NAS und Zertifikat steht in
+Die ausführliche Anleitung mit Update, Rückweg zur vorigen Version, NAS und Reverse Proxy (HTTPS) steht in
 **[docs/betrieb.md](docs/betrieb.md)**.
 
 ## Stand
@@ -94,7 +94,7 @@ Die ausführliche Anleitung mit Update, Rückweg zur vorigen Version, NAS und Ze
 
 | | |
 |---|---|
-| [Betrieb und Installation](docs/betrieb.md) | Einrichtung, Einsatz starten, Zugang, NAS, Zertifikat, Datenschutz im Betrieb |
+| [Betrieb und Installation](docs/betrieb.md) | Einrichtung, Einsatz starten, Zugang, NAS, Reverse Proxy, Datenschutz im Betrieb |
 | [Änderungen](CHANGELOG.md) | Was sich mit jeder Version geändert hat |
 | [Roadmap](ROADMAP.md) | Was als Nächstes kommt |
 | [Entwicklung](docs/entwicklung.md) | Für alle, die am Code mitarbeiten wollen |

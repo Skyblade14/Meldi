@@ -175,7 +175,7 @@ Ubuntu 26.04 an. Die Browser selbst lädt Playwright einmalig aus dem Internet, 
 ## Bleibt manuell
 
 - Echte Handys (Android, iPhone), besonders Mikrofon, Kamera und Bildschirm-aus
-- Caddy, Zertifikate und HTTPS im Fahrzeugnetz
+- Reverse Proxy, Zertifikate und HTTPS im Fahrzeugnetz (beim Betreiber)
 - Startfenster, Kindprozesse und Job-Objekt unter Windows
 - NAS-Pfade (UNC und verbundenes Laufwerk)
 - Erkennungsqualität über `tools/stt_bench`
