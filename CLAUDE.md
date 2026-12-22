@@ -66,8 +66,8 @@ unbemerkt schwächer werden:
 
 ```bash
 # Alle Regressionstests (aus dem Projektordner, unter Linux und Windows)
-python tools/regression.py schnell                     # pytest, Vitest, vue-tsc (~20 s)
-python tools/regression.py voll                        # zusätzlich Build und UI-Tests im Browser (~2 min), vor jedem Merge
+python tools/regression.py schnell                     # pytest, Vitest, vue-tsc (~1 min)
+python tools/regression.py voll                        # zusätzlich Build und UI-Tests im Browser (~4 min), vor jedem Merge
 python tools/regression.py whisper                     # zusätzlich echtes Modell, bei STT- oder Prompt-Änderungen, nur lokal
 python tools/regression.py modelle                     # zusätzlich jedes Katalogmodell mit echten Gewichten (braucht uv sync --extra cohere), nur lokal
 python tools/regression.py mutation                    # schnell und Mutationstests der Kernmodule (nur Linux/WSL)

@@ -37,7 +37,7 @@ müssen nicht vorhanden sein.
 | `C:\Meldi\python\`, `C:\Meldi\uv-cache\` | Python und Paket-Zwischenspeicher, lassen sich neu herunterladen |
 
 **Sprachmodell wählen und herunterladen:** Der Installer lädt kein Sprachmodell. Im Startfenster steht unter der
-Verbindungsart der Abschnitt „Spracherkennung“ mit drei Modellen: Cohere Transcribe 2.0 Nano (Vorgabe, ~0,9 GB,
+Adresse für Handys der Abschnitt „Spracherkennung“ mit drei Modellen: Cohere Transcribe 2.0 Nano (Vorgabe, ~0,9 GB,
 braucht etwa 2 GB Arbeitsspeicher), Cohere Transcribe 2.0 (~4,3 GB, etwa 8,6 GB Arbeitsspeicher) und Whisper
 large-v3-turbo (~1,6 GB, etwa 2 GB). Whisper versteht Funktionsnamen und Feuerwehrkürzel (RTW, C-Rohr) am besten, die
 Cohere-Modelle erkennen ganze Sätze und Ortsnamen genauer, kennen aber keine Kürzel. Darunter steht, ob das Modell
@@ -152,7 +152,7 @@ auf dem Handy. Wer die Seite neu lädt, ohne angemeldet zu sein, scannt neu.
 | ELW | alle drei Ansichten | nur ELW-Ansicht unter „Zugang“ und über „Im Browser öffnen“ im Startfenster |
 
 Unter „Zugang“ druckt „Drucken“ einen einzelnen Code auf ein eigenes Blatt, mit Einsatz, Rolle und Erklärung, aber ohne
-den Code als Text. Ausdrucke nach dem Einsatz vernichten. Nach „Code ersetzen“ gilt ein Ausdruck nicht mehr.
+den Code als Text. Nach „Code ersetzen“ gilt ein Ausdruck nicht mehr.
 
 - **Zeigen statt verschicken:** Die Handys scannen den Code mit der eingebauten Kamera-App vom Bildschirm. Kein Foto
   des Codes und kein Versand per Messenger, beides gibt den Zugang an Dritte weiter. Scanner-Apps mit eigenem Verlauf

@@ -1,21 +1,21 @@
 # Teststrategie
 
-Stand: 08.11.2026 · Umgesetzt bis auf den Lauf unter Windows · Roadmap: [ROADMAP.md](../ROADMAP.md) · Funde: [review-findings.md](review-findings.md)
+Stand: 22.12.2026 · Funde aus der Einführung: [review-findings.md](review-findings.md) · Was welcher Test absichert:
+[funktionen.md](funktionen.md)
 
 Ziel: Erweiterungen schnell und verlässlich gegen Regressionen prüfen, von der Fachlogik bis zur Bedienung im echten
 Browser, einschließlich Edge Cases.
 
-## Ausgangslage
+## Umfang
 
-| Ebene | Umfang | Laufzeit (gemessen unter Linux) |
+| Ebene | Umfang (22.12.2026) | Laufzeit (gemessen unter Linux) |
 |---|---|---|
-| Backend (pytest) | 245 Tests, 2 echte Whisper-Tests standardmäßig übersprungen | rund 15 s |
-| Frontend-Logik (Vitest) | 75 Tests | rund 1 s |
-| UI (Playwright, Chromium) | 90 Tests | rund 70 s |
-| WebKit-Smoke | 1 Test, in der CI Pflicht, lokal übersprungen, wenn WebKit nicht startet | rund 2 s |
+| Backend (pytest) | 896 Tests, davon 8 mit echten Modellen, standardmäßig übersprungen | rund 60 s |
+| Frontend-Logik (Vitest) | 356 Tests | rund 6 s |
+| UI (Playwright, Chromium und WebKit-Smoke) | 148 Tests | rund 140 s |
 
-`tools/regression.py voll` dauert insgesamt rund 95 s. **Windows:** läuft über [GitHub Actions](#github-actions), der erste
-Lauf steht noch aus.
+`tools/regression.py voll` dauert insgesamt knapp 4 min, in [GitHub Actions](#github-actions) rund 7 min unter Ubuntu und 14 min
+unter Windows. Der WebKit-Smoke ist in der CI Pflicht und wird lokal übersprungen, wenn WebKit nicht startet.
 
 ## Testebenen
 
@@ -24,9 +24,11 @@ Python-Standardbibliothek und läuft damit unter Linux und Windows.
 
 | Stufe | Inhalt | Zielzeit | Wann |
 |---|---|---|---|
-| `schnell` | pytest, Vitest, `vue-tsc` | < 30 s | bei jeder Änderung, optional als pre-push |
+| `schnell` | Test-Schutz, pytest, Vitest, `vue-tsc` | rund 1 min | bei jeder Änderung |
 | `voll` | zusätzlich Frontend-Build und UI-Tests | < 5 min | vor jedem Merge |
-| `whisper` | zusätzlich echtes Modell (`-m slow`) | Minuten | bei STT- oder Prompt-Änderungen |
+| `whisper` | zusätzlich echtes Whisper-Modell (`-m slow`) | Minuten | bei STT- oder Prompt-Änderungen, nur lokal |
+| `modelle` | zusätzlich jedes Katalogmodell mit echten Gewichten | Minuten | vor Updates der Gruppe `spracherkennung`, nur lokal |
+| `mutation` | `schnell` und Mutationstests der Kernmodule | länger | bei Änderungen an Kernmodulen, nur Linux/WSL |
 
 `uv run pytest` bleibt durch `-m "not ui"` schnell. Ist die Gruppe `ui` nicht installiert, wird `tests/ui/` gar nicht erst
 eingesammelt.
@@ -45,7 +47,7 @@ keinen Screenshot-Vergleich, der zwischen Linux und Windows ohnehin unzuverläss
 - **Server:** echter uvicorn auf freiem Port mit gebautem Frontend, über `create_app(stt=...)`. Er lässt sich im Test
   stoppen und auf demselben Port neu starten. Ist `frontend/dist` älter als `frontend/src`, bricht der Lauf mit klarer
   Meldung ab.
-- **`FakeSTT` erweitern:** Antwortliste, Fehler, leeres Ergebnis und ein Halten-Signal für den Zustand „Erkenne …“.
+- **`FakeSTT`:** Antwortliste, Fehler, leeres Ergebnis und ein Halten-Signal für den Zustand „Erkenne …“.
 - **Mikrofon:** Chromium mit Fake-Gerät und synthetischer WAV-Datei, also echter `MediaRecorder` und echter Upload.
   Echte Aufnahmen aus `data/` werden in UI-Tests nie verwendet.
 - **Stabilität:** Warten nur über Playwright-Bedingungen, kein `sleep`, keine automatischen Wiederholungen, damit
@@ -68,10 +70,13 @@ Ein automatischer Fixture sichert die Datenschutz- und Bedienregeln aus `CLAUDE.
   ist genau dieser Fall erlaubt.
 - Der Test schlägt fehl bei Requests an fremde Hosts, CSP-Verletzungen, unerwarteten Konsolenfehlern oder einem Aufruf
   von `SpeechRecognition`. Erwartete Fehler, etwa der 401 vor der Anmeldung, stehen in einer Ausnahmeliste.
-- Nach dem Test müssen localStorage, sessionStorage, IndexedDB, Cache Storage und Service Worker leer sein.
+- Nach dem Test müssen localStorage und sessionStorage leer sein. IndexedDB, Cache Storage und Service Worker darf nur die
+  Melder-Seite nutzen, mit den erlaubten Namen und ohne API-Antworten im Cache.
 - Auf Handygröße gelten: keine horizontale Scrollleiste, Touch-Ziele ≥ 44 px, Eingabefelder ≥ 16 px.
 
-### Katalog (rund 70 Fälle)
+### Abgedeckte Fälle
+
+Auswahl der wichtigsten Fälle, vollständig in [funktionen.md](funktionen.md).
 
 **Anmeldung und Rollen**
 
@@ -127,25 +132,15 @@ Fälle, die im Browser langsam oder unzuverlässig wären:
   Kontext.
 - `useLiveFeed`: Reconnect-Backoff mit Fake-Timern.
 
-## Backend-Ergänzungen
+## Backend
 
 - **Rechtematrix:** wird aus `app.routes` erzeugt, Endpunkt × 4 Rollen (ohne Anmeldung, Melder, ELW, Beobachter). Ein
   neuer Endpunkt ohne Eintrag lässt den Test scheitern.
-- **Bisher ungetestet:** Zugriff über Einsatzgrenzen hinweg, abgelaufene Sitzung, parallele `lfd_nr` und `sende_id`,
+- **Grenzfälle:** Zugriff über Einsatzgrenzen hinweg, abgelaufene Sitzung, parallele `lfd_nr` und `sende_id`,
   offener WebSocket nach Abmeldung ([F1](review-findings.md#f1-live-kanal-bleibt-nach-abmeldung-offen)).
 - **`test_regeln.py`:** CSP exakt festschreiben, keine externen URLs in `frontend/dist`, Importverbot für `stt`, kein
   `SpeechRecognition` im Quellcode.
 - **Migrationen:** Prüfung auf Abweichung zwischen Modellen und Alembic.
-
-## Nötige Source-Änderungen
-
-- Etwa 10 `data-testid` an Stellen ohne Rolle oder Label: Tabellenzeile, Status, Verbindung, Foto-Kachel. Alles andere
-  wird über Rolle und Label angesprochen.
-- `passt` aus `frontend/src/shared/useEingang.ts` exportieren.
-- Testkonfiguration in `vite.config.ts`, `package.json`, `pyproject.toml` und `.gitignore`.
-- Erweiterter `FakeSTT` in `backend/tests/conftest.py`.
-
-Korrekturen aus den [Review-Findings](review-findings.md) sind davon getrennt.
 
 ## Zusatztools
 
@@ -159,18 +154,10 @@ Alle sind reine Entwicklungsabhängigkeiten. Sie werden nicht mit Meldi ausgelie
 | `vitest`, `@vitest/coverage-v8`, `@vue/test-utils`, `happy-dom` | MIT |
 
 Playwright kommt in eine eigene uv-Gruppe `ui`: Das normale `uv sync` installiert die Gruppe `dev` mit und würde es
-sonst auf den ELW-Rechner bringen. Vitest 5.1 passt zu Vite 6.4 und Node 22. Playwright bietet Chromium und WebKit für
+sonst auf den ELW-Rechner bringen. Playwright bietet Chromium und WebKit für
 Ubuntu 26.04 an. Die Browser selbst lädt Playwright einmalig aus dem Internet, das betrifft nur Entwicklungsrechner.
 
-`pytest-xdist` wurde wieder entfernt: Bei rund 70 s für die UI-Tests lohnt paralleles Ausführen nicht.
-
-## Umsetzung
-
-1. ✅ **Durchstich:** ein Test Melder → Sprache → ELW live, inklusive Wächter und Runner.
-2. ✅ **Backend-Lücken:** Rechtematrix, `test_regeln.py`, Nebenläufigkeit.
-3. ✅ **Vitest:** Einrichtung und Logiktests.
-4. ✅ **UI-Katalog:** Hauptabläufe und Edge Cases.
-5. 🔶 **Abschluss:** Neue Regel in `CLAUDE.md` ✅, Workflow für Ubuntu und Windows ✅. Der erste Windows-Lauf steht noch aus.
+`pytest-xdist` wurde wieder entfernt: Bei der damaligen Laufzeit von rund 70 s lohnte paralleles Ausführen nicht.
 
 ## Bleibt manuell
 

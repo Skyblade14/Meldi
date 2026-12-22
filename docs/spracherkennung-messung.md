@@ -98,11 +98,12 @@ synthetischen Stimmen sprechen manche davon unsauber aus.
   25 Punkte, mit der großen Ortsliste aber um den Preis von Fehlkorrekturen bei Allerweltswörtern („Kreisstraße“ →
   „Kreuzstraße“). Mit dem kleinen Einsatzvokabular gab es keine. Nicht in der App.
 - Nano ist schnell, aber bei Orten nicht besser als Whisper turbo.
-- Vorgabe bleibt `whisper-turbo`. Mit PR 4 wird Nano die Vorgabe, die Messung auf der Zielplattform steht aus.
+- Vorgabe ist seit PR #53 Nano, die Messung auf der Zielplattform steht aus.
 
 **Messung nicht belastbar:** Ein int8-Lauf von Cohere (dynamisch quantisiert) lieferte leere oder falsche Texte und
-ist verworfen. Auf dem Entwicklungsrechner sind Speicherfehler vermutet (beschädigte Seiten im Cache unter Last), die
-bf16- und Nano-Messungen von davor gelten, die Wiederholung steht aus (Memtest ausstehend). Die Wiederholung folgt auf der Zielplattform:
+ist verworfen. Auf dem Entwicklungsrechner gab es unter Last beschädigte Daten im Cache. Memtest86+ lief am
+20.12.2026 fehlerfrei, verdächtig ist der USB-Kartenleser mit den Modellen. Die bf16- und Nano-Messungen von davor gelten.
+Die Wiederholung folgt auf der Zielplattform:
 `uv run python ../tools/stt_bench/run.py --modell whisper-turbo cohere-2 cohere-2-nano --ids or fb` (README).
 
 ## Gefundene Probleme

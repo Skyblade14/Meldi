@@ -20,8 +20,8 @@ Voraussetzungen: [uv](https://docs.astral.sh/uv/), Node.js ≥ 20.
 ```bash
 cd frontend && npm ci && npm run build && cd ..
 cd backend
-uv sync
-uv run meldi modell laden cohere-2-nano   # einmalig, ~0,9 GB, prüft die Prüfsumme (Cohere braucht uv sync --extra cohere)
+uv sync --extra cohere                 # ohne das Extra (torch) geht nur whisper-turbo
+uv run meldi modell laden cohere-2-nano   # einmalig, ~0,9 GB, prüft die Prüfsumme
 uv run meldi demo                      # Übungseinsatz anlegen
 uv run meldi zugang                    # Links mit den Zugangscodes
 MELDI_COOKIE_SECURE=false uv run uvicorn --factory app.main:create_app --port 8000
@@ -41,9 +41,11 @@ weiter). Die Links dazu liefert `uv run meldi zugang --adresse http://localhost:
 
 ```bash
 pre-commit install                     # einmalig pro Klon: Leak-Schutz vor jedem Commit
-python tools/regression.py schnell     # pytest, Vitest, vue-tsc (~20 s)
-python tools/regression.py voll        # zusätzlich Build und UI-Tests im Browser (~2 min), vor jedem Merge
+python tools/regression.py schnell     # pytest, Vitest, vue-tsc (~1 min)
+python tools/regression.py voll        # zusätzlich Build und UI-Tests im Browser (~4 min), vor jedem Merge
 python tools/regression.py whisper     # zusätzlich echtes Modell, bei Änderungen an Spracherkennung oder Prompts
+python tools/regression.py modelle     # zusätzlich jedes Katalogmodell mit echten Gewichten, nur lokal
+python tools/regression.py mutation    # schnell und Mutationstests der Kernmodule, nur Linux/WSL
 ```
 
 Die UI-Tests brauchen einmalig `uv run --group ui playwright install chromium webkit` in `backend/`. Ein neuer Ablauf
@@ -61,19 +63,20 @@ backend/   FastAPI-App
   app/api/        HTTP und WebSocket, Rechteprüfung
   app/services/   Fachlogik und Transaktionen
   app/models/     Datenbank (SQLAlchemy), app/schemas/: API (Pydantic)
-  app/stt/        Spracherkennung (Whisper), unabhängig von API und Datenbank
+  app/stt/        Spracherkennung (Cohere, Whisper), unabhängig von API und Datenbank
   app/starter/    Startfenster im ELW (meldi-start)
   tests/          pytest, tests/ui/: UI-Tests mit Playwright
 frontend/  Vue 3
   src/start/      Startseite
   src/melder/     Handy: Nachrichten erfassen, Offline-Puffer
-  src/elw/        Rechner im ELW: Eingang, Protokoll, Zugang
+  src/elw/        Rechner im ELW: Eingang, Protokoll, Zugang, Technik
   src/beobachter/ Handy: nur lesen
   src/shared/     API, Aufnahme, gemeinsame Komponenten
   public/         Favicon, unverändert nach dist/ kopiert
-tools/     Regressionstests, Leak-Schutz, Release-Paket, stt_bench, harness/
+tools/     Regressionstests, Test-Schutz, Mutationstests, Leak-Schutz, Release-Paket, stt_bench, harness/
 deploy/    Installer, Startskripte, beispiele/ (nginx.conf als Reverse-Proxy-Beispiel)
-docs/      Architektur, Betrieb, Teststrategie, Logo, plaene/
+docs/      Architektur, Betrieb, Teststrategie, Logo, plaene/, archiv/
+site/      Projektseite und Nutzerdoku (GitHub Pages)
 ```
 
 ## Harness
