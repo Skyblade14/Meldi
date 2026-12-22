@@ -1,6 +1,6 @@
 # Plan: Harness für Planung, Umsetzung, Review und PR
 
-Stand: 20.12.2026 · Status: **Entwurf, wartet auf Freigabe** · Vorher `CLAUDE.md` lesen, es gelten alle Regeln.
+Stand: 20.12.2026 · Status: **umgesetzt (#57, #58), seit 22.12.2026 eingefroren** (neue Aufgaben laufen über `/planen` und `/umsetzen`, siehe `docs/entwicklung.md`) · Vorher `CLAUDE.md` lesen, es gelten alle Regeln.
 
 Dieser Plan ist zugleich der erste Plan im neuen Format: Seine `step`-Blöcke muss `harness.py check` fehlerfrei lesen
 (Test in Schritt `s1-plan`).

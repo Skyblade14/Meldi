@@ -62,6 +62,14 @@ unbemerkt schwächer werden:
   Ausnahmen (`# pragma: no mutate`, `// Stryker disable`) nur für Meldungstexte und Logs, mit Grund, nie um eine
   Schwelle zu halten.
 
+## Arbeitsablauf
+
+Größere Aufgaben laufen in zwei Sitzungen: `/planen` (Opus) schreibt `docs/plaene/<slug>.md`, nach der Freigabe setzt
+`/umsetzen <slug>` ihn in einer neuen Sitzung um (Sonnet, `medium`). Der Subagent `tester` schreibt vorher Integrations- und
+UI-Tests in einem eigenen Commit, die Umsetzung schreibt die Unit-Tests, ein frischer Opus (`reviewer`) prüft den Diff.
+**Tests des Testers ändert die Umsetzung nie selbst**: `testschutz.py` vergleicht nur mit `origin/main` und bemerkt das
+nicht. Einzelheiten in `docs/entwicklung.md`.
+
 ## Befehle
 
 ```bash
@@ -81,7 +89,7 @@ pre-commit run --all-files                             # alle Prüfungen von Han
 python tools/paket.py bauen                            # Windows-Paket nach paket/, braucht ein aktuelles frontend/dist
 python tools/paket.py rauchtest paket/<zip>            # Installieren, Update, Rückweg (nur Windows, sonst in release.yml)
 
-# Harness (Planung über den Skill /planen, nur unter Linux)
+# Harness (eingefroren, neue Aufgaben laufen über /planen und /umsetzen; nur unter Linux)
 python tools/harness/harness.py check docs/plaene/<slug>.md   # Plan prüfen: Pflichtfelder, Wellen, Konflikte, Modelle
 python tools/harness/harness.py run docs/plaene/<slug>.md --sitzung <id>   # Wellen und Steps ausführen, Branch harness/<slug>
 python tools/harness/harness.py status <slug>                 # Stand eines Laufs, Steps und Runden
@@ -124,7 +132,7 @@ uv run python ../tools/stt_bench/run.py --threads 8 [--audio ../tools/stt_bench/
   ohne Verbindung), `melder/sw-logik.ts` (seine Entscheidungen, testbar), `frontend/build/swPlugin.ts` (schreibt die
   Dateiliste des Builds in `dist/melder/sw.js`)
 - `backend/tests/ui/`: UI-Tests mit Playwright. `backend/tests/test_rechte.py`: Rechtematrix. `backend/tests/test_regeln.py`: die Regeln von oben, maschinell geprüft
-- `tools/harness/`: Harness für Planung, Umsetzung, Review und PR (nur Standardbibliothek): `harness.py` (Unterbefehle), `plan.py` (Plan lesen und prüfen), `opencode.py` (Agents aufrufen), `gates.py` (Prüfungen je Step), `ablauf.py` (Wellen, Worktrees, Zustand, Merge). Plan-Format und Ablauf in `docs/plaene/harness.md`, Rollen und Kosten in `docs/entwicklung.md`.
+- `tools/harness/`: Harness für Planung, Umsetzung, Review und PR, seit 22.12.2026 eingefroren (nur Standardbibliothek): `harness.py` (Unterbefehle), `plan.py` (Plan lesen und prüfen), `opencode.py` (Agents aufrufen), `gates.py` (Prüfungen je Step), `ablauf.py` (Wellen, Worktrees, Zustand, Merge). Plan-Format und Ablauf in `docs/plaene/harness.md`, Rollen und Kosten in `docs/entwicklung.md`.
 
 Abhängigkeitsrichtung: `api → services → models`, `api → stt`. `stt` darf nichts aus `api`, `services` oder
 `models` importieren.
