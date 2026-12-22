@@ -5,6 +5,10 @@ Abschnitt mit Version und Datum.
 
 ## Unveröffentlicht
 
+- Härtungen: Zeilenumbrüche in Name, Funktion, Empfänger oder Rohtext erzeugen keine falschen Zeilen mehr in
+  `nachricht.txt`, der Inhalt steht dort eingerückt. Nachrichten nur aus Leerzeichen werden abgelehnt. Die API-Doku
+  (`/api/docs`) ist abgeschaltet. Den Live-Kanal öffnen nur Seiten von Meldi selbst: Ein Reverse Proxy muss den
+  Host-Header unverändert weitergeben. Der Installer erkennt ein laufendes Meldi auch auf einem anderen Port.
 - Meldi spricht nur HTTP, HTTPS für die Handys macht ein Reverse Proxy, den der Betreiber selbst einrichtet (Anforderungen
   unter „Eigener Reverse Proxy“ in der Doku). Seine Adresse steht im Startfenster im Feld „Adresse für Handys“, sie
   bestimmt die Links in den QR-Codes und wird für den nächsten Start gespeichert. Der ELW-Rechner öffnet Meldi über

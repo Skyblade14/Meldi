@@ -165,3 +165,8 @@ Kein bestehender Test wird geändert oder entfernt. Dass ein abgelehnter Eintrag
 - Leak-Schutz: in Tests nur `*.beispiel.org`, `*.example` und private Adressen.
 
 ## Änderungen während der Umsetzung
+
+- `MELDI_ADRESSE` wird beim Live-Kanal genauso verglichen wie der `Host` (Standardport, Groß-/Kleinschreibung). Der Plan
+  nannte beides nur für den `Host`.
+- `Name` und `FunktionName` liegen mit den anderen Feldtypen in `schemas/felder.py`, `schemas/auth.py` importiert sie.
+- Zusätzliche Unit-Tests zur Herkunft in `backend/tests/test_herkunft.py`.

@@ -8,10 +8,11 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
+from sqlalchemy import select
 
 from app.config import get_settings
 from app.db import new_session
-from app.models import Einsatz
+from app.models import Einsatz, Nachricht
 from app.services import ablage, message_service
 from tests.conftest import login_daten
 
@@ -539,3 +540,21 @@ def test_steuerzeichen_im_inhalt_werden_nur_in_der_textdatei_ersetzt(melder):
     assert melder.post("/api/messages", json=nachricht(inhalt=inhalt)).status_code == 201
     assert "\nInhalt:\n  Lage stabil\n" in erste_nachricht("nachricht.txt")
     assert json.loads(erste_nachricht("nachricht.json"))["inhalt"] == inhalt
+
+
+def test_neuaufbau_macht_alte_eintraege_und_die_einsatzbezeichnung_einzeilig(melder):
+    assert melder.post("/api/messages", json=nachricht()).status_code == 201
+    # So steht es in Datenbanken von vorher, und die Bezeichnung kommt aus dem Startfenster
+    with new_session() as db:
+        n = db.scalars(select(Nachricht)).one()
+        n.an = f"ELW\n{FALSCHE_ZEILE}"
+        n.von_funktion = f"EA\n{FALSCHE_ZEILE}"
+        n.von_user.name = f"Alt\n{FALSCHE_ZEILE}"
+        n.einsatz.bezeichnung = f"Brand\n{FALSCHE_ZEILE}"
+        db.commit()
+        n = db.scalars(select(Nachricht)).one()
+        txt = ablage.nachricht_text(n, n.von_user.name)
+    assert nicht_eingerueckt(txt) == KOPF
+    assert f"Einsatz:          Brand {FALSCHE_ZEILE}" in txt.splitlines()
+    assert f"Von:              EA {FALSCHE_ZEILE} (Alt {FALSCHE_ZEILE})" in txt.splitlines()
+    assert f"An:               ELW {FALSCHE_ZEILE}" in txt.splitlines()

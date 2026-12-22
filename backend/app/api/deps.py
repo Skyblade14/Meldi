@@ -1,5 +1,6 @@
 import re
 from typing import Annotated
+from urllib.parse import urlsplit
 
 from fastapi import Depends, HTTPException, Request, WebSocket, status
 from sqlalchemy.orm import Session
@@ -43,6 +44,38 @@ def require_melden(anmeldung: Annotated[Anmeldung, Depends(current_anmeldung)]) 
     if anmeldung.rolle not in MELDE_ROLLEN:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Beobachter können keine Nachrichten erfassen")
     return anmeldung
+
+
+_STANDARDPORTS = {"http": 80, "https": 443}
+
+
+def _herkunft(url: str) -> tuple[str, str, int] | None:
+    """Schema, Name und Port einer http(s)-Adresse. None, wenn sie nicht lesbar ist."""
+    try:
+        teile = urlsplit(url)
+        port = teile.port
+    except ValueError:
+        return None
+    if teile.scheme not in _STANDARDPORTS or not teile.hostname:
+        return None
+    return teile.scheme, teile.hostname, _STANDARDPORTS[teile.scheme] if port is None else port
+
+
+def eigene_herkunft(ws: WebSocket) -> bool:
+    """Kommt der Verbindungsaufbau von einer Seite von Meldi selbst?
+
+    Beim WebSocket greift weder CORS noch `SameSite` zwischen Diensten derselben Domain, das Cookie ginge mit.
+    Ohne `Origin` kommt kein Browser, sondern ein Programm, das kein fremdes Cookie hat.
+    """
+    origin = ws.headers.get("origin")
+    if origin is None:
+        return True
+    herkunft = _herkunft(origin)
+    if herkunft is None:
+        return False
+    # Der Host deckt localhost, `npm run dev` und LAN-Test ab, die Adresse einen Proxy, der den Port aus dem Host streicht.
+    host = f"{herkunft[0]}://{ws.headers.get('host', '')}"
+    return herkunft in (_herkunft(host), _herkunft(get_settings().adresse))
 
 
 def websocket_anmeldung(ws: WebSocket, db: Session) -> Anmeldung | None:

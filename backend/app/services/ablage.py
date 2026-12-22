@@ -32,6 +32,7 @@ from pathlib import Path
 from app.config import get_settings
 from app.db import utcnow
 from app.models import Anhang, AuditEvent, Einsatz, Nachricht
+from app.schemas.felder import einzeilig
 
 # Dateien einer Nachricht, die gerade abgesendet wird. In der Ablage, damit das Umbenennen auf demselben Laufwerk bleibt.
 SENDEN = "_senden"
@@ -295,7 +296,7 @@ def _anhang_zeile(a: Anhang) -> str:
         if "audio_sekunden" in m:
             teile.append(f"{m['audio_sekunden']:.1f} s".replace(".", ","))
         if m.get("rohtext"):
-            teile.append(f"erkannt: „{m['rohtext']}“")
+            teile.append(f"erkannt: „{einzeilig(m['rohtext'])}“")
     else:
         teile = ["Foto"]
         if m.get("aufgenommen_at"):
@@ -319,16 +320,18 @@ def _uhr_abweichung(sekunden: int) -> str:
 def nachricht_text(
     n: Nachricht, von_name: str, fehlende_anhaenge: int = 0, fehlende_dateien: list[str] | None = None
 ) -> str:
+    # Jede nicht eingerückte Zeile stammt von Meldi. Alles von außen wird hier noch einmal einzeilig gemacht, denn alte
+    # Datenbankeinträge und die Einsatzbezeichnung aus dem Startfenster sind nicht durch die API geprüft.
     def art(feld: str) -> str:
         e = n.eingabe.get(feld) or {}
-        return f"Sprache (Modell {e.get('modell', '?')})" if e.get("art") == "sprache" else "Tastatur"
+        return f"Sprache (Modell {einzeilig(e.get('modell', '?'))})" if e.get("art") == "sprache" else "Tastatur"
 
     zeilen = [
         f"Nachricht Nr. {n.lfd_nr}",
-        f"Einsatz:          {n.einsatz.bezeichnung}",
+        f"Einsatz:          {einzeilig(n.einsatz.bezeichnung)}",
         "",
-        f"Von:              {n.von_funktion} ({von_name})",
-        f"An:               {n.an}",
+        f"Von:              {einzeilig(n.von_funktion)} ({einzeilig(von_name)})",
+        f"An:               {einzeilig(n.an)}",
         f"Eingang ELW:      {_zeit(n.eingang_at)}",
         f"Erfasst (Handy):  {_zeit(n.erfasst_at)}",
     ]
@@ -346,12 +349,12 @@ def nachricht_text(
         f"Eingabe Inhalt:   {art('inhalt')}",
         "",
         "Inhalt:",
-        n.inhalt,
+        *(f"  {einzeilig(zeile)}" for zeile in n.inhalt.splitlines()),
     ]
     roh = {f: (n.eingabe.get(f) or {}).get("rohtext") for f in ("an", "inhalt")}
     if any(roh.values()):
         zeilen += ["", "Spracherkennung (Rohtext):"]
-        zeilen += [f"  {f.capitalize()}: {t}" for f, t in roh.items() if t]
+        zeilen += [f"  {f.capitalize()}: {einzeilig(t)}" for f, t in roh.items() if t]
     if n.anhaenge:
         zeilen += ["", "Anhänge:"] + [_anhang_zeile(a) for a in n.anhaenge]
     if fehlende_anhaenge:
