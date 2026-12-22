@@ -25,12 +25,18 @@ def decode_audio(audio: bytes, max_seconds: float | None = None) -> np.ndarray:
             chunks = []
             anzahl = 0
 
+            def pruefe_laenge(abtastwerte: int, rate: int) -> None:
+                if max_seconds is not None and abtastwerte > max_seconds * rate:
+                    raise AudioTooLongError(f"Aufnahme zu lang (max. {max_seconds:.0f} s)")
+
             def sammle(frame: av.AudioFrame | None) -> None:
                 nonlocal anzahl
+                # Schon vor dem Resampler: Ein einzelner Block mit winziger Abtastrate würde darin zu Gigabytes.
+                if frame is not None:
+                    pruefe_laenge(frame.samples, frame.sample_rate)
                 for f in resampler.resample(frame):
                     anzahl += f.samples
-                    if max_seconds is not None and anzahl > max_seconds * SAMPLE_RATE:
-                        raise AudioTooLongError(f"Aufnahme zu lang (max. {max_seconds:.0f} s)")
+                    pruefe_laenge(anzahl, SAMPLE_RATE)
                     chunks.append(f.to_ndarray())
 
             for frame in container.decode(audio=0):
