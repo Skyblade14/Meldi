@@ -1,6 +1,7 @@
 """Modelle aus dem Katalog herunterladen und prüfen (`meldi modell laden`).
 
-Das ist die einzige Stelle, die Modelle aus dem Netz holt. Der Server bleibt offline (`HF_HUB_OFFLINE=1`, gesetzt vom
+Das ist die einzige Stelle, die Katalogmodelle aus dem Netz holt (eigene Whisper-Namen im Übergang:
+`fabrik.lade_herunter`, ohne Prüfsumme). Der Server bleibt offline (`HF_HUB_OFFLINE=1`, gesetzt vom
 Startfenster), nur dieser Befehl erlaubt Online für seinen eigenen Prozess."""
 
 import hashlib

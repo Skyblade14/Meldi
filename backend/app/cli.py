@@ -42,7 +42,7 @@ def cmd_zugang(args: argparse.Namespace) -> None:
 
 
 def cmd_download_model(args: argparse.Namespace) -> None:
-    """Lädt dieselbe gepinnte Revision, die die Engine später mit local_files_only liest."""
+    """Alias für `modell laden`. Nimmt zusätzlich eigene Whisper-Namen (Übergang), für die es keine Prüfsumme gibt."""
     from pathlib import Path
 
     from app.stt import fabrik, katalog
@@ -52,11 +52,10 @@ def cmd_download_model(args: argparse.Namespace) -> None:
         if Path(name).is_dir():
             print(f"{name} ist ein lokaler Modellordner, da gibt es nichts herunterzuladen.")
             continue
-        eintrag = katalog.finde(name)
-        if eintrag is not None and eintrag.engine != "whisper":
-            _modell_laden(name, settings.models_dir)  # Alias: Cohere gibt es nur über den neuen Weg, mit Prüfsumme
+        if katalog.finde(name) is not None:
+            _modell_laden(name, settings.models_dir)  # Katalogmodelle nur mit Prüfsumme
             continue
-        print(f"Lade {name} nach {settings.models_dir} …")
+        print(f"Lade {name} nach {settings.models_dir} (nicht im Katalog, ohne Prüfsumme) …")
         try:
             fabrik.lade_herunter(name, settings)
         except (fabrik.ModellNichtVerfuegbar, ValueError) as exc:
@@ -99,7 +98,7 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--qr", action="store_true", help="Melder-Link zusätzlich als QR-Code im Terminal")
     p.set_defaults(func=cmd_zugang)
 
-    p = sub.add_parser("download-model", help="Whisper-Modell(e) für den Offline-Betrieb herunterladen")
+    p = sub.add_parser("download-model", help="Alias für `modell laden`, nimmt auch eigene Whisper-Namen (ohne Prüfsumme)")
     p.add_argument("models", nargs="*", help="Kennung oder Whisper-Name, Standard: MELDI_STT_MODELL")
     p.set_defaults(func=cmd_download_model)
 

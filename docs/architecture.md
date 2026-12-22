@@ -49,7 +49,7 @@ Das leistet die Einsatzleitsoftware. Neue Funktionen in diese Richtung werden ni
 
 Externe Verbindungen gibt es **nur zur Einrichtung**:
 
-- Sprachmodelle herunterladen (`meldi modell laden <kennung>`, Quelle huggingface.co, gepinnte Revision, SHA-256-Prüfung der Gewichte, Telemetrie aus). Das ist die einzige Stelle, die Modelle lädt, aufgerufen vom Startfenster auf ausdrücklichen Klick (E17). Der Installer lädt keines, der Server bleibt offline (`HF_HUB_OFFLINE=1`). Dazu kommen bei der Installation die Pakete aus `uv.lock` (auch `cohere` mit torch).
+- Sprachmodelle herunterladen (`meldi modell laden <kennung>`, Quelle huggingface.co, gepinnte Revision, SHA-256-Prüfung der Gewichte, Telemetrie aus). Das ist die einzige Stelle, die Modelle aus dem Katalog lädt, aufgerufen vom Startfenster auf ausdrücklichen Klick (E17). `meldi download-model` ist ein Alias und nimmt zusätzlich eigene Whisper-Namen (Übergang, ohne Prüfsumme). Der Installer lädt keines, der Server bleibt offline (`HF_HUB_OFFLINE=1`). Dazu kommen bei der Installation die Pakete aus `uv.lock` (auch `cohere` mit torch).
 
 Meldi prüft nie selbst auf Updates. Im Einsatzbetrieb ist das System vollständig offline-fähig. Meldi spricht nur HTTP; HTTPS für die Handys macht ein
 Reverse Proxy, den der Betreiber selbst wählt (Abschnitt 9, [betrieb.md](betrieb.md#reverse-proxy)).
@@ -96,7 +96,8 @@ Reverse Proxy, den der Betreiber selbst wählt (Abschnitt 9, [betrieb.md](betrie
 
 **Abhängigkeitsregel:** `api → services → models`; `api → stt`. `stt/` kennt weder FastAPI noch die Datenbank,
 `services/` kennt kein HTTP. Dadurch ist `stt/` auch vom Benchmark-Werkzeug (`tools/stt_bench`) direkt nutzbar
-und in Tests durch eine Fake-Implementierung ersetzbar.
+und in Tests durch eine Fake-Implementierung ersetzbar. Einzige Ausnahme in `services/` ist `notifier.py`: Er hält die
+offenen WebSockets und importiert dafür FastAPI.
 
 **App-Fabrik:** `create_app(settings, stt)` erlaubt, Konfiguration und Spracherkennung zu injizieren
 (Tests nutzen `FakeSTT`). Start: `uvicorn --factory app.main:create_app`.
@@ -387,6 +388,10 @@ automatisch (`upgrade_database()`).
 - **Lokal:** Modelle aus einem Katalog (`stt/katalog.py`): Cohere Transcribe 2.0 Nano (Vorgabe, transformers + torch auf der CPU), Cohere Transcribe 2.0 und Whisper `large-v3-turbo` (faster-whisper, CTranslate2, int8). Der Betreiber wählt im Startfenster.
 
 ### 7.2 Pipeline (`stt/`)
+
+Was eine Engine kann, steht im Katalog (`Faehigkeiten`). Cohere (Vorgabe) nimmt weder Prompt noch Hotwords an und liefert
+keine Segmente mit No-Speech-Wahrscheinlichkeit. Die mit „nur Whisper“ markierten Schritte entfallen dort, alle anderen
+gelten für jede Engine.
 
 | Schritt | Umsetzung |
 |---|---|

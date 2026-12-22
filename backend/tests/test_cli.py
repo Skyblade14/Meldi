@@ -1,5 +1,6 @@
 """`meldi modell laden` mit gefälschtem Hub: Dateien landen in der Cache-Struktur von huggingface_hub, nichts geht ins Netz."""
 
+import dataclasses
 import hashlib
 import os
 from pathlib import Path
@@ -249,16 +250,50 @@ def test_alias_download_model_bei_falscher_pruefsumme_mit_fehler(hub, monkeypatc
 def test_alias_download_model_whisper_bleibt_beim_alten_weg(hub, monkeypatch):
     aufrufe = []
     monkeypatch.setattr(fabrik, "_whisper_herunter", lambda *a: aufrufe.append(a))
-    cli.main(["download-model", "whisper-turbo"])
+    cli.main(["download-model", "small"])  # eigener Name, nicht im Katalog: Dafür gibt es keine Prüfsumme
     assert len(aufrufe) == 1 and hub.aufrufe == []
 
+
+def whisper_im_katalog(monkeypatch, sha=SHA):
+    modell = dataclasses.replace(fake_modell(sha=sha, kennung="whisper-test", repo="test/whisper"), engine="whisper")
+    monkeypatch.setattr(katalog, "KATALOG", (*katalog.KATALOG, modell))
+    ungeprueft = []
+    monkeypatch.setattr(fabrik, "_whisper_herunter", lambda *a: ungeprueft.append(a))
+    return ungeprueft
+
+
+def test_alias_download_model_prueft_auch_whisper_aus_dem_katalog(hub, monkeypatch, tmp_path, capsys):
+    ungeprueft = whisper_im_katalog(monkeypatch)
+    cli.main(["download-model", "whisper-test"])
+    (aufruf,) = hub.aufrufe
+    assert aufruf["repo"] == "test/whisper" and aufruf["revision"] == REVISION
+    assert laden.pruefe("whisper-test", tmp_path / "models")
+    assert ungeprueft == []
+    assert "FORTSCHRITT 100" in capsys.readouterr().out
+
+
+def test_alias_download_model_whisper_mit_falscher_pruefsumme_wird_geloescht(hub, monkeypatch, tmp_path):
+    ungeprueft = whisper_im_katalog(monkeypatch, sha="0" * 64)
+    with pytest.raises(SystemExit) as exc:
+        cli.main(["download-model", "whisper-test"])
+    assert "Prüfsumme" in str(exc.value.code)
+    assert not (tmp_path / "models" / "models--test--whisper" / "snapshots" / REVISION).exists()
+    assert ungeprueft == []
+
+
+@pytest.mark.parametrize("kennung", [m.kennung for m in katalog.KATALOG])
+def test_alias_download_model_laedt_jedes_katalogmodell_geprueft(hub, monkeypatch, tmp_path, kennung):
+    geprueft, ungeprueft = [], []
+    monkeypatch.setattr(laden, "lade", lambda *a: geprueft.append(a))
+    monkeypatch.setattr(fabrik, "_whisper_herunter", lambda *a: ungeprueft.append(a))
+    cli.main(["download-model", kennung])
+    assert geprueft == [(kennung, tmp_path / "models")]
+    assert ungeprueft == []
 
 
 def test_fortschritt_mit_echtem_snapshot_download(monkeypatch, tmp_path):
     """Der echte snapshot_download der Version aus uv.lock, nur Netz und Einzeldownload ersetzt. Fällt auf, wenn ein
     Update von huggingface_hub die Balken anders benennt oder anders füttert (dann stimmen die Prozente nicht)."""
-    import dataclasses
-
     import huggingface_hub
     from huggingface_hub import _snapshot_download, hf_api
 
