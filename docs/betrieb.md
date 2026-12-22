@@ -202,8 +202,8 @@ Zertifizierungsstelle musst du selbst auf den Handys einrichten.
 **Anforderungen an den Proxy** (Einzelheiten, `einstellungen.json` und Beispiele: `site/doku/eigener-proxy.md`, Seite
 „Eigener Reverse Proxy“, und `deploy/beispiele/nginx.conf`):
 
-- TLS übernehmen. Host-Header unverändert weitergeben (auch der Live-Kanal hängt daran), `X-Forwarded-Proto` und
-  `X-Forwarded-For` setzen.
+- TLS übernehmen. Host-Header unverändert weitergeben (der Live-Kanal hängt daran, bei älteren Browsern auch Anmelden
+  und Senden), `Sec-Fetch-Site` und `Origin` nicht ändern, `X-Forwarded-Proto` und `X-Forwarded-For` setzen.
 - WebSocket-Upgrades für `/api/ws` durchlassen und Uploads bis 12 MB annehmen.
 - Liegt der Proxy auf einem anderen Gerät, `lauschadresse` und `proxy_adressen` in `einstellungen.json` setzen und die
   Firewall auf diese Adresse beschränken. Die Strecke Proxy zu Meldi ist dann unverschlüsselt.

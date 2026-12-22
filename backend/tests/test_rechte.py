@@ -17,7 +17,7 @@ from starlette.routing import WebSocketRoute
 from starlette.websockets import WebSocketDisconnect
 
 import app.api
-from app.api.deps import eigene_herkunft
+from app.api.deps import eigene_herkunft, fremde_aenderung
 from app.config import get_settings
 from app.db import new_session, utcnow
 from app.models import Anmeldung, Einsatz, Nachricht
@@ -553,3 +553,21 @@ def test_abgelehnte_aenderung_steht_im_log(elw, caplog):
         )
     ]
     assert not any(geheim in zeilen[0][1] for geheim in (*codes, cookie, "abfrage"))
+
+
+@pytest.mark.parametrize("methode", ["GET", "HEAD", "OPTIONS", "POST", "PUT", "PATCH", "DELETE"])
+@pytest.mark.parametrize(
+    ("kopf", "fremd"),
+    [
+        pytest.param({"sec-fetch-site": "same-origin", "origin": "null"}, False, id="same-origin"),
+        pytest.param({"sec-fetch-site": "same-site", "origin": "http://testserver"}, True, id="same-site"),
+        pytest.param({"sec-fetch-site": ""}, True, id="leerer-wert"),
+        pytest.param({}, False, id="ohne-beide"),
+        pytest.param({"origin": "http://testserver"}, False, id="eigener-origin"),
+        pytest.param({"origin": "null"}, True, id="fremder-origin"),
+    ],
+)
+def test_fremde_aenderung(monkeypatch, methode, kopf, fremd):
+    _herkunft(monkeypatch, None, None, None)
+    request = SimpleNamespace(method=methode, headers=kopf | {"host": "testserver"})
+    assert fremde_aenderung(request) is (fremd and methode not in {"GET", "HEAD", "OPTIONS"})

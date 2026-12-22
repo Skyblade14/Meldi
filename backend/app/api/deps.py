@@ -4,6 +4,7 @@ from urllib.parse import urlsplit
 
 from fastapi import Depends, HTTPException, Request, WebSocket, status
 from sqlalchemy.orm import Session
+from starlette.requests import HTTPConnection
 
 from app.config import get_settings
 from app.db import get_db
@@ -61,21 +62,43 @@ def _herkunft(url: str) -> tuple[str, str, int] | None:
     return teile.scheme, teile.hostname, _STANDARDPORTS[teile.scheme] if port is None else port
 
 
-def eigene_herkunft(ws: WebSocket) -> bool:
-    """Kommt der Verbindungsaufbau von einer Seite von Meldi selbst?
+def eigene_herkunft(verbindung: HTTPConnection) -> bool:
+    """Kommt die Anfrage (Verbindungsaufbau oder HTTP) von einer Seite von Meldi selbst?
 
     Beim WebSocket greift weder CORS noch `SameSite` zwischen Diensten derselben Domain, das Cookie ginge mit.
     Ohne `Origin` kommt kein Browser, sondern ein Programm, das kein fremdes Cookie hat.
     """
-    origin = ws.headers.get("origin")
+    origin = verbindung.headers.get("origin")
     if origin is None:
         return True
     herkunft = _herkunft(origin)
     if herkunft is None:
         return False
     # Der Host deckt localhost, `npm run dev` und LAN-Test ab, die Adresse einen Proxy, der den Port aus dem Host streicht.
-    host = f"{herkunft[0]}://{ws.headers.get('host', '')}"
+    host = f"{herkunft[0]}://{verbindung.headers.get('host', '')}"
     return herkunft in (_herkunft(host), _herkunft(get_settings().adresse))
+
+
+LESENDE_METHODEN = frozenset({"GET", "HEAD", "OPTIONS"})
+# Ohne Punkt am Ende: Das Formular macht daraus „Nicht übermittelt: …. Bitte erneut senden.“
+FREMDE_ANFRAGE = (
+    "Anfrage abgelehnt, sie kommt nicht von Meldi selbst. Am ELW den Reverse Proxy und die Adresse für Handys prüfen"
+)
+
+
+def fremde_aenderung(request: Request) -> bool:
+    """True, wenn eine fremde Seite im Browser Daten ändern will.
+
+    `SameSite=Strict` hält nur fremde Domains ab, nicht andere Dienste derselben Domain. `Sec-Fetch-Site` setzt der
+    Browser selbst, und er hängt weder vom Host-Header noch von der Adresse ab. Deshalb gilt er allein, `Origin` nur,
+    wenn er fehlt (alte Browser, Aufruf ohne HTTPS).
+    """
+    if request.method in LESENDE_METHODEN:
+        return False
+    site = request.headers.get("sec-fetch-site")
+    if site is not None:
+        return site != "same-origin"
+    return not eigene_herkunft(request)
 
 
 def websocket_anmeldung(ws: WebSocket, db: Session) -> Anmeldung | None:

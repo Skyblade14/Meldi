@@ -5,6 +5,8 @@ Abschnitt mit Version und Datum.
 
 ## Unveröffentlicht
 
+- Ändern (Senden, Hochladen, Status, Code ersetzen, An- und Abmelden) geht nur noch von Meldi selbst, nicht von anderen
+  Diensten derselben Domain. Ein Reverse Proxy darf die Header `Sec-Fetch-Site` und `Origin` nicht entfernen oder ändern.
 - Härtungen: Zeilenumbrüche in Name, Funktion, Empfänger oder Rohtext erzeugen keine falschen Zeilen mehr in
   `nachricht.txt`, der Inhalt steht dort eingerückt. Nachrichten nur aus Leerzeichen werden abgelehnt. Die API-Doku
   (`/api/docs`) ist abgeschaltet. Den Live-Kanal öffnen nur Seiten von Meldi selbst: Ein Reverse Proxy muss den
