@@ -542,7 +542,7 @@ def test_steuerzeichen_im_inhalt_werden_nur_in_der_textdatei_ersetzt(melder):
     assert json.loads(erste_nachricht("nachricht.json"))["inhalt"] == inhalt
 
 
-def test_neuaufbau_macht_alte_eintraege_und_die_einsatzbezeichnung_einzeilig(melder):
+def test_neuaufbau_macht_alte_eintraege_und_die_einsatzbezeichnung_einzeilig(melder, monkeypatch, tmp_path):
     assert melder.post("/api/messages", json=nachricht()).status_code == 201
     # So steht es in Datenbanken von vorher, und die Bezeichnung kommt aus dem Startfenster
     with new_session() as db:
@@ -552,8 +552,13 @@ def test_neuaufbau_macht_alte_eintraege_und_die_einsatzbezeichnung_einzeilig(mel
         n.von_user.name = f"Alt\n{FALSCHE_ZEILE}"
         n.einsatz.bezeichnung = f"Brand\n{FALSCHE_ZEILE}"
         db.commit()
-        n = db.scalars(select(Nachricht)).one()
-        txt = ablage.nachricht_text(n, n.von_user.name)
+
+    monkeypatch.setenv("MELDI_ABLAGE_DIR", str(tmp_path / "neu"))
+    get_settings.cache_clear()
+    with new_session() as db:
+        assert message_service.ablage_neu_aufbauen(db, db.get(Einsatz, 1)) == 1
+        ordner = db.scalars(select(Nachricht)).one().ablage_ordner
+    txt = (get_settings().ablage_root / ordner / "nachricht.txt").read_text(encoding="utf-8")
     assert nicht_eingerueckt(txt) == KOPF
     assert f"Einsatz:          Brand {FALSCHE_ZEILE}" in txt.splitlines()
     assert f"Von:              EA {FALSCHE_ZEILE} (Alt {FALSCHE_ZEILE})" in txt.splitlines()

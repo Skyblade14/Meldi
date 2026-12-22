@@ -172,3 +172,7 @@ Kein bestehender Test wird geändert oder entfernt. Dass ein abgelehnter Eintrag
 - Zusätzliche Unit-Tests zur Herkunft in `backend/tests/test_herkunft.py`.
 - Installer: Die Markierung `.installiert` wird erst nach der Sicherung geschrieben. Sonst lehnte der nächste Aufruf nach
   einem Abbruch bei der zweiten Prüfung die Version als „schon vorhanden“ ab.
+- Rauchtest: vierter Fall für die zweite Prüfung vor der Sicherung und die spätere Markierung (Befund aus dem Review).
+- Offen, Folgeaufgabe: Steht in „An“ ein anderes Steuerzeichen als der Tabulator (z. B. U+2028 aus der Zwischenablage),
+  speichert der Server es als Leerzeichen, und `MessageForm.vue` meldet danach fälschlich „Bereits als Nr. … übermittelt“.
+  Das Formular sollte dieselben Zeichen vor dem Senden ersetzen.

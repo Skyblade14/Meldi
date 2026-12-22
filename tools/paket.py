@@ -21,6 +21,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import tomllib
 import urllib.request
@@ -294,6 +295,34 @@ def _pruefe_abbruch(quelle: Path, ziel: Path, grund: str, alt_version: str, neu_
     _soll(not (ziel / "data" / "sicherung" / alt_version).exists(), "Trotz Abbruch wurde gesichert")
 
 
+def _pruefe_abbruch_vor_sicherung(neu: Path, ziel: Path, port: int, alt_version: str, neu_version: str) -> None:
+    """Meldi startet erst, während installiert wird: Die zweite Prüfung direkt vor der Sicherung muss greifen."""
+    ordner = ziel / "versionen" / neu_version
+    ende = threading.Event()
+    belegt: list[socket.socket] = []
+
+    def belege_nach_der_ersten_pruefung() -> None:
+        # Den Ordner der neuen Version legt der Installer erst nach der ersten Prüfung an.
+        while not ende.wait(0.05):
+            if ordner.exists():
+                belegt.append(_lausche(port))
+                return
+
+    waechter = threading.Thread(target=belege_nach_der_ersten_pruefung)
+    waechter.start()
+    try:
+        ausgabe = _installiere(neu, ziel, erwartet=1)
+    finally:
+        ende.set()
+        waechter.join()
+        for lauscher in belegt:
+            lauscher.close()
+    _soll(f"Meldi laeuft noch (Port {port} belegt" in ausgabe, "Die zweite Prüfung nennt nicht den belegten Port")
+    _soll((ziel / "aktiv" / "VERSION").read_text(encoding="utf-8").strip() == alt_version, "Trotz Abbruch umgestellt")
+    _soll(not (ziel / "data" / "sicherung" / alt_version).exists(), "Trotz Abbruch wurde gesichert")
+    _soll(not (ordner / ".installiert").exists(), "Die abgebrochene Version gilt als installiert")
+
+
 def _pruefe_laufende_app(ziel: Path) -> None:
     backend = ziel / "aktiv" / "backend"
     python = backend / ".venv" / "Scripts" / "python.exe"
@@ -377,6 +406,9 @@ def rauchtest(zip_datei: Path) -> None:
         _pruefe_abbruch(neu, ziel, "python", alt_version, version)
         _soll(laufend.poll() is None, "Der wartende Prozess ist schon beendet")
         laufend.communicate(b"\n")
+
+    print("\n=== Meldi startet während des Updates ===", flush=True)
+    _pruefe_abbruch_vor_sicherung(neu, ziel, port, alt_version, version)
 
     print("\n=== Update ===", flush=True)
     # Ein fremdes Programm auf 8000 darf nicht blockieren, wenn Meldi anders eingestellt ist.
