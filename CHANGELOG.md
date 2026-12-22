@@ -5,6 +5,10 @@ Abschnitt mit Version und Datum.
 
 ## Unveröffentlicht
 
+- Ein einzelnes Gerät kann den Server nicht mehr lahmlegen: Auf die Spracherkennung warten höchstens 12 Aufnahmen,
+  3 je Anmeldung. Weitere werden abgelehnt, ein gesprochener Inhalt bleibt auf dem Handy und wird später erkannt. Zu
+  lange Aufnahmen werden schon beim Einlesen abgebrochen. Zu große Anfragen lehnt der Server ab, bevor er sie ganz
+  annimmt, auch ohne Anmeldung.
 - Meldi spricht nur HTTP, HTTPS für die Handys macht ein Reverse Proxy, den der Betreiber selbst einrichtet (Anforderungen
   unter „Eigener Reverse Proxy“ in der Doku). Seine Adresse steht im Startfenster im Feld „Adresse für Handys“, sie
   bestimmt die Links in den QR-Codes und wird für den nächsten Start gespeichert. Der ELW-Rechner öffnet Meldi über

@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "Melder-Software für den Einsatzleitwagen – lokal gehostet"
 requires-python = ">=3.12,<3.13"
 dependencies = [
-    "fastapi>=0.115",
+    "fastapi>=0.168",
     "uvicorn[standard]>=0.32",
     "sqlalchemy>=2.0.36",
     "alembic>=1.14",

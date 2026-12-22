@@ -1,13 +1,14 @@
 """Dekodierung der Formate, die Handy-Browser per MediaRecorder liefern."""
 
 import io
+import tracemalloc
 import wave
 
 import av
 import numpy as np
 import pytest
 
-from app.stt.base import AudioDecodeError
+from app.stt.base import AudioDecodeError, AudioTooLongError
 from app.stt.audio import SAMPLE_RATE, decode_audio
 
 
@@ -52,3 +53,37 @@ def test_wav():
 def test_kaputte_datei():
     with pytest.raises(AudioDecodeError):
         decode_audio(b"das ist kein audio" * 100)
+
+
+def stille(sekunden: float, rate: int = 8_000) -> bytes:
+    """8 Bit mono: klein als Datei, groß nach dem Dekodieren."""
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(1)
+        wf.setframerate(rate)
+        wf.writeframes(b"\x80" * round(rate * sekunden))
+    return buf.getvalue()
+
+
+def test_zu_lange_aufnahme_wird_abgebrochen_bevor_sie_im_speicher_liegt():
+    data = stille(20 * 60)
+    tracemalloc.start()
+    try:
+        with pytest.raises(AudioTooLongError, match=r"^Aufnahme zu lang \(max\. 90 s\)$"):
+            decode_audio(data, max_seconds=90)
+        _, hoechststand = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+    assert hoechststand < 20 * 1024 * 1024
+
+
+def test_genau_die_hoechstdauer_geht_durch():
+    data = stille(2.0, rate=SAMPLE_RATE)
+    assert len(decode_audio(data, max_seconds=2.0)) == 2 * SAMPLE_RATE
+    with pytest.raises(AudioTooLongError):
+        decode_audio(stille(2.0 + 1 / SAMPLE_RATE, rate=SAMPLE_RATE), max_seconds=2.0)
+
+
+def test_ohne_hoechstdauer_kommt_die_ganze_aufnahme():
+    assert len(decode_audio(stille(120))) / SAMPLE_RATE == pytest.approx(120, abs=0.01)

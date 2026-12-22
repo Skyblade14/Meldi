@@ -187,7 +187,10 @@ Handy                                   Backend                        STT-Worke
 ```
 
 Erkennungen laufen **nacheinander** in einem Worker-Thread: Auf der CPU bremsen sich parallele Läufe nur
-gegenseitig aus. Wartende Anfragen liegen in der Queue des Thread-Pools. Die Antwort enthält Rechen- und
+gegenseitig aus. Wartende Anfragen liegen in der Queue des Thread-Pools. Höchstens 12 sind offen, 3 je Anmeldung
+(`services/erkennungen.py`), weitere bekommen `503`: So behält das Handy den gesprochenen Inhalt und erkennt ihn später.
+Vor dem Warten gibt der Endpunkt seine DB-Verbindung zurück, und das Dekodieren bricht ab, sobald die Aufnahme länger als
+erlaubt ist. Die Antwort enthält Rechen- und
 Wartezeit, das UI zeigt sie an.
 
 ### 4.3 Nachricht senden und Live-Verteilung
@@ -337,8 +340,12 @@ erfasst und ändert nichts.
 
 Fehlercodes: `401` nicht angemeldet, `403` falsche Rolle bzw. Zugangscode ungültig, ersetzt oder für eine andere
 Ansicht (bewusst nicht `401`, das das Frontend als abgelaufene Sitzung behandelt), `429` mehr als 20 falsche Codes je
-Minute (für alle Absender zusammen, gültige Codes kommen weiter durch), `400` kein lesbares Foto, mehr als 5 Fotos, `413` Aufnahme bzw. Foto zu groß,
-`422` Validierung, `503` Spracherkennung nicht verfügbar (UI: „bitte tippen“).
+Minute (für alle Absender zusammen, gültige Codes kommen weiter durch), `400` kein lesbares Foto, mehr als 5 Fotos, `413` Aufnahme bzw. Foto zu groß oder Anfrage zu
+groß, `422` Validierung, `503` Spracherkennung nicht verfügbar (UI: „bitte tippen“) oder Warteschlange der Erkennung voll.
+
+Anfragen sind begrenzt, schon beim Lesen und damit auch ohne Anmeldung: 512 KB, für die beiden Uploads die größte erlaubte
+Datei plus 2 MB (mit den Vorgaben 12 MB). Die `413` dieser Grenze hat den englischen Text `Content Too Large`, die App
+erreicht sie nie, ihre eigenen Meldungen greifen vorher.
 
 ---
 
