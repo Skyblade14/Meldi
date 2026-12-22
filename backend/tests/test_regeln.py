@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 from app.config import BACKEND_DIR, PROJECT_DIR
 from app.services import ablage
 from tests.conftest import code, login_daten
+from tests.test_rechte import FREMDE_ABLEHNUNG
 
 FRONTEND = PROJECT_DIR / "frontend"
 DIST = FRONTEND / "dist"
@@ -119,6 +120,18 @@ def test_mikrofon_nur_fuer_die_eigene_seite(app):
 def test_api_antworten_werden_nie_gecacht(app, pfad):
     with TestClient(app) as c:
         assert c.get(pfad).headers["cache-control"] == "no-store"
+
+
+def test_ablehnung_fremder_seiten_traegt_sicherheitsheader(app):
+    with TestClient(app) as c:
+        r = c.post("/api/auth/login", json={}, headers={"Sec-Fetch-Site": "cross-site"})
+    assert r.status_code == 403
+    assert r.json() == {"detail": FREMDE_ABLEHNUNG}
+    assert r.headers["content-security-policy"] == CSP
+    assert r.headers["cache-control"] == "no-store"
+    assert r.headers["permissions-policy"] == "microphone=(self), camera=(), geolocation=()"
+    assert r.headers["referrer-policy"] == "no-referrer"
+    assert r.headers["x-content-type-options"] == "nosniff"
 
 
 def test_keine_externen_urls_im_gebauten_frontend():

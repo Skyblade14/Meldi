@@ -4,11 +4,12 @@ import asyncio
 import logging
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Request, status
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.api import auth, health, messages, speech, technik, uploads, ws, zugang
-from app.api.deps import GUELTIGER_HOST
+from app.api.deps import FREMDE_ANFRAGE, GUELTIGER_HOST, fremde_aenderung
 from app.config import Settings, get_settings
 from app.db import init_engine, new_session
 from app.migrations import upgrade_database
@@ -124,7 +125,19 @@ def create_app(settings: Settings | None = None, stt: SpeechToText | None = None
 
     @app.middleware("http")
     async def security_headers(request: Request, call_next):
-        response = await call_next(request)
+        # Hier statt als Dependency: FastAPI liest den Body vor den Dependencies, und neue Endpunkte sind so dabei.
+        if fremde_aenderung(request):
+            log.warning(
+                "Anfrage abgelehnt: %s %r, Sec-Fetch-Site %r, Origin %r, Host %r",
+                request.method,
+                request.url.path,
+                request.headers.get("sec-fetch-site"),
+                request.headers.get("origin"),
+                request.headers.get("host"),
+            )
+            response = JSONResponse({"detail": FREMDE_ANFRAGE}, status.HTTP_403_FORBIDDEN)
+        else:
+            response = await call_next(request)
         response.headers.update(SECURITY_HEADERS)
         response.headers["Content-Security-Policy"] = content_security_policy(request.headers.get("host", ""))
         if request.url.path.startswith("/api/"):

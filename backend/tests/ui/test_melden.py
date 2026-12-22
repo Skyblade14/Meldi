@@ -4,7 +4,8 @@ from playwright.sync_api import expect
 from app.db import new_session
 from app.models import Nachricht
 from app.services import ablage
-from tests.ui.conftest import anmelden, beende_sitzungen, sende_text, spreche, zugang_fehlt
+from tests.test_rechte import FREMDE_ABLEHNUNG
+from tests.ui.conftest import PUFFER_JS, anmelden, beende_sitzungen, sende_text, spreche, warte_bis, zugang_fehlt
 
 pytestmark = pytest.mark.ui
 
@@ -121,6 +122,42 @@ def test_nas_fehler_text_bleibt_und_erneutes_senden_klappt(melder_seite, waechte
     absenden.click()
     expect(melder_seite.get_by_role("status")).to_contain_text("Nr. 1")
     assert anzahl() == 1
+
+
+def test_abgelehnte_nachricht_bleibt_auf_dem_handy(melder_seite, waechter):
+    """Hält der Server die Anfrage für fremd (etwa durch den Proxy), geht nichts verloren."""
+    waechter.erlaube(r"status of 403 .*/api/messages")
+    waechter.erwarte_puffer()  # die abgelehnte Nachricht bleibt auf dem Handy
+    abgelehnt = []
+
+    def lehne_ab(route):
+        if route.request.method != "POST":
+            return route.continue_()
+        abgelehnt.append(True)
+        route.fulfill(status=403, json={"detail": FREMDE_ABLEHNUNG})
+
+    melder_seite.route("**/api/messages", lehne_ab)
+    an, inhalt, absenden = felder(melder_seite)
+    an.fill("ELW")
+    inhalt.fill("Wichtige Meldung")
+    absenden.click()
+    expect(melder_seite.get_by_text(f"Nicht übermittelt: {FREMDE_ABLEHNUNG}. Bitte erneut senden.")).to_be_visible()
+    expect(an).to_have_value("ELW")
+    expect(inhalt).to_have_value("Wichtige Meldung")
+    expect(melder_seite.get_by_role("heading", name="Anmelden als Melder")).to_have_count(0)
+    expect(melder_seite.get_by_role("button", name="Abmelden")).to_be_visible()
+    assert abgelehnt == [True]
+    assert anzahl() == 0
+
+    # Der Entwurf wird verzögert geschrieben: erst neu laden, wenn er im Puffer liegt
+    warte_bis(melder_seite, lambda: melder_seite.evaluate(PUFFER_JS) == 1)
+    melder_seite.reload()
+    eintrag = melder_seite.get_by_test_id("puffer-eintrag")
+    expect(eintrag).to_have_count(1)
+    expect(eintrag).to_contain_text("an ELW")
+    eintrag.get_by_role("button", name="Öffnen").click()
+    expect(inhalt).to_have_value("Wichtige Meldung")
+    assert anzahl() == 0
 
 
 def test_verlorene_antwort_ergibt_keine_dublette(melder_seite, waechter):

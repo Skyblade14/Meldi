@@ -5,7 +5,8 @@ import pytest
 from playwright.sync_api import Locator, Page, expect
 
 from app.config import get_settings
-from tests.conftest import code
+from tests.conftest import code, login_daten
+from tests.test_rechte import FREMDE_ABLEHNUNG
 from tests.ui.conftest import anmelden, oeffnen, sende_text, zugang_fehlt
 
 pytestmark = pytest.mark.ui
@@ -75,6 +76,33 @@ def test_elw_ersetzt_den_melder_code(melder_seite, elw_seite, handy, waechter):
     page.goto(f"/melder/#z={alt}")
     expect(zugang_fehlt(page)).to_contain_text("ungültig oder ersetzt")
     anmelden(page, "melder", "Neuer Link", "EA Brand")
+
+
+def test_fremde_seite_derselben_domain_ersetzt_keinen_code(new_context, server):
+    """Anderer Port desselben Hosts: Für das Cookie dieselbe Seite, für Meldi eine fremde.
+
+    Ohne `waechter`, er meldet die fremde Adresse als Verstoß, und eine Meldi-Seite ist nicht beteiligt.
+    """
+    melder = new_context()
+    assert melder.request.post(server.url + "/api/auth/login", data=login_daten("Max Melder", "melder", "EA Brand")).ok
+    context = new_context()
+    assert context.request.post(server.url + "/api/auth/login", data=login_daten("Erika ELW", "elw", "ELW")).ok
+    alt = {rolle: code(rolle) for rolle in ("melder", "beobachter", "elw")}
+
+    formular = f'<form method="post" action="{server.url}/api/zugang/melder/ersetzen"><button>Weiter</button></form>'
+    page = context.new_page()
+    page.route("http://127.0.0.1:9/**", lambda r: r.fulfill(content_type="text/html", body=formular))
+    page.goto("http://127.0.0.1:9/")
+    with page.expect_navigation() as navigation:
+        page.get_by_role("button", name="Weiter").click()
+    antwort = navigation.value
+
+    # Sonst prüfte der Test nichts: Das Cookie des ELW ging wirklich mit
+    assert "meldi_session=" in antwort.request.all_headers().get("cookie", "")
+    assert antwort.status == 403
+    assert antwort.json() == {"detail": FREMDE_ABLEHNUNG}
+    assert {rolle: code(rolle) for rolle in alt} == alt
+    assert melder.request.get(server.url + "/api/auth/me").status == 200
 
 
 def sende_text_ohne_erfolg(page: Page) -> None:

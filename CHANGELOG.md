@@ -5,6 +5,8 @@ Abschnitt mit Version und Datum.
 
 ## Unveröffentlicht
 
+- Ändern (Senden, Hochladen, Status, Code ersetzen, An- und Abmelden) geht nur noch von Meldi selbst, nicht von anderen
+  Diensten derselben Domain. Ein Reverse Proxy darf die Header `Sec-Fetch-Site` und `Origin` nicht entfernen oder ändern.
 - Vorläufige Uploads können den ELW-Rechner nicht mehr füllen: höchstens 500 MB und 300 Fotos und Aufnahmen je
   Anmeldung, und 1 GB bleibt immer frei. Darüber lehnt der ELW Anhänge ab, sie bleiben auf dem Handy, Textnachrichten
   gehen weiter. Uploads abgelaufener Anmeldungen löscht die nächste Anmeldung.
