@@ -93,6 +93,7 @@ pytest_add_cli_args_test_selection = [
     "tests/test_zugang.py",
     "tests/test_postprocess.py",
     "tests/test_ablage.py",
+    "tests/test_upload_grenzen.py",
     "tests/test_foto.py",
 ]
 also_copy = ["alembic/", "alembic.ini"]

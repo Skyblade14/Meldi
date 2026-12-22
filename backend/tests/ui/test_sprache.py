@@ -7,6 +7,7 @@ from playwright.sync_api import expect
 
 from app.db import new_session
 from app.models import Nachricht
+from app.services import ablage
 from tests.ui.conftest import anmelden, spreche, warte_bis
 
 pytestmark = pytest.mark.ui
@@ -289,3 +290,36 @@ def test_volle_warteschlange_beim_empfaenger_erscheint_die_meldung_des_servers(m
     stt.antworten = ["Einsatzleitung"]
     spreche(melder_seite, EMPFAENGER)
     expect(an(melder_seite)).to_have_value("Einsatzleitung")
+
+
+# --- Voller Speicher im ELW ---
+
+
+def freier_platz(monkeypatch, gigabyte: float) -> None:
+    """Was der ELW als frei misst. Die echte Platte wird nie gefüllt."""
+    frei = int(gigabyte * 1024**3)
+    monkeypatch.setattr(ablage, "freier_platz", lambda _pfad: (frei, 500 * 1024**3), raising=False)
+
+
+def test_voller_speicher_die_aufnahme_bleibt_und_wird_spaeter_erkannt(melder_seite, stt, waechter, monkeypatch):
+    waechter.erlaube("status of 507")
+    freier_platz(monkeypatch, 0.5)
+    spreche(melder_seite, EMPFAENGER)
+    expect(melder_seite.get_by_text("Speicher im ELW voll", exact=True)).to_be_visible()
+    expect(an(melder_seite)).to_have_value("")
+    an(melder_seite).fill("ELW")
+    spreche(melder_seite, INHALT)
+    meldung = "Speicher im ELW voll. Aufnahme gespeichert, wird später erkannt"
+    expect(melder_seite.get_by_text(meldung, exact=True)).to_be_visible()
+    expect(inhalt(melder_seite)).to_have_value("[Aufnahme 1]")
+    assert stt.calls == []  # ohne Platz rechnet der ELW nicht
+
+    freier_platz(monkeypatch, 100)
+    stt.antworten = ["Später erkannt."]
+    absenden(melder_seite).click()
+    expect(inhalt(melder_seite)).to_have_value("Später erkannt.")
+    absenden(melder_seite).click()
+    expect(melder_seite.get_by_role("status").filter(has_text="Nr. 1")).to_be_visible()
+    n = letzte()
+    assert n.inhalt == "Später erkannt."
+    assert [a.feld for a in n.anhaenge] == ["inhalt"]

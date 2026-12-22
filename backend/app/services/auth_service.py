@@ -1,4 +1,5 @@
 import hashlib
+import logging
 import secrets
 from datetime import timedelta
 
@@ -9,6 +10,8 @@ from sqlalchemy.orm import Session
 from app.db import utcnow
 from app.models import Anmeldung, Einsatz, Rolle, User, Zugang
 from app.services import ablage
+
+log = logging.getLogger(__name__)
 
 
 class LoginError(Exception):
@@ -66,7 +69,26 @@ def login(
     )
     db.add(anmeldung)
     db.commit()
+    _raeume_beendete_auf(db)
     return anmeldung, token
+
+
+def _raeume_beendete_auf(db: Session) -> None:
+    """Löscht vorläufige Uploads abgemeldeter und abgelaufener Anmeldungen, sonst bleiben sie bis zum Serverstart."""
+    try:
+        # Erst die Ordner auflisten, dann die gültigen Anmeldungen abfragen: Andersherum träfe es eine Anmeldung, die
+        # dazwischen entsteht und schon hochlädt.
+        vorhanden = ablage.vorlaeufige_anmeldungen()
+        gueltig = set(
+            db.scalars(
+                select(Anmeldung.id).where(Anmeldung.abgemeldet_at.is_(None), Anmeldung.gueltig_bis >= utcnow())
+            )
+        )
+        for anmeldung_id in vorhanden:
+            if anmeldung_id not in gueltig:
+                ablage.verwerfen(anmeldung_id)
+    except OSError as exc:
+        log.warning("Alte Uploads nicht aufgeräumt: %s", type(exc).__name__)  # die Anmeldung geht vor
 
 
 def resolve_session(db: Session, token: str | None) -> Anmeldung | None:

@@ -13,6 +13,7 @@ from app.db import utcnow
 from app.schemas.technik import AblageOut, LokalOut, SpracherkennungOut, Stufe
 from app.services import ablage
 from app.services.technik import (
+    FREI_FEHLER,
     GB,
     AblageErgebnis,
     AblagePruefung,
@@ -480,3 +481,21 @@ def test_ohne_anmeldung_und_fuer_andere_rollen_nicht_erreichbar(app, melder, beo
     assert TestClient(app).get("/api/technik").status_code == 401
     assert melder.get("/api/technik").status_code == 403
     assert beobachter.get("/api/technik").status_code == 403
+
+
+def test_hinweis_zu_abgelehnten_uploads_erst_unter_einem_gb_lokal():
+    assert FREI_FEHLER == ablage.MIN_FREI_BYTES
+
+    def texte(**kw) -> str:
+        return " ".join(x.text for x in bewerte(sprache(), kw.get("nas", nas()), kw.get("lokal", lokal())))
+
+    hinweis = (
+        "Platz auf dem ELW-Rechner schaffen. Fotos und Aufnahmen werden abgelehnt, Textnachrichten gehen weiter. "
+        "Bei Verdacht auf ein störendes Gerät unter „Zugang“ den Melder-Code ersetzen: Das meldet alle Melder ab und "
+        "löscht ihre nicht abgesendeten Uploads."
+    )
+    assert texte(lokal=lokal(frei_bytes=GB - 1)).endswith(hinweis)
+    knapp = texte(lokal=lokal(frei_bytes=GB))
+    assert knapp.endswith("Platz auf dem ELW-Rechner schaffen.")
+    assert "abgelehnt" not in knapp
+    assert "abgelehnt" not in texte(nas=nas(frei_bytes=0))
