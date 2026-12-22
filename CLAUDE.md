@@ -211,7 +211,7 @@ Abhängigkeitsrichtung: `api → services → models`, `api → stt`. `stt` darf
 - **Datenbank nie auf die NAS:** SQLite im WAL-Modus braucht ein lokales Laufwerk. Sie liegt unter
   `<MELDI_DATA_DIR>/einsaetze/<kennung>/`, eine Datei pro Einsatz. Auf der NAS liegt nur die Einsatzablage.
 - **Meldi spricht nur HTTP, HTTPS macht der Reverse Proxy des Betreibers.** Keinen TLS-Weg, keine CA, kein Zertifikat und
-  keinen eigenen Proxy (Caddy o. ä.) wieder einbauen, ohne vorher den Nutzer zu fragen (`docs/plan-nur-http.md`).
+  keinen eigenen Proxy (Caddy o. ä.) wieder einbauen, ohne vorher den Nutzer zu fragen (`docs/archiv/plan-nur-http.md`).
 
 ## Zielplattform
 

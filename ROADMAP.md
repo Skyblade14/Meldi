@@ -84,7 +84,7 @@ weiteren Ausbau passieren, weil die Ergebnisse die Bedienung beeinflussen.
 ## Netz und HTTPS
 
 Meldi spricht nur HTTP, HTTPS macht ein Reverse Proxy des Betreibers. Die Adresse des Proxys steht im Startfenster
-([Plan](docs/plan-nur-http.md), [Betrieb, Reverse Proxy](docs/betrieb.md#reverse-proxy)). Der ELW-Rechner geht über
+([Plan](docs/archiv/plan-nur-http.md), [Betrieb, Reverse Proxy](docs/betrieb.md#reverse-proxy)). Der ELW-Rechner geht über
 `http://localhost:8000`.
 
 - Welcher Router ist im ELW verbaut? Kann er lokale DNS-Einträge (für den Namen des Proxys ohne Internet)?
@@ -97,8 +97,6 @@ Meldi spricht nur HTTP, HTTPS macht ein Reverse Proxy des Betreibers. Die Adress
 
 - **Funktionen des Einsatzes bearbeiten** (zurückgestellt): hinzufügen, umbenennen, Aliase pflegen, die die Erkennung
   verbessern. Kein Löschen, alte Nachrichten behalten den alten Namen
-- **Repo bereinigen** (zurückgestellt): Frontend auf Überflüssiges prüfen. Im Backend und bei den Skripten ist nur noch
-  `backend/alembic/README` entbehrlich
 
 ---
 

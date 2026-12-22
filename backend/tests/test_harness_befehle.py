@@ -1,7 +1,6 @@
 """Unterbefehle der Harness: Module melden sich selbst über BEFEHL an."""
 
 import importlib.util
-import sys
 from pathlib import Path
 
 import pytest

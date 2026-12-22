@@ -9,6 +9,8 @@ Für alle, die am Code mitarbeiten. Was Meldi ist und wie es im Einsatz läuft, 
 | [betrieb.md](betrieb.md) | Installation unter Windows, Netzwerk, Reverse Proxy, Datenschutz im Betrieb |
 | [spracherkennung-messung.md](spracherkennung-messung.md) | Messergebnisse und Modellempfehlung |
 | [../tools/stt_bench/README.md](../tools/stt_bench/README.md) | Benchmark der Spracherkennung |
+| [plaene/](plaene/) | Pläne für die Harness |
+| [archiv/](archiv/) | Umgesetzte oder überholte Pläne, nur als Verlauf |
 | [../CLAUDE.md](../CLAUDE.md) | Regeln (Datenschutz), Befehle und Konventionen, auch für die Arbeit mit Claude Code |
 
 ## Schnellstart

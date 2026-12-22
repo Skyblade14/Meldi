@@ -1,6 +1,6 @@
 # Umsetzungsplan: Statusseite „Technik“ in der ELW-Ansicht
 
-> Hinweis: Meldi hat seit `plan-nur-http.md` weder Caddy noch Zertifikat im Startfenster. Die Angaben dazu unten sind überholt.
+> **Umgesetzt** (Knopf „Technik“ in der ELW-Ansicht), der Plan bleibt als Verlauf. Meldi hat seit `plan-nur-http.md` weder Caddy noch Zertifikat im Startfenster. Die Angaben dazu unten sind überholt.
 
 Stand: 17.12.2026 · Für die Umsetzung in einer neuen Session. Vorher `CLAUDE.md` lesen. Alle Regeln gelten unverändert.
 
@@ -53,7 +53,7 @@ Panel „Technik“, eine Zeile je Bereich mit Ampel, Wert und ggf. Hinweis:
 - Hinweistexte sagen, was zu tun ist, z.B. „NAS prüfen: Kabel, Strom, Laufwerk verbunden?“ oder „Platz schaffen:
   alte Einsätze von der NAS verschieben“.
 - Die Schwellen sind Startwerte (Messung: ~3 s je Erkennung auf 8 Threads,
-  [spracherkennung-messung.md](spracherkennung-messung.md)). Nach dem Praxistest anpassen.
+  [spracherkennung-messung.md](../spracherkennung-messung.md)). Nach dem Praxistest anpassen.
 
 ---
 

@@ -1,9 +1,9 @@
 # Konzept: Fernzugriff über Mobilfunk mit Zugang per QR-Code
 
-> **Hinweis:** Seit [`plan-nur-http.md`](plan-nur-http.md) spricht Meldi nur HTTP, TLS endet künftig am Reverse Proxy des Betreibers. Aussagen zu deSEC, lego und der lokalen CA unten sind überholt, die Idee des Relays bleibt.
+> **Hinweis:** Seit [`archiv/plan-nur-http.md`](archiv/plan-nur-http.md) spricht Meldi nur HTTP, TLS endet künftig am Reverse Proxy des Betreibers. Aussagen zu deSEC, lego und der lokalen CA unten sind überholt, die Idee des Relays bleibt.
 
 Stand: 29.11.2026 · Status: **Entwurf. Schritte 1 und 2 geplant, Mobilfunk über ein Relay am Heimanschluss eines
-Mitglieds** · Verwandt: [Umsetzungsplan Schritte 1 und 2](plan-zugang-zertifikat.md) · [Architektur](architecture.md) ·
+Mitglieds** · Verwandt: [Umsetzungsplan Schritte 1 und 2](archiv/plan-zugang-zertifikat.md) · [Architektur](architecture.md) ·
 [Betrieb](betrieb.md#netzwerk) · [Roadmap](../ROADMAP.md)
 
 ## 1. Ziel
@@ -63,7 +63,7 @@ werden zuerst umgesetzt.
 
 ## 4. Zugang per QR-Code
 
-Ausgearbeitet im [Umsetzungsplan, Teil A](plan-zugang-zertifikat.md#teil-a-zugang-per-qr-code). Kurzfassung:
+Ausgearbeitet im [Umsetzungsplan, Teil A](archiv/plan-zugang-zertifikat.md#teil-a-zugang-per-qr-code). Kurzfassung:
 
 ### 4.1 Codes
 
@@ -109,7 +109,7 @@ die Antwort verrät nichts über den Einsatz.
 
 ## 5. Name und Zertifikat (deSEC)
 
-Ausgearbeitet im [Umsetzungsplan, Teil B](plan-zugang-zertifikat.md#teil-b-zertifikat-über-desec). Kurzfassung:
+Ausgearbeitet im [Umsetzungsplan, Teil B](archiv/plan-zugang-zertifikat.md#teil-b-zertifikat-über-desec). Kurzfassung:
 
 - Ein Konto bei deSEC für die Feuerwehr, ein Name unter `dedyn.io`. Meldi nutzt Subdomains wie
   `meldi.<name>.dedyn.io`. Den echten Namen nie ins Repository schreiben, `tools/leak_check.py` lehnt jeden Namen unter
@@ -247,7 +247,7 @@ WiBA).
 
 ## 8. Umsetzung in Schritten
 
-Schritte 1 und 2 sind im [Umsetzungsplan](plan-zugang-zertifikat.md) ausgearbeitet.
+Schritte 1 und 2 sind im [Umsetzungsplan](archiv/plan-zugang-zertifikat.md) ausgearbeitet.
 
 1. **Zugang per QR-Code.** Läuft im ELW-WLAN und erledigt „Zugriff regeln“.
 2. **Zertifikat über deSEC.** Handys im WLAN brauchen danach kein Zertifikat mehr.

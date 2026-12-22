@@ -2,7 +2,7 @@
 
 > **Überholt durch [`plan-nur-http.md`](plan-nur-http.md).** Meldi spricht nur HTTP, HTTPS macht ein Reverse Proxy des Betreibers. Caddy, deSEC, lego und die lokale CA sind entfallen. Der Plan bleibt als Verlauf.
 
-Stand: 29.11.2026 · Grundlage: [konzept-fernzugriff.md](konzept-fernzugriff.md), Schritte 1 und 2 · Für die Umsetzung
+Stand: 29.11.2026 · Grundlage: [konzept-fernzugriff.md](../konzept-fernzugriff.md), Schritte 1 und 2 · Für die Umsetzung
 in einer neuen Session. Vorher `CLAUDE.md` lesen, die Regeln dort gelten unverändert.
 
 Zwei getrennte Pakete, je ein eigener Branch und Pull Request, **Teil A zuerst**. Vor jedem Merge

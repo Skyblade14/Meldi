@@ -105,8 +105,8 @@ Angaben der Person, sie werden nicht geprüft. Wer gerade angemeldet ist, zeigt 
 Melder-Ansicht im selben Browser, angemeldet mit der ELW-Funktion. Achtung: „Abmelden“ dort meldet auch die
 ELW-Ansicht ab (gemeinsame Sitzung). Den Melder-Tab einfach schließen.
 
-**Zum Testen ohne Dienste:** `deploy\start-dev.ps1 -HostName <IP>`. Es gibt die Links mit den Codes aus, ebenso
-`uv run meldi zugang --adresse <URL>` im Ordner `backend`.
+**Zum Testen ohne Dienste:** `deploy\start-dev.ps1` startet Meldi auf `http://localhost:8000`, nur für diesen
+Rechner. Es gibt die Links mit den Codes aus, ebenso `uv run meldi zugang --adresse <URL>` im Ordner `backend`.
 
 ## Technik im Blick
 
