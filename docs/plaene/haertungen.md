@@ -170,3 +170,5 @@ Kein bestehender Test wird geändert oder entfernt. Dass ein abgelehnter Eintrag
   nannte beides nur für den `Host`.
 - `Name` und `FunktionName` liegen mit den anderen Feldtypen in `schemas/felder.py`, `schemas/auth.py` importiert sie.
 - Zusätzliche Unit-Tests zur Herkunft in `backend/tests/test_herkunft.py`.
+- Installer: Die Markierung `.installiert` wird erst nach der Sicherung geschrieben. Sonst lehnte der nächste Aufruf nach
+  einem Abbruch bei der zweiten Prüfung die Version als „schon vorhanden“ ab.

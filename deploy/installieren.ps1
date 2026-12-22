@@ -36,9 +36,39 @@ function Lies-Version([string]$Ordner) {
     return $null
 }
 
+function Eingestellter-Port {
+    # Wie lese_einstellungen und _port in backend/app/starter: Alles Unbrauchbare ergibt die Vorgabe.
+    $datei = Join-Path $data "einstellungen.json"
+    if (Test-Path -LiteralPath $datei) {
+        try {
+            $inhalt = Get-Content -LiteralPath $datei -Raw -Encoding UTF8 | ConvertFrom-Json
+            $eintrag = $inhalt.PSObject.Properties["port"]
+            if ($null -ne $eintrag) {
+                $wert = $eintrag.Value
+                if (($wert -is [int] -or $wert -is [long]) -and $wert -ge 1 -and $wert -le 65535) {
+                    return [int]$wert
+                }
+            }
+        } catch {
+            # Kaputtes JSON: Meldi nimmt dann auch die Vorgabe.
+        }
+    }
+    return 8000
+}
+
 function Pruefe-Nicht-Laufend {
-    if (Get-NetTCPConnection -LocalPort 8000 -State Listen -ErrorAction SilentlyContinue) {
-        throw "Meldi laeuft noch (Port 8000 belegt). Bitte zuerst das Startfenster schliessen."
+    # Die Prozesse fallen auch auf, wenn der Port nach dem Start geaendert wurde.
+    $wurzel = $Ziel.TrimEnd("\") + "\"
+    foreach ($prozess in Get-Process) {
+        $programm = $prozess.Path
+        if ($programm -and $programm.StartsWith($wurzel, [StringComparison]::OrdinalIgnoreCase)) {
+            throw "Meldi laeuft noch ($($prozess.ProcessName), PID $($prozess.Id)). Bitte zuerst das Startfenster schliessen."
+        }
+    }
+    # Der Port deckt Prozesse anderer Benutzer ab, deren Pfad nicht lesbar ist.
+    $port = Eingestellter-Port
+    if (Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue) {
+        throw "Meldi laeuft noch (Port $port belegt). Bitte zuerst das Startfenster schliessen."
     }
 }
 
@@ -181,14 +211,18 @@ function Installieren {
         Schreibe-Einstellungen $ordner
         Installiere-Abhaengigkeiten $ordner
         Pruefe-VcRuntime
-        [IO.File]::WriteAllText($fertig, $version)
     }
 
     if ($bisher -and $bisher -ne $version) {
+        # Seit dem Start sind Minuten vergangen, Meldi kann inzwischen wieder laufen.
+        Pruefe-Nicht-Laufend
         Meldung "Sichere die Datenbanken von Version $bisher ..."
         Sichere-Einsaetze $bisher
         [IO.File]::WriteAllText($vorigeDatei, $bisher)
     }
+    # Erst jetzt: Bricht die Pruefung oder die Sicherung ab, installiert der naechste Aufruf die Version neu,
+    # statt sie als "schon vorhanden" abzulehnen.
+    [IO.File]::WriteAllText($fertig, $version)
     Setze-Aktiv $ordner
     Lege-Verknuepfung-An
     Raeume-Auf
