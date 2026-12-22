@@ -1,6 +1,7 @@
 """Rechte je Endpunkt und Rolle, außerdem Einsatzgrenzen, abgelaufene Sitzungen und Gleichzeitigkeit."""
 
 import importlib
+import logging
 import pkgutil
 import threading
 from concurrent.futures import ThreadPoolExecutor
@@ -13,6 +14,7 @@ from starlette.routing import WebSocketRoute
 from starlette.websockets import WebSocketDisconnect
 
 import app.api
+from app.config import get_settings
 from app.db import new_session, utcnow
 from app.models import Anmeldung, Einsatz, Nachricht
 from app.schemas.message import NachrichtCreate
@@ -257,3 +259,81 @@ def test_parallele_gleiche_sende_id_ergibt_eine_nachricht(melder):
     assert {nr for nr, _ in ergebnisse} == {1}
     with new_session() as db:
         assert db.query(Nachricht).count() == 1
+
+
+# --- Herkunft des Live-Kanals ---
+# Das Sitzungs-Cookie allein reicht nicht: Ein anderer Dienst derselben Domain schickte es im Browser mit.
+
+
+def _herkunft(monkeypatch, host: str | None, origin: str | None, adresse: str | None) -> dict[str, str]:
+    """Setzt MELDI_ADRESSE und gibt die Header des Verbindungsaufbaus zurück. None lässt den Header bzw. Wert weg."""
+    if adresse is None:
+        monkeypatch.delenv("MELDI_ADRESSE", raising=False)
+    else:
+        monkeypatch.setenv("MELDI_ADRESSE", adresse)
+    get_settings.cache_clear()
+    return {name: wert for name, wert in (("Host", host), ("Origin", origin)) if wert is not None}
+
+
+MIT_PORT = "https://meldi.beispiel.org:8443"
+OEFFENTLICH = "https://meldi.beispiel.org"
+
+
+@pytest.mark.parametrize(
+    ("host", "origin", "adresse"),
+    [
+        pytest.param(None, None, None, id="ohne-origin"),
+        pytest.param("testserver", "http://testserver", None, id="origin-gleich-host"),
+        pytest.param("meldi.beispiel.org:443", "https://meldi.beispiel.org", None, id="host-mit-443"),
+        pytest.param("testserver:80", "http://testserver", None, id="host-mit-80"),
+        pytest.param("localhost:5173", "http://localhost:5173", None, id="npm-run-dev"),
+        pytest.param("192.168.8.10:8443", "https://192.168.8.10:8443", None, id="lan-test"),
+        pytest.param("[::1]:8000", "http://[::1]:8000", None, id="ipv6"),
+        pytest.param("Meldi.Beispiel.ORG", "https://meldi.beispiel.org", None, id="schreibweise-host"),
+        pytest.param("meldi.beispiel.org", "https://MELDI.Beispiel.org", None, id="schreibweise-origin"),
+        pytest.param("meldi.beispiel.org", MIT_PORT, MIT_PORT, id="proxy-streicht-port"),
+        pytest.param("127.0.0.1:8000", OEFFENTLICH, f"{OEFFENTLICH}/", id="adresse-statt-host"),
+    ],
+)
+def test_live_kanal_nimmt_eigene_herkunft_an(elw, monkeypatch, host, origin, adresse):
+    kopf = _herkunft(monkeypatch, host, origin, adresse)
+    with elw.websocket_connect("/api/ws/elw", headers=kopf) as ws:
+        assert elw.post("/api/messages", json=NACHRICHT).status_code == 201
+        assert ws.receive_json()["type"] == "nachricht.neu"
+
+
+@pytest.mark.parametrize(
+    ("host", "origin", "adresse"),
+    [
+        pytest.param("meldi.beispiel.org", "https://andere.beispiel.org", None, id="andere-subdomain"),
+        pytest.param("testserver:8000", "http://testserver:9000", None, id="anderer-port"),
+        pytest.param("testserver", "http://testserver:8000", None, id="port-nur-im-origin"),
+        pytest.param("testserver", "null", None, id="null"),
+        pytest.param("testserver", "", None, id="leer"),
+        pytest.param("testserver", "http://[", None, id="nicht-lesbar"),
+        pytest.param("testserver", "http://testserver:abc", None, id="port-keine-zahl"),
+        pytest.param("testserver", "http://testserver:99999", None, id="port-zu-gross"),
+        pytest.param("[", "http://testserver", None, id="host-nicht-lesbar"),
+        pytest.param("testserver", "https://testserver.boese.example", None, id="host-nur-teil-des-namens"),
+        pytest.param("testserver", "file://testserver", None, id="schema-file"),
+        pytest.param("testserver", "testserver", None, id="ohne-schema"),
+        pytest.param("testserver", "http://meldi.beispiel.org", OEFFENTLICH, id="adresse-http-statt-https"),
+        pytest.param("testserver", "https://meldi.beispiel.org:9000", MIT_PORT, id="adresse-anderer-port"),
+        pytest.param("testserver", "https://andere.beispiel.org", OEFFENTLICH, id="adresse-andere-subdomain"),
+        pytest.param("testserver", "https://boese.example", "http://[", id="adresse-nicht-lesbar"),
+    ],
+)
+def test_live_kanal_lehnt_fremde_herkunft_ab(elw, monkeypatch, host, origin, adresse):
+    kopf = _herkunft(monkeypatch, host, origin, adresse)
+    with pytest.raises(WebSocketDisconnect) as abbruch, elw.websocket_connect("/api/ws/elw", headers=kopf):
+        pass
+    assert abbruch.value.code == 1008
+
+
+def test_abgelehnte_herkunft_steht_im_log(elw, monkeypatch, caplog):
+    caplog.set_level(logging.WARNING)
+    kopf = _herkunft(monkeypatch, None, "https://boese.example", None)
+    with pytest.raises(WebSocketDisconnect), elw.websocket_connect("/api/ws/elw", headers=kopf):
+        pass
+    erwartet = "Live-Kanal abgelehnt: Origin 'https://boese.example' passt nicht zu Host 'testserver'"
+    assert ("WARNING", erwartet) in [(r.levelname, r.getMessage()) for r in caplog.records]

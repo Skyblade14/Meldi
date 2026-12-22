@@ -292,3 +292,11 @@ def test_schwere_pakete_nur_in_funktionen_der_engine(paket):
         if any(m == paket or m.startswith(paket + ".") for m in _modulebene_imports(datei))
     ]
     assert funde == []
+
+
+@pytest.mark.parametrize("pfad", ["/api/docs", "/api/openapi.json", "/redoc", "/docs/oauth2-redirect"])
+def test_api_beschreibung_ist_abgeschaltet(app, elw, pfad):
+    """Sie war ohne Anmeldung offen, und die Oberflächen dazu verweisen auf CDNs."""
+    with TestClient(app) as ohne_anmeldung:
+        assert ohne_anmeldung.get(pfad).status_code == 404
+    assert elw.get(pfad).status_code == 404
