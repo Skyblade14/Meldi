@@ -169,7 +169,7 @@ Kein bestehender Test wird geändert oder entfernt. Dass ein abgelehnter Eintrag
 - `MELDI_ADRESSE` wird beim Live-Kanal genauso verglichen wie der `Host` (Standardport, Groß-/Kleinschreibung). Der Plan
   nannte beides nur für den `Host`.
 - `Name` und `FunktionName` liegen mit den anderen Feldtypen in `schemas/felder.py`, `schemas/auth.py` importiert sie.
-- Zusätzliche Unit-Tests zur Herkunft in `backend/tests/test_herkunft.py`.
+- Zusätzliche Unit-Tests zur Herkunft am Ende von `backend/tests/test_rechte.py` (dort sieht sie auch mutmut).
 - Installer: Die Markierung `.installiert` wird erst nach der Sicherung geschrieben. Sonst lehnte der nächste Aufruf nach
   einem Abbruch bei der zweiten Prüfung die Version als „schon vorhanden“ ab.
 - Rauchtest: vierter Fall für die zweite Prüfung vor der Sicherung und die spätere Markierung (Befund aus dem Review).

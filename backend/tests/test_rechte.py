@@ -5,6 +5,7 @@ import logging
 import pkgutil
 import threading
 from concurrent.futures import ThreadPoolExecutor
+from types import SimpleNamespace
 from datetime import timedelta
 
 import pytest
@@ -14,6 +15,7 @@ from starlette.routing import WebSocketRoute
 from starlette.websockets import WebSocketDisconnect
 
 import app.api
+from app.api.deps import eigene_herkunft
 from app.config import get_settings
 from app.db import new_session, utcnow
 from app.models import Anmeldung, Einsatz, Nachricht
@@ -337,3 +339,35 @@ def test_abgelehnte_herkunft_steht_im_log(elw, monkeypatch, caplog):
         pass
     erwartet = "Live-Kanal abgelehnt: Origin 'https://boese.example' passt nicht zu Host 'testserver'"
     assert ("WARNING", erwartet) in [(r.levelname, r.getMessage()) for r in caplog.records]
+
+
+# Direkt an der Funktion: Fälle, die der TestClient nicht erzeugen kann (er setzt immer einen Host).
+
+
+@pytest.mark.parametrize(
+    ("adresse", "origin"),
+    [
+        ("https://meldi.beispiel.org:443", "https://meldi.beispiel.org"),
+        ("https://Meldi.Beispiel.org", "https://meldi.beispiel.org"),
+        ("http://meldi.beispiel.org", "http://meldi.beispiel.org:80"),
+    ],
+)
+def test_adresse_wird_wie_der_host_verglichen(monkeypatch, adresse, origin):
+    _herkunft(monkeypatch, None, None, adresse)
+    assert eigene_herkunft(SimpleNamespace(headers={"origin": origin, "host": "testserver"})) is True
+
+
+@pytest.mark.parametrize(
+    ("origin", "host"),
+    [
+        ("https://testserver", "testserver:80"),
+        ("http://testserver:0", "testserver"),
+        ("https://testserver", None),
+        ("http://none", None),
+        ("http://xxxx", None),
+    ],
+)
+def test_fremder_port_und_fehlender_host_werden_abgelehnt(monkeypatch, origin, host):
+    _herkunft(monkeypatch, None, None, None)
+    kopf = {"origin": origin} | ({"host": host} if host else {})
+    assert eigene_herkunft(SimpleNamespace(headers=kopf)) is False
