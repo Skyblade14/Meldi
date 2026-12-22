@@ -7,7 +7,7 @@ from sqlalchemy import select
 from app.config import get_settings
 from app.db import new_session, utcnow
 from app.main import create_app
-from app.models import Anmeldung, Einsatz, Nachricht, Status
+from app.models import Anmeldung, Einsatz, Nachricht, Rolle, Status, User
 from app.services import ablage, message_service
 from tests.conftest import login_daten
 
@@ -585,3 +585,27 @@ def test_ein_fehler_beim_aufraeumen_verhindert_die_anmeldung_nicht(app, melder, 
     r = neu.post("/api/auth/login", json=login_daten("Neu", "melder", "EA Brand"))
     assert r.status_code == 200, r.text
     assert aufrufe
+
+
+def test_aufraeumen_trifft_keine_anmeldung_die_gleichzeitig_entsteht(app, monkeypatch):
+    """Erst die Ordner auflisten, dann die gültigen Anmeldungen abfragen, sonst gehen frische Uploads verloren."""
+    auflisten = ablage.vorlaeufige_anmeldungen
+    frisch: list[int] = []
+
+    def dazwischen() -> list[int]:
+        with new_session() as db:  # jemand meldet sich genau jetzt an und lädt schon hoch
+            vorhandene = db.scalars(select(Einsatz)).one()
+            a = Anmeldung(
+                user=User(name="Dazwischen"), einsatz_id=vorhandene.id, rolle=Rolle.MELDER, funktion="EA Brand",
+                token_hash="x" * 64, angemeldet_at=utcnow(), gueltig_bis=utcnow() + timedelta(hours=1),
+            )
+            db.add(a)
+            db.commit()
+            frisch.append(a.id)
+        ablage.vormerken(frisch[0], art="audio", feld="inhalt", ext="webm", data=b"ton", meta={})
+        return auflisten()
+
+    monkeypatch.setattr(ablage, "vorlaeufige_anmeldungen", dazwischen)
+    r = TestClient(app).post("/api/auth/login", json=login_daten("Neu", "melder", "EA Brand"))
+    assert r.status_code == 200, r.text
+    assert len(list((get_settings().vorlaeufig_dir / str(frisch[0])).iterdir())) == 2

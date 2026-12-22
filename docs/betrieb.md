@@ -125,7 +125,9 @@ Grau bedeutet: Der Server antwortet nicht, das Panel zeigt die letzten Werte.
 
 **Anhänge haben Grenzen:** Unter 1 GB freiem Platz auf dem ELW-Rechner nimmt Meldi keine Fotos und Aufnahmen mehr an
 („Speicher im ELW voll“), Textnachrichten gehen weiter. Je Anmeldung sind höchstens 500 MB und 300 noch nicht abgesendete
-Anhänge offen („Zu viele Anhänge offen“). Abgelehntes bleibt auf dem Handy und geht später raus.
+Anhänge offen („Zu viele Anhänge offen“). Abgelehnte Fotos und Aufnahmen für den Inhalt bleiben auf dem Handy. Meldi
+sendet nie von selbst: Der Melder sendet sie erneut, sobald wieder Platz ist. Den Empfänger kann er bis dahin nur wählen
+oder tippen.
 
 - **Spracherkennung gelb („lädt“):** Nach dem Start dauert das Laden des Modells etwas. Bis dahin tippen die Melder.
   Bleibt es gelb, im Startfenster nachsehen.

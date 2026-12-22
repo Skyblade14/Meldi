@@ -877,7 +877,7 @@ async function loescheAusListe(e: Eintrag) {
           <span v-if="f.laedt" class="status">lädt …</span>
           <span v-else-if="f.fehler" class="status">
             {{ f.fehler }}
-            <button v-if="f.foto" type="button" class="link" @click="ladeFotoHoch(f)">erneut</button>
+            <button v-if="f.foto" type="button" class="link" :disabled="sendet" @click="ladeFotoHoch(f)">erneut</button>
           </span>
           <button type="button" class="entfernen" aria-label="Foto entfernen" @click="entferneFoto(f)">✕</button>
         </li>

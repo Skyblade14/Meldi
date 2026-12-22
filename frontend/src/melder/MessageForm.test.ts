@@ -1050,6 +1050,24 @@ describe("Uploads und Absenden gehören zusammen", () => {
     expect(kachel.findAll("button").map((b) => b.text())).not.toContain("erneut");
   });
 
+  it("sperrt „erneut“, solange gesendet wird: Das Foto würde doppelt hochgeladen", async () => {
+    vi.mocked(bereiteFotoVor).mockResolvedValue({ blob: blob("jpeg") });
+    vi.mocked(api.ladeFotoHoch)
+      .mockRejectedValueOnce(new ApiError(507, "Speicher im ELW voll"))
+      .mockReturnValue(new Promise(() => {})); // das Absenden hängt im Upload
+    const w = await formular();
+    await w.get("#an").setValue("ELW");
+    await w.get("#inhalt").setValue("Mit Foto");
+    await waehleFoto(w);
+    const erneut = () => w.get("[data-testid=foto-kachel]").findAll("button").find((b) => b.text() === "erneut")!;
+    expect(erneut().attributes("disabled")).toBeUndefined();
+    await w.get("form").trigger("submit");
+    await flushPromises();
+    expect(erneut().attributes("disabled")).toBeDefined();
+    await erneut().trigger("click");
+    expect(api.ladeFotoHoch).toHaveBeenCalledTimes(2);
+  });
+
   it("übernimmt neue Upload-IDs auch nach einem Fehler: Ein erneutes Absenden lädt das Foto nicht noch einmal hoch", async () => {
     vi.mocked(bereiteFotoVor).mockResolvedValue({ blob: blob("jpeg") });
     vi.mocked(api.ladeFotoHoch)

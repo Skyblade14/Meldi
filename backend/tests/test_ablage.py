@@ -2,6 +2,7 @@ import hashlib
 import io
 import json
 import os
+import threading
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -652,3 +653,21 @@ def test_nur_ordner_mit_zahlennamen_sind_anmeldungen(app):
         (wurzel / name).mkdir(parents=True)
     (wurzel / "7").write_text("eine Datei, kein Ordner", encoding="utf-8")
     assert sorted(ablage.vorlaeufige_anmeldungen()) == [3, 12]
+
+
+def test_verwerfen_loescht_den_ordner_nicht_waehrend_ein_upload_entsteht(app, monkeypatch):
+    schreiben = Path.write_bytes
+    nebenher: list[threading.Thread] = []
+
+    def waehrenddessen(self: Path, data: bytes) -> int:
+        # Der Ordner ist angelegt und noch leer: Genau jetzt räumt das Absenden eines anderen Formulars auf.
+        nebenher.append(threading.Thread(target=ablage.verwerfen, args=(1,), kwargs={"ids": []}))
+        nebenher[0].start()
+        nebenher[0].join(timeout=0.5)  # mit Sperre wartet er bis nach dem Schreiben
+        return schreiben(self, data)
+
+    monkeypatch.setattr(Path, "write_bytes", waehrenddessen)
+    upload = lege_vor()
+    nebenher[0].join(timeout=5)
+    assert not nebenher[0].is_alive()
+    assert ablage.hole(1, upload) is not None

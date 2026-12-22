@@ -179,3 +179,7 @@ Kein bestehender Test wird geändert oder entfernt, `conftest.py` bleibt unberü
 - **Foto-Kachel mit 507 sperrt nicht** (Nutzer, 22.12.2026): Anders als in Schritt 7 angenommen, sperrt `sperrGrund` bei
   einem fehlerhaften Foto „Absenden“ und das Öffnen anderer Einträge. Nur bei Status 507 bleiben beide frei. „Absenden“ lädt
   das Foto erneut hoch und zeigt „Nicht übermittelt: …“, ohne das Foto geht nichts raus. Andere Upload-Fehler sperren weiter.
+- **Testauswahl von mutmut** um `tests/test_upload_grenzen.py` erweitert (`backend/pyproject.toml`): Ohne die Datei überlebten
+  die Mutanten im Aufräumen der Anmeldungen, `auth_service.py` lag unter der Schwelle. Die Prüfung wird nur strenger.
+- **„erneut“ ist während des Sendens gesperrt** (Review): Seit ein Foto mit 507 nicht mehr sperrt, ließe es sich sonst
+  parallel zum Absenden ein zweites Mal hochladen.
