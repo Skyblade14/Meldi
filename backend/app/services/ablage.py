@@ -15,6 +15,10 @@ Uploads (Aufnahmen, Fotos) entstehen, bevor die Nachricht existiert. Sie liegen 
 (nach dem Absenden, beim Abmelden, spätestens beim nächsten Serverstart). Mit dem Offline-Puffer sind je Anmeldung
 mehrere Formulare gleichzeitig offen: Jeder Upload trägt die `sende_id` seines Formulars, und das Absenden räumt nur
 dessen Uploads auf, nicht die der anderen.
+
+Die Uploads liegen auf demselben Laufwerk wie die Datenbank. Damit sie es nicht füllen, gelten Grenzen je Anmeldung
+(`MAX_BYTES_JE_ANMELDUNG`, `MAX_UPLOADS_JE_ANMELDUNG`), und `MIN_FREI_BYTES` bleiben immer frei. Uploads abgelaufener
+Anmeldungen räumt die nächste Anmeldung weg.
 """
 
 import hashlib
@@ -23,6 +27,7 @@ import os
 import re
 import secrets
 import shutil
+import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -37,6 +42,14 @@ from app.schemas.felder import einzeilig
 # Dateien einer Nachricht, die gerade abgesendet wird. In der Ablage, damit das Umbenennen auf demselben Laufwerk bleibt.
 SENDEN = "_senden"
 _ID = re.compile(r"[0-9a-f]{32}")
+_ZAHL = re.compile(r"[0-9]+")
+
+MAX_BYTES_JE_ANMELDUNG = 500 * 1024**2
+MAX_UPLOADS_JE_ANMELDUNG = 300
+MIN_FREI_BYTES = 1024**3  # wie `technik.FREI_FEHLER`
+# Prüfen und Schreiben gehören zusammen, sonst überschreiten parallele Uploads die Grenze. `verwerfen` nimmt die Sperre
+# auch: Es löscht sonst den leeren Ordner, während `vormerken` hineinschreiben will.
+_SPERRE = threading.Lock()
 # Der MIME-Typ folgt aus der Endung, nie aus Angaben des Handys – sonst ließe sich z.B. HTML einschleusen.
 MIME = {
     "webm": "audio/webm",
@@ -111,6 +124,53 @@ def _vorlaeufig_dir(anmeldung_id: int) -> Path:
     return get_settings().vorlaeufig_dir / str(anmeldung_id)
 
 
+class SpeicherVoll(Exception):
+    """Ein Upload wird nicht angenommen. `str(exc)` ist der Meldungstext fürs Handy."""
+
+
+def freier_platz(pfad: Path) -> tuple[int, int]:
+    """Freier und gesamter Platz des Laufwerks. Eigene Funktion, damit Tests den echten Platz nicht brauchen."""
+    platz = shutil.disk_usage(pfad)
+    return platz.free, platz.total
+
+
+def _freie_bytes(ordner: Path) -> int | None:
+    """Fehlt der Ordner noch, zählt der nächste vorhandene darüber. None, wenn sich nichts messen lässt."""
+    for kandidat in (ordner, *ordner.parents):
+        try:
+            return freier_platz(kandidat)[0]
+        except OSError:
+            continue
+    return None
+
+
+def _belegung(ordner: Path) -> tuple[int, int]:
+    """Bytes und Anzahl der Uploads. Gezählt wird im Dateisystem, ein Zähler könnte vom Stand abweichen."""
+    belegt = anzahl = 0
+    try:
+        with os.scandir(ordner) as eintraege:
+            for eintrag in eintraege:
+                try:
+                    belegt += eintrag.stat().st_size
+                except OSError:
+                    continue  # inzwischen gelöscht
+                anzahl += eintrag.name.endswith(".json")
+    except FileNotFoundError:
+        pass
+    return belegt, anzahl
+
+
+def pruefe_platz(anmeldung_id: int, groesse: int) -> None:
+    """Wirft `SpeicherVoll`, wenn ein Upload dieser Größe nicht mehr angenommen wird."""
+    ordner = _vorlaeufig_dir(anmeldung_id)
+    belegt, anzahl = _belegung(ordner)
+    if belegt + groesse > MAX_BYTES_JE_ANMELDUNG or anzahl >= MAX_UPLOADS_JE_ANMELDUNG:
+        raise SpeicherVoll("Zu viele Anhänge offen")
+    frei = _freie_bytes(ordner)
+    if frei is not None and frei - groesse < MIN_FREI_BYTES:
+        raise SpeicherVoll("Speicher im ELW voll")
+
+
 def vormerken(
     anmeldung_id: int, *, art: str, feld: str | None, ext: str, data: bytes, meta: dict, sende_id: str | None = None
 ) -> str:
@@ -118,14 +178,21 @@ def vormerken(
     if ext not in MIME:
         raise ValueError(f"Ungültige Dateiendung: {ext!r}")
     d = _vorlaeufig_dir(anmeldung_id)
-    d.mkdir(parents=True, exist_ok=True)
     upload_id = secrets.token_hex(16)
-    (d / f"{upload_id}.{ext}").write_bytes(data)
+    datei, info_datei = d / f"{upload_id}.{ext}", d / f"{upload_id}.json"
     info = {"art": art, "feld": feld, "ext": ext, "hochgeladen_at": utcnow().isoformat(), "meta": meta}
     if sende_id:
         info["sende_id"] = sende_id
-    # Die JSON-Datei zuletzt schreiben: Erst wenn sie existiert, gilt der Upload als vollständig.
-    (d / f"{upload_id}.json").write_text(json.dumps(info, ensure_ascii=False), encoding="utf-8")
+    with _SPERRE:
+        pruefe_platz(anmeldung_id, len(data))
+        try:
+            d.mkdir(parents=True, exist_ok=True)
+            datei.write_bytes(data)
+            # Die JSON-Datei zuletzt schreiben: Erst wenn sie existiert, gilt der Upload als vollständig.
+            info_datei.write_text(json.dumps(info, ensure_ascii=False), encoding="utf-8")
+        except OSError:
+            _loesche(datei, info_datei)
+            raise
     return upload_id
 
 
@@ -168,6 +235,11 @@ def verwerfen(
     unberührt) und alle ohne `sende_id`, die laut Server-Zeitstempel vor `bis` hochgeladen wurden (alte Clients).
     Ein Upload, der parallel zum Absenden noch läuft, bleibt so erhalten.
     """
+    with _SPERRE:
+        _verwerfen(anmeldung_id, ids, bis, sende_id)
+
+
+def _verwerfen(anmeldung_id: int, ids: list[str] | None, bis: datetime | None, sende_id: str | None) -> None:
     d = _vorlaeufig_dir(anmeldung_id)
     if not d.is_dir():
         return
@@ -187,6 +259,15 @@ def verwerfen(
         d.rmdir()  # nur wenn leer
     except OSError:
         pass
+
+
+def vorlaeufige_anmeldungen() -> list[int]:
+    """IDs der Anmeldungen, für die vorläufige Uploads auf der Platte liegen."""
+    try:
+        with os.scandir(get_settings().vorlaeufig_dir) as eintraege:
+            return [int(e.name) for e in eintraege if _ZAHL.fullmatch(e.name) and e.is_dir()]
+    except FileNotFoundError:
+        return []
 
 
 def aufraeumen() -> None:

@@ -97,6 +97,14 @@ describe("Verbindung fällt beim Erkennen weg", () => {
     expect(w.get(".rec-msg").text()).toContain("Aufnahme gespeichert");
   });
 
+  it("nennt bei vollem Speicher (507) den Grund des ELW und behält die Aufnahme", async () => {
+    vi.mocked(api.transcribe).mockRejectedValue(new ApiError(507, "Speicher im ELW voll"));
+    const w = mount(RecordButton, { props: { feld: "inhalt" } });
+    await spreche(w);
+    expect(w.emitted("aufgenommen")![0]).toEqual([audio, "roh"]);
+    expect(w.get(".rec-msg").text()).toBe("Speicher im ELW voll. Aufnahme gespeichert, wird später erkannt");
+  });
+
   it("meldet beim Empfänger weiter den Fehler, ohne Aufnahme", async () => {
     vi.mocked(api.transcribe).mockRejectedValue(new ApiError(503, "Spracherkennung nicht verfügbar"));
     const w = mount(RecordButton, { props: { feld: "an" } });

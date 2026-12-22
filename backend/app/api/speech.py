@@ -4,6 +4,7 @@ from datetime import datetime
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile, status
+from fastapi.concurrency import run_in_threadpool
 
 from app.api.deps import DB, MeldeAnmeldung
 from app.config import get_settings
@@ -47,7 +48,7 @@ async def transcribe(
     hint = hint_for_field(field, [v for _, name, aliase in funktionen for v in (name, *aliase)])
     try:
         with request.app.state.erkennungen.belege(anmeldung_id):
-            data, result = await _lies_und_erkenne(stt, audio, hint, settings.stt_max_upload_bytes)
+            data, result = await _lies_und_erkenne(stt, audio, hint, settings.stt_max_upload_bytes, anmeldung_id)
     except WarteschlangeVoll:
         # 503 statt 429: Das Handy behält bei Status ab 500 einen gesprochenen Inhalt und erkennt ihn später.
         raise HTTPException(
@@ -66,11 +67,15 @@ async def transcribe(
     if result.text:
         # Für die Einsatzablage; landet erst beim Absenden bei der Nachricht.
         ext = _EXT.get((audio.content_type or "").split(";")[0].strip().lower(), "bin")
-        aufnahme_id = ablage.vormerken(
-            anmeldung_id, art="audio", feld=field, ext=ext, data=data, sende_id=sende_id,
-            meta={"text": result.text, "rohtext": result.raw_text, "modell": result.model,
-                  "audio_sekunden": round(result.audio_seconds, 1)},
-        )
+        try:
+            aufnahme_id = await run_in_threadpool(
+                ablage.vormerken,
+                anmeldung_id, art="audio", feld=field, ext=ext, data=data, sende_id=sende_id,
+                meta={"text": result.text, "rohtext": result.raw_text, "modell": result.model,
+                      "audio_sekunden": round(result.audio_seconds, 1)},
+            )
+        except ablage.SpeicherVoll as exc:
+            raise HTTPException(status.HTTP_507_INSUFFICIENT_STORAGE, str(exc)) from None
 
     vorschlaege = []
     if field == "an" and result.text:
@@ -91,13 +96,18 @@ async def transcribe(
 
 
 async def _lies_und_erkenne(
-    stt: SpeechToText, audio: UploadFile, hint: TranscribeHint, maximum: int
+    stt: SpeechToText, audio: UploadFile, hint: TranscribeHint, maximum: int, anmeldung_id: int
 ) -> tuple[bytes, Transcript]:
     data = await audio.read(maximum + 1)
     if len(data) > maximum:
         raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, "Aufnahme zu groß")
     if not data:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Leere Aufnahme")
+    try:
+        # Vor der Erkennung, sonst rechnet der ELW umsonst.
+        await run_in_threadpool(ablage.pruefe_platz, anmeldung_id, len(data))
+    except ablage.SpeicherVoll as exc:
+        raise HTTPException(status.HTTP_507_INSUFFICIENT_STORAGE, str(exc)) from None
     try:
         return data, await stt.transcribe(data, hint)
     except AudioDecodeError:

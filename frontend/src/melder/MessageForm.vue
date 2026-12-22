@@ -55,6 +55,8 @@ interface FotoEintrag {
   id?: string;
   laedt: boolean;
   fehler?: string;
+  /** Der ELW nimmt gerade keine Anhänge an. Das sperrt nicht: „Absenden“ versucht es erneut und sagt, was zu tun ist. */
+  abgelehnt?: boolean;
 }
 
 const gesendet = ref<Nachricht[]>([]);
@@ -112,7 +114,7 @@ const sperrGrund = computed(() => {
   if (spracheBelegt.an || spracheBelegt.inhalt) return "Spracheingabe läuft. Bitte warten, bis der Text erkannt ist.";
   if (erkennt.value) return "Aufnahmen werden erkannt. Bitte warten.";
   if (fotos.value.some((f) => f.laedt)) return "Foto wird noch hochgeladen.";
-  if (fotos.value.some((f) => f.fehler)) return "Fehlerhaftes Foto entfernen oder erneut hochladen.";
+  if (fotos.value.some((f) => f.fehler && !f.abgelehnt)) return "Fehlerhaftes Foto entfernen oder erneut hochladen.";
   return null;
 });
 /** Warum sich kein Eintrag öffnen lässt: Das Formular ist belegt, und was darin läuft, ginge verloren oder durcheinander. */
@@ -423,6 +425,7 @@ async function ladeFotoHoch(eintrag: FotoEintrag) {
   if (!eintrag.foto) return;
   const id = sendeId.value; // der Upload gehört zu diesem Formular, auch wenn es inzwischen ein anderes ist
   eintrag.fehler = undefined;
+  eintrag.abgelehnt = false;
   // Ohne Verbindung bleibt das Foto im Puffer, hochgeladen wird mit dem Versand.
   if (verbunden.value === false) {
     eintrag.laedt = false;
@@ -435,7 +438,10 @@ async function ladeFotoHoch(eintrag: FotoEintrag) {
     eintrag.id = foto_id;
   } catch (e) {
     if (e instanceof ApiError && e.status === 0) verbunden.value = false; // kein Fehler: Das Foto bleibt im Puffer
-    else eintrag.fehler = e instanceof Error ? e.message : String(e);
+    else {
+      eintrag.fehler = e instanceof Error ? e.message : String(e);
+      eintrag.abgelehnt = speicherVoll(e);
+    }
   } finally {
     eintrag.laedt = false;
   }
@@ -464,6 +470,8 @@ function waehleEmpfaenger(name: string) {
 const meldungVon = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const keineVerbindung = (e: unknown) => e instanceof ApiError && e.status === 0;
 const sitzungAbgelaufen = (e: unknown) => e instanceof ApiError && e.status === 401;
+/** Der ELW nimmt gerade keine Anhänge an, Text schon. */
+const speicherVoll = (e: unknown) => e instanceof ApiError && e.status === 507;
 
 /**
  * Speichert das Formular als nicht gesendet und gibt es frei: ein Entwurf mit `abgesendet_at`. Ein Eintrag „wartet“
@@ -553,12 +561,18 @@ async function sendeFormular() {
   });
   // Neue Upload-IDs gelten auch nach einem Abbruch: Ein erneutes Absenden lädt nichts doppelt hoch.
   aufnahmen.value = r.aufnahmen;
-  mitFoto.forEach((f, i) => (f.id = r.fotos[i]?.foto_id));
+  mitFoto.forEach((f, i) => {
+    f.id = r.fotos[i]?.foto_id;
+    if (f.id) f.fehler = undefined; // jetzt ist es oben, „erneut“ lüde es doppelt hoch
+  });
 
   if (r.art === "abbruch") {
     if (sitzungAbgelaufen(r.fehler)) return; // Login, danach sendet man mit dem erhaltenen Text erneut
     if (keineVerbindung(r.fehler)) return stelleInWarteschlange();
-    fehler.value = `Nicht übermittelt: ${meldungVon(r.fehler)}. Bitte erneut senden.`;
+    const rat = speicherVoll(r.fehler)
+      ? "Bitte erst andere offene Nachrichten senden, es später erneut versuchen oder nur den Text ohne Anhänge senden."
+      : "Bitte erneut senden.";
+    fehler.value = `Nicht übermittelt: ${meldungVon(r.fehler)}. ${rat}`;
     return;
   }
 
@@ -863,7 +877,7 @@ async function loescheAusListe(e: Eintrag) {
           <span v-if="f.laedt" class="status">lädt …</span>
           <span v-else-if="f.fehler" class="status">
             {{ f.fehler }}
-            <button v-if="f.foto" type="button" class="link" @click="ladeFotoHoch(f)">erneut</button>
+            <button v-if="f.foto" type="button" class="link" :disabled="sendet" @click="ladeFotoHoch(f)">erneut</button>
           </span>
           <button type="button" class="entfernen" aria-label="Foto entfernen" @click="entferneFoto(f)">✕</button>
         </li>

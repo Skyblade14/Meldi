@@ -341,8 +341,10 @@ erfasst und ändert nichts.
 
 Fehlercodes: `401` nicht angemeldet, `403` falsche Rolle, Zugangscode ungültig, ersetzt oder für eine andere Ansicht
 bzw. ändernde Anfrage einer fremden Seite (bewusst nicht `401`, das das Frontend als abgelaufene Sitzung behandelt),
-`429` mehr als 20 falsche Codes je Minute (für alle Absender zusammen, gültige Codes kommen weiter durch), `400` kein lesbares Foto, mehr als 5 Fotos, `413` Aufnahme bzw. Foto zu groß oder Anfrage zu
-groß, `422` Validierung, `503` Spracherkennung nicht verfügbar (UI: „bitte tippen“) oder Warteschlange der Erkennung voll.
+`429` mehr als 20 falsche Codes je Minute (für alle Absender zusammen, gültige Codes kommen weiter durch), `400` kein
+lesbares Foto, mehr als 5 Fotos, `413` Aufnahme bzw. Foto zu groß oder Anfrage zu groß, `422` Validierung, `503`
+Spracherkennung nicht verfügbar (UI: „bitte tippen“) oder Warteschlange der Erkennung voll, `507` Foto oder Aufnahme
+nicht angenommen: „Zu viele Anhänge offen“ (Grenzen je Anmeldung) oder „Speicher im ELW voll“ (8.6).
 
 Anfragen sind begrenzt, schon beim Lesen und damit auch ohne Anmeldung: 512 KB, für die beiden Uploads die größte erlaubte
 Datei plus 2 MB (mit den Vorgaben 12 MB). Die `413` dieser Grenze hat den englischen Text `Content Too Large`, die App
@@ -455,7 +457,7 @@ ELW-Rechner ist noch keines der Modelle gemessen.
 | Rechte | Die Rolle folgt aus dem Code. Serverseitig je Endpunkt (`ElwAnmeldung`, `LeseAnmeldung`, `MeldeAnmeldung` in `api/deps.py`); WebSocket prüft Rolle beim Verbindungsaufbau. Melder sehen nur eigene Nachrichten der aktuellen Anmeldung. |
 | Privathandys | `Cache-Control: no-store` für die API; localStorage und sessionStorage bleiben ungenutzt. Nur die Melder-Seite hält im Klartext in IndexedDB, was noch nicht übermittelt ist, und die eigene Anmeldung (Name, Funktion, Funktionsliste), nie den Zugangscode (4.4). Gelöscht wird nach Bestätigung durch den ELW, beim Abmelden, bei anderem Einsatz und nach 48 h. Schutz bietet die Bildschirmsperre des Handys. Die Beobachter-Ansicht zeigt **alle** Nachrichten des Einsatzes auf einem Privathandy: Rolle nur gezielt vergeben, Filter und Liste liegen nur im Speicher, Abmelden leert die Ansicht. |
 | Fotos | Vom Handy direkt hochgeladen (Kamera über `<input capture>`). Die App hält ein Foto nur im Offline-Puffer (4.4), bis der ELW es bestätigt hat; ob die Kamera-App zusätzlich in die Galerie speichert, hängt vom Gerät ab (vor dem Einsatz prüfen). Der Server dekodiert und speichert sie neu als JPEG; nur GPS und Aufnahmezeit bleiben als EXIF erhalten. Ablage wie Audio (8.6). |
-| Audio | Aufnahmen abgesendeter Nachrichten liegen in der Einsatzablage auf der NAS (8.6). Nie abgesendete Aufnahmen werden nach dem Absenden bzw. Abmelden gelöscht, bei abgelaufenen Anmeldungen spätestens beim nächsten Serverstart. Zusätzlich `MELDI_STT_KEEP_AUDIO=true` (nur Testphase, Benchmark-Material). |
+| Audio | Aufnahmen abgesendeter Nachrichten liegen in der Einsatzablage auf der NAS (8.6). Nie abgesendete Aufnahmen werden nach dem Absenden bzw. Abmelden gelöscht, bei abgelaufenen Anmeldungen bei der nächsten Anmeldung. Zusätzlich `MELDI_STT_KEEP_AUDIO=true` (nur Testphase, Benchmark-Material). |
 | Header | CSP (`img-src` zusätzlich `blob:` für die Foto-Vorschau), `Permissions-Policy: microphone=(self)`, `Referrer-Policy: no-referrer`, `X-Content-Type-Options: nosniff`, `frame-ancestors 'none'` |
 
 Betriebliche Empfehlungen (BitLocker, Firewall, Löschfristen): [betrieb.md](betrieb.md).
@@ -540,7 +542,10 @@ zusätzlich zur Datenbank als Ordner abgelegt (`services/ablage.py`):
 - **Vorläufige Uploads:** Aufnahmen und Fotos entstehen vor der Nachricht. `transcribe` bzw.
   `uploads/foto` legen sie lokal unter `DATA_DIR/…/vorlaeufig/<anmeldung_id>/` ab und geben eine ID zurück, die das Formular
   beim Absenden in `anhaenge` mitschickt. Der Server prüft, dass die ID zur selben Anmeldung gehört. Der
-  MIME-Typ folgt aus einer festen Liste von Endungen, nie aus Angaben des Handys.
+  MIME-Typ folgt aus einer festen Liste von Endungen, nie aus Angaben des Handys. Sie liegen auf demselben Laufwerk wie
+  die Datenbank und sind deshalb begrenzt: je Anmeldung 500 MB und 300 Uploads, und 1 GB bleibt immer frei. Darüber
+  antwortet der Server `507`, bei Aufnahmen schon vor der Erkennung. Gezählt wird im Dateisystem, unter einer Sperre
+  zusammen mit dem Schreiben.
 - **Fehlende Uploads** (z.B. Serverneustart zwischen Aufnahme und Absenden) blockieren das Absenden nicht. Die
   Nachricht kommt an, das Fehlen steht im Protokoll und in `nachricht.txt`, das Handy zeigt einen Hinweis. Der
   Offline-Puffer sendet mit `anhaenge_streng`: Dann antwortet der Server `409` mit den fehlenden IDs, das Handy lädt
@@ -559,8 +564,9 @@ zusätzlich zur Datenbank als Ordner abgelegt (`services/ablage.py`):
   vorläufigen Uploads bleiben erhalten, erneutes Senden funktioniert.
 - **Nie abgesendet:** Nach dem Absenden fallen die übernommenen Uploads weg, alle mit derselben `sende_id` und alle
   ohne `sende_id`, die laut Server-Zeitstempel vor dem Absenden hochgeladen wurden (alte Clients). Uploads mit anderer
-  `sende_id` gehören zu einem anderen Formular der Anmeldung, das noch wartet, und bleiben. Alle gehen beim Abmelden. Bei abgelaufenen Anmeldungen ohne
-  Abmelden bleiben sie bis zum nächsten Serverstart liegen.
+  `sende_id` gehören zu einem anderen Formular der Anmeldung, das noch wartet, und bleiben. Alle gehen beim Abmelden. Bei
+  abgelaufenen Anmeldungen ohne Abmelden, und bei Uploads, die erst nach dem Abmelden fertig wurden, löscht sie die
+  nächste Anmeldung einer beliebigen Person, spätestens der Serverstart.
 - **Dateisperren (Windows):** Virenscanner oder geöffnete Programme sperren Dateien. Umbenennen, Ersetzen und
   Anhängen werden deshalb bis zu ca. 1,5 s wiederholt. Bleibt die Sperre, antwortet der Server mit `503`, die
   Nachricht bzw. der Status wird zurückgerollt, und erneutes Senden funktioniert.

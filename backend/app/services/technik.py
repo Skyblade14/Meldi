@@ -5,7 +5,6 @@ Hält den Laufzeitzustand (`app.state.technik`) und kennt FastAPI nicht. Die Sch
 """
 
 import asyncio
-import shutil
 import time
 from collections import deque
 from collections.abc import Callable
@@ -17,6 +16,7 @@ from app.config import Settings, installierte_version
 from app.db import get_engine, utcnow
 from app.schemas.technik import AblageOut, Bereich, LokalOut, Meldung, SpracherkennungOut, Stufe, TechnikOut
 from app.services import ablage
+from app.services.ablage import freier_platz
 from app.stt import katalog
 from app.stt.base import SpeechToText, Transcript
 
@@ -51,12 +51,6 @@ class AblageErgebnis:
     gesamt_bytes: int | None
     fehler: str | None  # nur die Fehlerklasse, z.B. "PermissionError"
     zeitpunkt: float  # Wert von jetzt() beim Ende der Prüfung
-
-
-def freier_platz(pfad: Path) -> tuple[int, int]:
-    """Freier und gesamter Platz des Laufwerks. Eigene Funktion, damit Tests den echten Platz nicht brauchen."""
-    platz = shutil.disk_usage(pfad)
-    return platz.free, platz.total
 
 
 def pruefe_ablage() -> AblageErgebnis:
@@ -187,7 +181,14 @@ def bewerte(
                          text=f"Das letzte Absenden konnte nicht in die Einsatzablage geschrieben werden{klasse}. "
                               "Eine Nachricht kann fehlen. Die Melder senden erneut."))
 
-    m += _platz("lokal", "Rechner", lokal.frei_bytes, "Platz auf dem ELW-Rechner schaffen.")
+    hinweis_lokal = "Platz auf dem ELW-Rechner schaffen."
+    if lokal.frei_bytes is not None and lokal.frei_bytes < FREI_FEHLER:
+        hinweis_lokal += (
+            " Fotos und Aufnahmen werden abgelehnt, Textnachrichten gehen weiter. Bei Verdacht auf ein störendes Gerät "
+            "unter „Zugang“ den Melder-Code ersetzen: Das meldet alle Melder ab und löscht ihre nicht abgesendeten "
+            "Uploads."
+        )
+    m += _platz("lokal", "Rechner", lokal.frei_bytes, hinweis_lokal)
 
     return sorted(m, key=lambda x: -_RANG[x.stufe])
 
