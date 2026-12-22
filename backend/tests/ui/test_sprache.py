@@ -1,9 +1,13 @@
+import contextlib
+import threading
+
+import httpx
 import pytest
 from playwright.sync_api import expect
 
 from app.db import new_session
 from app.models import Nachricht
-from tests.ui.conftest import anmelden, spreche
+from tests.ui.conftest import anmelden, spreche, warte_bis
 
 pytestmark = pytest.mark.ui
 
@@ -219,3 +223,69 @@ def test_abmelden_waehrend_der_aufnahme_gibt_das_mikrofon_frei(handy):
     page.get_by_role("button", name="Abmelden").click()
     expect(page.get_by_role("button", name="Anmelden", exact=True)).to_be_visible()
     page.wait_for_function("() => window.__mikrofone[0].getTracks().every((t) => t.readyState === 'ended')")
+
+
+# --- Volle Warteschlange ---
+
+
+@contextlib.contextmanager
+def volle_warteschlange(page, server, stt):
+    """Drei Erkennungen derselben Anmeldung hängen (so viele sind erlaubt), bis der Block verlassen wird."""
+    cookies = {c["name"]: c["value"] for c in page.context.cookies()}
+    antworten: list[int] = []
+
+    def sende():
+        r = httpx.post(
+            f"{server.url}/api/speech/transcribe",
+            cookies=cookies,
+            files={"audio": ("a.webm", b"synthetische-aufnahme", "audio/webm")},
+            data={"field": "inhalt"},
+            timeout=30,
+        )
+        antworten.append(r.status_code)
+
+    threads = [threading.Thread(target=sende, daemon=True) for _ in range(3)]
+    stt.anhalten()
+    try:
+        for t in threads:
+            t.start()
+        warte_bis(page, lambda: len(stt.calls) == 3)
+        yield
+    finally:
+        stt.freigeben()
+        for t in threads:
+            t.join(timeout=10)
+    assert antworten == [200, 200, 200]
+
+
+def test_volle_warteschlange_der_inhalt_bleibt_und_wird_spaeter_erkannt(melder_seite, server, stt, waechter):
+    waechter.erlaube("status of 503")
+    an(melder_seite).fill("ELW")
+    with volle_warteschlange(melder_seite, server, stt):
+        spreche(melder_seite, INHALT)
+        expect(melder_seite.get_by_text("Aufnahme gespeichert")).to_be_visible()
+        expect(inhalt(melder_seite)).to_have_value("[Aufnahme 1]")
+        assert len(stt.calls) == 3  # die Aufnahme des Handys wurde nicht angenommen
+
+    stt.antworten = ["Später erkannt."]
+    absenden(melder_seite).click()
+    expect(inhalt(melder_seite)).to_have_value("Später erkannt.")
+    absenden(melder_seite).click()
+    expect(melder_seite.get_by_role("status").filter(has_text="Nr. 1")).to_be_visible()
+    n = letzte()
+    assert n.inhalt == "Später erkannt."
+    assert [a.feld for a in n.anhaenge] == ["inhalt"]
+
+
+def test_volle_warteschlange_beim_empfaenger_erscheint_die_meldung_des_servers(melder_seite, server, stt, waechter):
+    waechter.erwarte_puffer()  # der Entwurf im Formular bleibt im Puffer
+    waechter.erlaube("status of 503")
+    with volle_warteschlange(melder_seite, server, stt):
+        spreche(melder_seite, EMPFAENGER)
+        expect(melder_seite.get_by_text("Zu viele Aufnahmen warten auf die Erkennung")).to_be_visible()
+        expect(an(melder_seite)).to_have_value("")
+        expect(inhalt(melder_seite)).to_have_value("")  # ein Empfänger wird nicht zum Nachholen aufgehoben
+
+    stt.antworten = ["Einsatzleitung"]
+    spreche(melder_seite, EMPFAENGER)
+    expect(an(melder_seite)).to_have_value("Einsatzleitung")

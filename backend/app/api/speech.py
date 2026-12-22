@@ -9,8 +9,9 @@ from app.api.deps import DB, MeldeAnmeldung
 from app.config import get_settings
 from app.schemas.message import SENDE_ID_MUSTER
 from app.services import ablage
+from app.services.erkennungen import WarteschlangeVoll
 from app.schemas.speech import FunktionVorschlag, TranscribeOut
-from app.stt.base import AudioDecodeError, AudioTooLongError, SpeechToText, Transcript
+from app.stt.base import AudioDecodeError, AudioTooLongError, SpeechToText, TranscribeHint, Transcript
 from app.stt.postprocess import match_funktion
 from app.stt.vocabulary import hint_for_field
 
@@ -37,23 +38,21 @@ async def transcribe(
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Spracherkennung ist deaktiviert")
 
     settings = get_settings()
-    data = await audio.read(settings.stt_max_upload_bytes + 1)
-    if len(data) > settings.stt_max_upload_bytes:
-        raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, "Aufnahme zu groß")
-    if not data:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Leere Aufnahme")
+    anmeldung_id, eigene_funktion = anmeldung.id, anmeldung.funktion
+    funktionen = [(f.id, f.name, f.alias_liste) for f in anmeldung.einsatz.funktionen]
+    # Die Erkennung dauert und wartet in der Schlange. Bis dahin die DB-Verbindung zurückgeben, sonst ist der Pool mit
+    # wartenden Aufnahmen belegt und niemand kommt mehr durch. Ab hier keine ORM-Objekte mehr anfassen.
+    db.close()
 
-    funktionen = anmeldung.einsatz.funktionen
-    hint = hint_for_field(field, [v for f in funktionen for v in (f.name, *f.alias_liste)])
+    hint = hint_for_field(field, [v for _, name, aliase in funktionen for v in (name, *aliase)])
     try:
-        result = await stt.transcribe(data, hint)
-    except AudioDecodeError:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Audioformat nicht lesbar") from None
-    except AudioTooLongError as exc:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from None
-    except Exception:
-        log.exception("Spracherkennung fehlgeschlagen")
-        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Spracherkennung nicht verfügbar – bitte tippen") from None
+        with request.app.state.erkennungen.belege(anmeldung_id):
+            data, result = await _lies_und_erkenne(stt, audio, hint, settings.stt_max_upload_bytes)
+    except WarteschlangeVoll:
+        # 503 statt 429: Das Handy behält bei Status ab 500 einen gesprochenen Inhalt und erkennt ihn später.
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE, "Zu viele Aufnahmen warten auf die Erkennung"
+        ) from None
 
     request.app.state.technik.merke_erkennung(result)
     log.info(
@@ -61,14 +60,14 @@ async def transcribe(
         field, result.audio_seconds, result.processing_seconds, result.queue_seconds, result.model,
     )
     if settings.stt_keep_audio:
-        _keep_audio(data, audio.content_type, field, anmeldung.funktion, aufnahme, result)
+        _keep_audio(data, audio.content_type, field, eigene_funktion, aufnahme, result)
 
     aufnahme_id = None
     if result.text:
         # Für die Einsatzablage; landet erst beim Absenden bei der Nachricht.
         ext = _EXT.get((audio.content_type or "").split(";")[0].strip().lower(), "bin")
         aufnahme_id = ablage.vormerken(
-            anmeldung.id, art="audio", feld=field, ext=ext, data=data, sende_id=sende_id,
+            anmeldung_id, art="audio", feld=field, ext=ext, data=data, sende_id=sende_id,
             meta={"text": result.text, "rohtext": result.raw_text, "modell": result.model,
                   "audio_sekunden": round(result.audio_seconds, 1)},
         )
@@ -77,7 +76,7 @@ async def transcribe(
     if field == "an" and result.text:
         vorschlaege = [
             FunktionVorschlag(**m.__dict__)
-            for m in match_funktion(result.text, [(f.id, f.name, f.alias_liste) for f in funktionen])
+            for m in match_funktion(result.text, funktionen)
         ]
     return TranscribeOut(
         text=result.text,
@@ -89,6 +88,25 @@ async def transcribe(
         vorschlaege=vorschlaege,
         aufnahme_id=aufnahme_id,
     )
+
+
+async def _lies_und_erkenne(
+    stt: SpeechToText, audio: UploadFile, hint: TranscribeHint, maximum: int
+) -> tuple[bytes, Transcript]:
+    data = await audio.read(maximum + 1)
+    if len(data) > maximum:
+        raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, "Aufnahme zu groß")
+    if not data:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Leere Aufnahme")
+    try:
+        return data, await stt.transcribe(data, hint)
+    except AudioDecodeError:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Audioformat nicht lesbar") from None
+    except AudioTooLongError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from None
+    except Exception:
+        log.exception("Spracherkennung fehlgeschlagen")
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Spracherkennung nicht verfügbar – bitte tippen") from None
 
 
 _EXT = {"audio/webm": "webm", "audio/mp4": "m4a", "audio/ogg": "ogg", "audio/wav": "wav", "audio/x-wav": "wav"}
