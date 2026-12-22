@@ -87,7 +87,7 @@ Reverse Proxy, den der Betreiber selbst wählt (Abschnitt 9, [betrieb.md](betrie
 | Modul | Verantwortung | Wichtige Dateien |
 |---|---|---|
 | `api/` | Ein-/Ausgabe: Request-Validierung, Rechteprüfung, Umwandlung in Schemas. **Keine Fachlogik.** | `deps.py` (Session aus Cookie, Rollen: `ElwAnmeldung`, `LeseAnmeldung`, `MeldeAnmeldung`, Prüfung des Zugangscodes), `auth.py`, `messages.py`, `speech.py`, `technik.py`, `uploads.py`, `ws.py`, `zugang.py` (Links und QR-Codes) |
-| `services/` | Fachlogik und Transaktionen | `auth_service.py` (Login, Sessions), `zugang_service.py` (Zugangscodes, Ersetzen, Fehlversuche), `message_service.py` (lfd. Nr., Audit, Anhänge), `ablage.py` (Einsatzablage im Dateisystem), `foto.py` (Fotos prüfen, neu kodieren, GPS in EXIF), `notifier.py` (WebSocket-Verteilung), `technik.py` (Zustand der Technik und Ampelstufen, Prüfung der Einsatzablage im Thread), `seed.py` (Standard-Funktionen) |
+| `services/` | Fachlogik und Transaktionen | `auth_service.py` (Login, Sessions), `zugang_service.py` (Zugangscodes, Ersetzen, Fehlversuche), `message_service.py` (lfd. Nr., Audit, Anhänge), `ablage.py` (Einsatzablage im Dateisystem), `foto.py` (Fotos prüfen, neu kodieren, GPS in EXIF), `notifier.py` (WebSocket-Verteilung), `technik.py` (Zustand der Technik und Ampelstufen, Prüfung der Einsatzablage im Thread), `erkennungen.py` (Plätze für wartende Erkennungen, 12 gesamt, 3 je Anmeldung), `seed.py` (Standard-Funktionen) |
 | `stt/` | Spracherkennung hinter einer Schnittstelle, unabhängig von Web und Datenbank | `base.py` (`SpeechToText`-Protokoll, `TranscribeHint`, `Transcript`, Fehler, `Faehigkeiten`), `engine.py` (Basisklasse `Engine`), `audio.py` (Audio-Dekodierung), `katalog.py` (Modelleinträge mit gepinnter Revision und SHA-256, Vorgabe `cohere-2-nano`), `laden.py` (Download mit Prüfsumme und Fortschritt, `meldi modell laden`), `fabrik.py` (`erzeuge(kennung, settings)`), `engines/` (eine Datei je Engine: `cohere.py`, `whisper.py`; schwere Bibliotheken nur dort und erst beim Laden), `vocabulary.py` (Prompts), `postprocess.py` (Filter, Empfänger-Zuordnung) |
 | `models/` | Datenbankmodelle | `einsatz.py`, `user.py`, `zugang.py`, `message.py`, `anhang.py`, `audit.py` |
 | `schemas/` | Pydantic-Modelle der API (Ein-/Ausgabe) | `auth.py`, `zugang.py`, `message.py`, `speech.py`, `technik.py` |
@@ -188,7 +188,10 @@ Handy                                   Backend                        STT-Worke
 ```
 
 Erkennungen laufen **nacheinander** in einem Worker-Thread: Auf der CPU bremsen sich parallele Läufe nur
-gegenseitig aus. Wartende Anfragen liegen in der Queue des Thread-Pools. Die Antwort enthält Rechen- und
+gegenseitig aus. Wartende Anfragen liegen in der Queue des Thread-Pools. Höchstens 12 sind offen, 3 je Anmeldung
+(`services/erkennungen.py`), weitere bekommen `503`: So behält das Handy den gesprochenen Inhalt und erkennt ihn später.
+Vor dem Warten gibt der Endpunkt seine DB-Verbindung zurück, und das Dekodieren bricht ab, sobald die Aufnahme länger als
+erlaubt ist. Die Antwort enthält Rechen- und
 Wartezeit, das UI zeigt sie an.
 
 ### 4.3 Nachricht senden und Live-Verteilung
@@ -338,8 +341,12 @@ erfasst und ändert nichts.
 
 Fehlercodes: `401` nicht angemeldet, `403` falsche Rolle bzw. Zugangscode ungültig, ersetzt oder für eine andere
 Ansicht (bewusst nicht `401`, das das Frontend als abgelaufene Sitzung behandelt), `429` mehr als 20 falsche Codes je
-Minute (für alle Absender zusammen, gültige Codes kommen weiter durch), `400` kein lesbares Foto, mehr als 5 Fotos, `413` Aufnahme bzw. Foto zu groß,
-`422` Validierung, `503` Spracherkennung nicht verfügbar (UI: „bitte tippen“).
+Minute (für alle Absender zusammen, gültige Codes kommen weiter durch), `400` kein lesbares Foto, mehr als 5 Fotos, `413` Aufnahme bzw. Foto zu groß oder Anfrage zu
+groß, `422` Validierung, `503` Spracherkennung nicht verfügbar (UI: „bitte tippen“) oder Warteschlange der Erkennung voll.
+
+Anfragen sind begrenzt, schon beim Lesen und damit auch ohne Anmeldung: 512 KB, für die beiden Uploads die größte erlaubte
+Datei plus 2 MB (mit den Vorgaben 12 MB). Die `413` dieser Grenze hat den englischen Text `Content Too Large`, die App
+erreicht sie nie, ihre eigenen Meldungen greifen vorher.
 
 ---
 

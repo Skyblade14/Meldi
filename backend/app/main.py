@@ -13,6 +13,7 @@ from app.config import Settings, get_settings
 from app.db import init_engine, new_session
 from app.migrations import upgrade_database
 from app.services import ablage, auth_service, message_service, seed, zugang_service
+from app.services.erkennungen import Erkennungen
 from app.services.notifier import Notifier
 from app.services.technik import Technik
 from app.services.zugang_service import Fehlversuche
@@ -20,6 +21,11 @@ from app.stt.base import SpeechToText
 from app.stt.fabrik import ModellNichtVerfuegbar, erzeuge
 
 log = logging.getLogger("meldi")
+
+# Grenzen für den Request-Body. Sie greifen schon beim Lesen, also auch ohne Anmeldung. Die größte zulässige
+# Nachricht hat rund 371 KB (alle Felder voll, jedes Zeichen als JSON-Escape).
+MAX_JSON_BYTES = 512 * 1024
+UPLOAD_RESERVE_BYTES = 2 * 1024 * 1024  # Multipart-Rahmen und Formularfelder neben der Datei
 
 
 def content_security_policy(host: str) -> str:
@@ -97,7 +103,14 @@ def create_app(settings: Settings | None = None, stt: SpeechToText | None = None
         yield
 
     # Keine API-Doku: Sie wäre ohne Anmeldung offen, und ihre Oberflächen laden Skripte von CDNs.
-    app = FastAPI(title="Meldi", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+    app = FastAPI(
+        title="Meldi",
+        lifespan=lifespan,
+        docs_url=None,
+        redoc_url=None,
+        openapi_url=None,
+        max_body_size=MAX_JSON_BYTES,
+    )
     app.state.technik = Technik()
     try:
         app.state.stt = stt if stt is not None else build_stt(settings)
@@ -107,6 +120,7 @@ def create_app(settings: Settings | None = None, stt: SpeechToText | None = None
         log.error("Sprachmodell nicht verfügbar, Spracheingabe aus: %s", exc)
     app.state.notifier = Notifier()
     app.state.fehlversuche = Fehlversuche()
+    app.state.erkennungen = Erkennungen()
 
     @app.middleware("http")
     async def security_headers(request: Request, call_next):
@@ -124,9 +138,10 @@ def create_app(settings: Settings | None = None, stt: SpeechToText | None = None
     app.include_router(auth.router)
     app.include_router(health.router)
     app.include_router(messages.router)
-    app.include_router(speech.router)
+    upload_grenze = max(settings.stt_max_upload_bytes, settings.max_foto_bytes) + UPLOAD_RESERVE_BYTES
+    app.include_router(speech.router, max_body_size=upload_grenze)
     app.include_router(technik.router)
-    app.include_router(uploads.router)
+    app.include_router(uploads.router, max_body_size=upload_grenze)
     app.include_router(ws.router)
     app.include_router(zugang.router)
 

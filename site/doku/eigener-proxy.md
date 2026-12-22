@@ -14,7 +14,8 @@ Meldi lauscht per HTTP auf `127.0.0.1:8000`. Der Proxy muss Folgendes leisten:
   öffnet nur für Seiten, deren Adresse zum Host-Header oder zur Adresse für Handys passt.
 - `X-Forwarded-Proto` (`https`) und `X-Forwarded-For` setzen.
 - WebSocket-Upgrades durchlassen, für den Live-Kanal unter `/api/ws`.
-- Uploads bis 12 MB annehmen. Aufnahmen und Fotos von den Handys brauchen das.
+- Uploads bis 12 MB annehmen. Aufnahmen und Fotos von den Handys brauchen das. Größeres am besten schon im Proxy
+  ablehnen, Meldi lehnt es selbst mit `413` ab.
 
 Ein Beispiel für nginx liegt unter [`deploy/beispiele/nginx.conf`](../../deploy/beispiele/nginx.conf). Traefik
 reicht Host-Header und Forwarded-Header in der Grundeinstellung ebenfalls weiter. Das Upload-Limit ist dort gesondert

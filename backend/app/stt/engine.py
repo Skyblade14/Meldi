@@ -67,7 +67,7 @@ class Engine:
     def transcribe_sync(self, audio: bytes | np.ndarray, hint: TranscribeHint, queued: float | None = None) -> Transcript:
         started = time.perf_counter()
         self.load()
-        samples = decode_audio(audio) if isinstance(audio, bytes) else audio
+        samples = decode_audio(audio, self._max_audio_seconds) if isinstance(audio, bytes) else audio
         audio_seconds = len(samples) / SAMPLE_RATE
         if audio_seconds > self._max_audio_seconds:
             raise AudioTooLongError(f"Aufnahme zu lang ({audio_seconds:.0f} s, max. {self._max_audio_seconds:.0f} s)")
