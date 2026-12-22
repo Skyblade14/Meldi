@@ -175,3 +175,7 @@ Kein bestehender Test wird geändert oder entfernt, `conftest.py` bleibt unberü
   aufnehmen: Kachel lesbar, Text ohne Foto geht durch, Technik-Ansicht im ELW bleibt erreichbar. Änderung danach zurücknehmen.
 
 ## Änderungen während der Umsetzung
+
+- **Foto-Kachel mit 507 sperrt nicht** (Nutzer, 22.12.2026): Anders als in Schritt 7 angenommen, sperrt `sperrGrund` bei
+  einem fehlerhaften Foto „Absenden“ und das Öffnen anderer Einträge. Nur bei Status 507 bleiben beide frei. „Absenden“ lädt
+  das Foto erneut hoch und zeigt „Nicht übermittelt: …“, ohne das Foto geht nichts raus. Andere Upload-Fehler sperren weiter.
