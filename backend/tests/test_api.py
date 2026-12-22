@@ -1,5 +1,6 @@
 from datetime import UTC, datetime, timedelta
 
+import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
@@ -493,3 +494,72 @@ def test_proxy_in_einem_konfigurierten_netz_wird_geglaubt_auch_mit_host_bits(app
         assert all(link.startswith("http://") for link in _elw_links(c, **kopf))
     with _wie_im_betrieb(app, "127.0.0.1", eigener) as c:  # Loopback gilt nur, wenn es in der Liste steht
         assert all(link.startswith("http://") for link in _elw_links(c, **kopf))
+
+
+# --- Steuerzeichen und leere Felder ---
+
+UMBRUECHE = ["\n", "\r\n", "\u2028", "\x85"]
+UMBRUCH_NAMEN = ["lf", "crlf", "u2028", "x85"]
+
+
+@pytest.mark.parametrize("umbruch", UMBRUECHE, ids=UMBRUCH_NAMEN)
+def test_umbruch_im_empfaenger_wird_als_leerzeichen_gespeichert(melder, umbruch):
+    zusatz = "Eingang ELW:      01.01.2020 00:00:00"
+    r = melder.post("/api/messages", json=nachricht(an=f"ELW{umbruch}{zusatz}"))
+    assert r.status_code == 201
+    assert r.json()["an"] == f"ELW {zusatz}"
+    assert melder.get("/api/messages").json()[0]["an"] == f"ELW {zusatz}"
+    with new_session() as db:
+        assert db.scalars(select(Nachricht)).one().an == f"ELW {zusatz}"
+
+
+@pytest.mark.parametrize("umbruch", UMBRUECHE, ids=UMBRUCH_NAMEN)
+def test_umbruch_in_name_und_funktion_wird_bei_der_anmeldung_einzeilig(app, umbruch):
+    with TestClient(app) as c:
+        r = c.post("/api/auth/login", json=login_daten(f"Neue{umbruch}Person", "melder", f"EA{umbruch}Brand"))
+        assert r.status_code == 200
+        me = c.get("/api/auth/me").json()
+    assert me["name"] == "Neue Person" and me["funktion"] == "EA Brand"
+
+
+@pytest.mark.parametrize(("name", "funktion"), [("\x01\x7f", "EA Brand"), ("A", "\x01\x7f")], ids=["name", "funktion"])
+def test_name_oder_funktion_nur_aus_steuerzeichen_ergibt_422(app, name, funktion):
+    with TestClient(app) as c:
+        assert c.post("/api/auth/login", json=login_daten(name, "melder", funktion)).status_code == 422
+        assert c.get("/api/auth/me").status_code == 401
+
+
+@pytest.mark.parametrize(
+    "felder",
+    [{"an": "   "}, {"inhalt": " \n "}, {"an": "\t"}, {"an": "\x01\x7f"}, {"inhalt": "\u2028"}],
+    ids=["an-leerzeichen", "inhalt-leerzeilen", "an-tabulator", "an-steuerzeichen", "inhalt-u2028"],
+)
+def test_leeres_feld_ergibt_422_und_verbraucht_keine_nummer(melder, felder):
+    assert melder.post("/api/messages", json=nachricht(**felder)).status_code == 422
+    assert melder.get("/api/messages").json() == []
+    r = melder.post("/api/messages", json=nachricht())
+    assert r.status_code == 201 and r.json()["lfd_nr"] == 1
+
+
+@pytest.mark.parametrize("an", [" ELW ", "ELW\n", "\x01ELW\x7f"], ids=["leerzeichen", "umbruch", "steuerzeichen"])
+def test_raender_von_empfaenger_und_inhalt_werden_entfernt(melder, an):
+    n = melder.post("/api/messages", json=nachricht(an=an, inhalt=" \n Lage stabil \n ")).json()
+    assert n["an"] == "ELW" and n["inhalt"] == "Lage stabil"
+    assert n["an_funktion_id"] is not None  # die bekannte Funktion bleibt verknüpft
+    with new_session() as db:
+        gespeichert = db.scalars(select(Nachricht)).one()
+        assert (gespeichert.an, gespeichert.inhalt) == ("ELW", "Lage stabil")
+
+
+@pytest.mark.parametrize(("feld", "grenze"), [("an", 120), ("inhalt", 5000)])
+def test_laengengrenze_gilt_nach_dem_entfernen_der_raender(melder, feld, grenze):
+    assert melder.post("/api/messages", json=nachricht(**{feld: "a" * (grenze + 1)})).status_code == 422
+    r = melder.post("/api/messages", json=nachricht(**{feld: f" {'a' * grenze} "}))
+    assert r.status_code == 201 and r.json()[feld] == "a" * grenze
+
+
+def test_tabulator_im_empfaenger_bleibt_erhalten(melder):
+    r = melder.post("/api/messages", json=nachricht(an="EA\tBrand"))
+    assert r.status_code == 201 and r.json()["an"] == "EA\tBrand"
+    with new_session() as db:
+        assert db.scalars(select(Nachricht)).one().an == "EA\tBrand"

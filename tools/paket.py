@@ -17,9 +17,11 @@ import json
 import os
 import re
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import tomllib
 import urllib.request
@@ -263,13 +265,62 @@ def _soll(bedingung: object, text: str) -> None:
         raise SystemExit(f"Rauchtest fehlgeschlagen: {text}")
 
 
-def _installiere(quelle: Path, ziel: Path, *argumente: str) -> None:
+def _installiere(quelle: Path, ziel: Path, *argumente: str, erwartet: int = 0) -> str:
+    """Ruft den Installer auf. Soll er scheitern (`erwartet`), kommt seine Ausgabe zum Prüfen zurück."""
     # /s mit äußerem Anführungszeichenpaar: Sonst zerlegt cmd.exe Pfade mit Leerzeichen.
     zusatz = " ".join(argumente)
     befehl = f'cmd.exe /d /s /c ""{quelle / "installieren.cmd"}" -Ziel "{ziel}" -Still {zusatz}"'
     umgebung = {k: v for k, v in os.environ.items() if k not in {"VIRTUAL_ENV", "UV_PYTHON"}}
-    ergebnis = subprocess.run(befehl, env=umgebung)
-    _soll(ergebnis.returncode == 0, f"Installer endete mit Code {ergebnis.returncode}")
+    ausgabe = subprocess.PIPE if erwartet else None
+    ergebnis = subprocess.run(befehl, env=umgebung, stdout=ausgabe, text=True, errors="replace")
+    if erwartet:
+        print(ergebnis.stdout, flush=True)
+    _soll(ergebnis.returncode == erwartet, f"Installer endete mit Code {ergebnis.returncode}, erwartet {erwartet}")
+    return ergebnis.stdout or ""
+
+
+def _lausche(port: int) -> socket.socket:
+    """Belegt den Port auf 127.0.0.1. Mit 0 wählt das System einen freien."""
+    lauscher = socket.socket()
+    lauscher.bind(("127.0.0.1", port))
+    lauscher.listen()
+    return lauscher
+
+
+def _pruefe_abbruch(quelle: Path, ziel: Path, grund: str, alt_version: str, neu_version: str) -> None:
+    ausgabe = _installiere(quelle, ziel, erwartet=1)
+    _soll(f"Meldi laeuft noch ({grund}" in ausgabe, f"Der Installer nennt nicht den Grund {grund!r}")
+    _soll((ziel / "aktiv" / "VERSION").read_text(encoding="utf-8").strip() == alt_version, "Trotz Abbruch umgestellt")
+    _soll(not (ziel / "versionen" / neu_version).exists(), "Trotz Abbruch wurde die neue Version angelegt")
+    _soll(not (ziel / "data" / "sicherung" / alt_version).exists(), "Trotz Abbruch wurde gesichert")
+
+
+def _pruefe_abbruch_vor_sicherung(neu: Path, ziel: Path, port: int, alt_version: str, neu_version: str) -> None:
+    """Meldi startet erst, während installiert wird: Die zweite Prüfung direkt vor der Sicherung muss greifen."""
+    ordner = ziel / "versionen" / neu_version
+    ende = threading.Event()
+    belegt: list[socket.socket] = []
+
+    def belege_nach_der_ersten_pruefung() -> None:
+        # Den Ordner der neuen Version legt der Installer erst nach der ersten Prüfung an.
+        while not ende.wait(0.05):
+            if ordner.exists():
+                belegt.append(_lausche(port))
+                return
+
+    waechter = threading.Thread(target=belege_nach_der_ersten_pruefung)
+    waechter.start()
+    try:
+        ausgabe = _installiere(neu, ziel, erwartet=1)
+    finally:
+        ende.set()
+        waechter.join()
+        for lauscher in belegt:
+            lauscher.close()
+    _soll(f"Meldi laeuft noch (Port {port} belegt" in ausgabe, "Die zweite Prüfung nennt nicht den belegten Port")
+    _soll((ziel / "aktiv" / "VERSION").read_text(encoding="utf-8").strip() == alt_version, "Trotz Abbruch umgestellt")
+    _soll(not (ziel / "data" / "sicherung" / alt_version).exists(), "Trotz Abbruch wurde gesichert")
+    _soll(not (ordner / ".installiert").exists(), "Die abgebrochene Version gilt als installiert")
 
 
 def _pruefe_laufende_app(ziel: Path) -> None:
@@ -339,11 +390,37 @@ def rauchtest(zip_datei: Path) -> None:
     (einsatz / "vorlaeufig" / "nie-abgesendet.bin").write_bytes(b"x")
 
     einstellungen = ziel / "data" / "einstellungen.json"
-    einstellungen_inhalt = json.dumps({"adresse": "https://meldi.beispiel.org"})
+    lauscher = _lausche(0)  # steht für ein Meldi auf einem anderen Port als 8000
+    port = lauscher.getsockname()[1]
+    einstellungen_inhalt = json.dumps({"adresse": "https://meldi.beispiel.org", "port": port})
     einstellungen.write_text(einstellungen_inhalt, encoding="utf-8")
 
+    print("\n=== Update bei belegtem Port ===", flush=True)
+    with lauscher:
+        _pruefe_abbruch(neu, ziel, f"Port {port} belegt", alt_version, version)
+
+    print("\n=== Update bei laufendem Prozess ===", flush=True)
+    python = ziel / "aktiv" / "backend" / ".venv" / "Scripts" / "python.exe"
+    # input() wartet, bis stdin geschlossen wird; am Ende des Blocks wartet Popen auf den Prozess.
+    with subprocess.Popen([str(python), "-c", "input()"], stdin=subprocess.PIPE) as laufend:
+        _pruefe_abbruch(neu, ziel, "python", alt_version, version)
+        _soll(laufend.poll() is None, "Der wartende Prozess ist schon beendet")
+        laufend.communicate(b"\n")
+
+    print("\n=== Meldi startet während des Updates ===", flush=True)
+    _pruefe_abbruch_vor_sicherung(neu, ziel, port, alt_version, version)
+
     print("\n=== Update ===", flush=True)
-    _installiere(neu, ziel)
+    # Ein fremdes Programm auf 8000 darf nicht blockieren, wenn Meldi anders eingestellt ist.
+    try:
+        fremd = _lausche(8000)
+    except OSError:
+        fremd = None  # schon belegt, das genügt
+    try:
+        _installiere(neu, ziel)
+    finally:
+        if fremd:
+            fremd.close()
     _soll(aktive() == version, "Die neue Version ist nicht aktiv")
     _soll(
         einstellungen.exists() and einstellungen.read_text(encoding="utf-8") == einstellungen_inhalt,

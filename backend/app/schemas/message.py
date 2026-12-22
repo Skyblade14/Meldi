@@ -4,6 +4,7 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, computed_field
 
 from app.models import Anhangart, Eingabeart, Status
 from app.models.message import ist_nachgereicht
+from app.schemas.felder import An, Inhalt
 
 
 # Gilt für die Nachricht und für Uploads desselben Formulars
@@ -21,8 +22,8 @@ class FeldEingabe(BaseModel):
 
 
 class NachrichtCreate(BaseModel):
-    an: str = Field(min_length=1, max_length=120)
-    inhalt: str = Field(min_length=1, max_length=5000)
+    an: An
+    inhalt: Inhalt
     erfasst_at: AwareDatetime | None = None  # Handy-Uhr, nur informativ
     abgesendet_at: AwareDatetime | None = None  # Handy-Uhr beim Tipp auf Absenden
     uhr_handy: AwareDatetime | None = None  # Handy-Uhr beim Versand, daraus folgt die Abweichung zur Serverzeit

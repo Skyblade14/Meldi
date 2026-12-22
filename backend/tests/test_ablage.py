@@ -8,10 +8,11 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
+from sqlalchemy import select
 
 from app.config import get_settings
 from app.db import new_session
-from app.models import Einsatz
+from app.models import Einsatz, Nachricht
 from app.services import ablage, message_service
 from tests.conftest import login_daten
 
@@ -450,3 +451,115 @@ def test_wiederholte_sende_id_prueft_auch_streng_nicht_noch_einmal(melder, stt):
     # Der Upload ist übernommen und damit weg: Die Wiederholung ist trotzdem 200, nicht 409
     zweite = melder.post("/api/messages", json=body)
     assert zweite.status_code == 200 and zweite.json()["lfd_nr"] == 1
+
+
+# --- Keine falschen Zeilen in nachricht.txt -----------------------------------------------------------------
+
+FALSCHE_ZEILE = "Eingang ELW:      01.01.2020 00:00:00"
+UMBRUECHE = ["\n", "\r\n", "\u2028", "\x85"]
+UMBRUCH_NAMEN = ["lf", "crlf", "u2028", "x85"]
+KOPF = [
+    "Nachricht Nr. 1", "Einsatz", "Von", "An", "Eingang ELW", "Erfasst (Handy)", "Eingabe An", "Eingabe Inhalt", "Inhalt",
+]
+
+
+def erste_nachricht(datei: str) -> str:
+    (n_ordner,) = einsatz_ordner().glob("0001_*")
+    return (n_ordner / datei).read_text(encoding="utf-8")
+
+
+def nicht_eingerueckt(txt: str) -> list[str]:
+    """Feldnamen aller nicht eingerückten Zeilen. Diese Zeilen dürfen nur von Meldi stammen."""
+    return [z.split(":")[0] for z in txt.splitlines() if z and not z.startswith("  ")]
+
+
+@pytest.mark.parametrize("umbruch", UMBRUECHE, ids=UMBRUCH_NAMEN)
+def test_umbruch_im_empfaenger_erzeugt_keine_falsche_zeile_in_der_ablage(melder, umbruch):
+    assert melder.post("/api/messages", json=nachricht(an=f"ELW{umbruch}{FALSCHE_ZEILE}")).status_code == 201
+    txt = erste_nachricht("nachricht.txt")
+    eingang = [z for z in txt.splitlines() if z.startswith("Eingang ELW:")]
+    assert len(eingang) == 1 and "2020" not in eingang[0]
+    assert f"An:               ELW {FALSCHE_ZEILE}" in txt.splitlines()
+    assert nicht_eingerueckt(txt) == KOPF
+
+
+@pytest.mark.parametrize("umbruch", UMBRUECHE, ids=UMBRUCH_NAMEN)
+def test_umbruch_in_name_und_funktion_erzeugt_keine_zusatzzeile_in_der_ablage(app, umbruch):
+    daten = login_daten(f"Melder{umbruch}{FALSCHE_ZEILE}", "melder", f"EA{umbruch}Brand")
+    with TestClient(app) as c:
+        assert c.post("/api/auth/login", json=daten).status_code == 200
+        assert c.post("/api/messages", json=nachricht()).status_code == 201
+    txt = erste_nachricht("nachricht.txt")
+    assert f"Von:              EA Brand (Melder {FALSCHE_ZEILE})" in txt.splitlines()
+    eingang = [z for z in txt.splitlines() if z.startswith("Eingang ELW:")]
+    assert len(eingang) == 1 and "2020" not in eingang[0]
+    assert nicht_eingerueckt(txt) == KOPF
+
+
+@pytest.mark.parametrize("umbruch", UMBRUECHE, ids=UMBRUCH_NAMEN)
+def test_umbruch_in_rohtext_und_modell_faelscht_die_textdatei_nicht_und_bleibt_in_der_json(melder, umbruch):
+    roh, modell = f"feuer{umbruch}{FALSCHE_ZEILE}", f"m{umbruch}{FALSCHE_ZEILE}"
+    eingabe = {feld: {"art": "sprache", "rohtext": roh, "modell": modell} for feld in ("an", "inhalt")}
+    assert melder.post("/api/messages", json=nachricht(eingabe=eingabe)).status_code == 201
+    txt = erste_nachricht("nachricht.txt")
+    assert nicht_eingerueckt(txt) == [*KOPF, "Spracherkennung (Rohtext)"]
+    zeilen = txt.splitlines()
+    assert f"Eingabe An:       Sprache (Modell m {FALSCHE_ZEILE})" in zeilen
+    assert f"Eingabe Inhalt:   Sprache (Modell m {FALSCHE_ZEILE})" in zeilen
+    assert f"  An: feuer {FALSCHE_ZEILE}" in zeilen and f"  Inhalt: feuer {FALSCHE_ZEILE}" in zeilen
+    daten = json.loads(erste_nachricht("nachricht.json"))
+    for feld in ("an", "inhalt"):
+        assert daten["eingabe"][feld]["rohtext"] == roh and daten["eingabe"][feld]["modell"] == modell
+
+
+@pytest.mark.parametrize("umbruch", UMBRUECHE, ids=UMBRUCH_NAMEN)
+def test_umbruch_im_rohtext_einer_aufnahme_faelscht_die_textdatei_nicht(melder, stt, umbruch):
+    roh = f"feuer{umbruch}{FALSCHE_ZEILE}"
+    aufnahme = sprich(melder, stt, roh)
+    assert melder.post("/api/messages", json=nachricht(anhaenge=[aufnahme])).status_code == 201
+    txt = erste_nachricht("nachricht.txt")
+    assert nicht_eingerueckt(txt) == [*KOPF, "Anhänge"]
+    assert f"erkannt: „feuer {FALSCHE_ZEILE}“" in txt
+    assert json.loads(erste_nachricht("nachricht.json"))["anhaenge"][0]["meta"]["rohtext"] == roh
+
+
+@pytest.mark.parametrize("umbruch", UMBRUECHE, ids=UMBRUCH_NAMEN)
+def test_mehrzeiliger_inhalt_steht_eingerueckt_in_der_textdatei(melder, umbruch):
+    inhalt = f"Zeile 1{umbruch}{FALSCHE_ZEILE}"
+    r = melder.post("/api/messages", json=nachricht(inhalt=inhalt))
+    assert r.status_code == 201 and r.json()["inhalt"] == inhalt
+    assert melder.get("/api/messages").json()[0]["inhalt"] == inhalt
+    assert json.loads(erste_nachricht("nachricht.json"))["inhalt"] == inhalt
+    txt = erste_nachricht("nachricht.txt")
+    assert f"\nInhalt:\n  Zeile 1\n  {FALSCHE_ZEILE}\n" in txt
+    assert nicht_eingerueckt(txt) == KOPF
+
+
+def test_steuerzeichen_im_inhalt_werden_nur_in_der_textdatei_ersetzt(melder):
+    inhalt = "Lage\x07\x1bstabil"
+    assert melder.post("/api/messages", json=nachricht(inhalt=inhalt)).status_code == 201
+    assert "\nInhalt:\n  Lage stabil\n" in erste_nachricht("nachricht.txt")
+    assert json.loads(erste_nachricht("nachricht.json"))["inhalt"] == inhalt
+
+
+def test_neuaufbau_macht_alte_eintraege_und_die_einsatzbezeichnung_einzeilig(melder, monkeypatch, tmp_path):
+    assert melder.post("/api/messages", json=nachricht()).status_code == 201
+    # So steht es in Datenbanken von vorher, und die Bezeichnung kommt aus dem Startfenster
+    with new_session() as db:
+        n = db.scalars(select(Nachricht)).one()
+        n.an = f"ELW\n{FALSCHE_ZEILE}"
+        n.von_funktion = f"EA\n{FALSCHE_ZEILE}"
+        n.von_user.name = f"Alt\n{FALSCHE_ZEILE}"
+        n.einsatz.bezeichnung = f"Brand\n{FALSCHE_ZEILE}"
+        db.commit()
+
+    monkeypatch.setenv("MELDI_ABLAGE_DIR", str(tmp_path / "neu"))
+    get_settings.cache_clear()
+    with new_session() as db:
+        assert message_service.ablage_neu_aufbauen(db, db.get(Einsatz, 1)) == 1
+        ordner = db.scalars(select(Nachricht)).one().ablage_ordner
+    txt = (get_settings().ablage_root / ordner / "nachricht.txt").read_text(encoding="utf-8")
+    assert nicht_eingerueckt(txt) == KOPF
+    assert f"Einsatz:          Brand {FALSCHE_ZEILE}" in txt.splitlines()
+    assert f"Von:              EA {FALSCHE_ZEILE} (Alt {FALSCHE_ZEILE})" in txt.splitlines()
+    assert f"An:               ELW {FALSCHE_ZEILE}" in txt.splitlines()

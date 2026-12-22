@@ -10,7 +10,8 @@ HTTPS gibt es auf den Handys kein Mikrofon, und die Sitzung kommt nicht zustande
 Meldi lauscht per HTTP auf `127.0.0.1:8000`. Der Proxy muss Folgendes leisten:
 
 - TLS übernehmen und die Verbindung zu den Handys verschlüsseln.
-- Den Host-Header unverändert an Meldi weitergeben. Die Sicherheitsrichtlinie (CSP) baut darauf auf.
+- Den Host-Header unverändert an Meldi weitergeben. Die Sicherheitsrichtlinie (CSP) baut darauf auf, und der Live-Kanal
+  öffnet nur für Seiten, deren Adresse zum Host-Header oder zur Adresse für Handys passt.
 - `X-Forwarded-Proto` (`https`) und `X-Forwarded-For` setzen.
 - WebSocket-Upgrades durchlassen, für den Live-Kanal unter `/api/ws`.
 - Uploads bis 12 MB annehmen. Aufnahmen und Fotos von den Handys brauchen das. Größeres am besten schon im Proxy

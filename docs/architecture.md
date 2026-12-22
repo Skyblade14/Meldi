@@ -310,7 +310,7 @@ nur in IndexedDB (`melder/puffer.ts`, Datenbank `meldi-melder`, Klartext):
 
 ## 5. Schnittstellen (HTTP-API)
 
-Alle Endpunkte unter `/api`. OpenAPI-Dokumentation: `/api/docs`. Authentifizierung über das Session-Cookie.
+Alle Endpunkte unter `/api`. Authentifizierung über das Session-Cookie.
 
 | Methode & Pfad | Rolle | Zweck |
 |---|---|---|
@@ -451,7 +451,7 @@ ELW-Rechner ist noch keines der Modelle gemessen.
 | Offline | `MELDI_STT_LOCAL_FILES_ONLY=true`, `HF_HUB_OFFLINE=1` (setzt das Startfenster für den Serverprozess, `starter/prozesse.py`). Einzige Ausnahme ist der Modell-Download (E17), nur auf Klick im Startfenster. |
 | Netz | uvicorn nur auf `127.0.0.1` (einstellbar in `einstellungen.json`). Meldi spricht nur HTTP, TLS endet am Reverse Proxy des Betreibers (`site/doku/eigener-proxy.md`). Proxy-Header (`X-Forwarded-*`) gelten nur von `proxy_adressen`. Die QR-Links nehmen die Adresse für Handys aus dem Startfenster (`MELDI_ADRESSE`). Meldi hält kein Zertifikat und keinen Token. Der echte Name steht in keiner versionierten Datei (`tools/leak_check.py`). |
 | Anmeldung | **Zugang per QR-Code** je Einsatz und Rolle (4.1), serverseitig in `zugang_service` geprüft, auch für `GET /auth/funktionen`. Codes stehen nie im Log, in der Ablage oder im Browser-Speicher und nach dem Laden nicht mehr in der Adressleiste. Fehlversuche werden gezählt und geloggt. Das ELW sieht unter „Angemeldet“, wer im System ist, und kann jeden Code ersetzen. Namen sind weiter nicht geprüft. |
-| Session | Zufallstoken (256 bit) im Cookie `HttpOnly; Secure; SameSite=Strict`; in der DB nur SHA-256; Abmelden beendet serverseitig. |
+| Session | Zufallstoken (256 bit) im Cookie `HttpOnly; Secure; SameSite=Strict`; in der DB nur SHA-256; Abmelden beendet serverseitig. Den Live-Kanal öffnet der Server nur, wenn der `Origin` zum Host-Header oder zur Adresse für Handys passt (oder fehlt, also kein Browser verbindet): `SameSite` trennt Dienste derselben Domain nicht. |
 | Rechte | Die Rolle folgt aus dem Code. Serverseitig je Endpunkt (`ElwAnmeldung`, `LeseAnmeldung`, `MeldeAnmeldung` in `api/deps.py`); WebSocket prüft Rolle beim Verbindungsaufbau. Melder sehen nur eigene Nachrichten der aktuellen Anmeldung. |
 | Privathandys | `Cache-Control: no-store` für die API; localStorage und sessionStorage bleiben ungenutzt. Nur die Melder-Seite hält im Klartext in IndexedDB, was noch nicht übermittelt ist, und die eigene Anmeldung (Name, Funktion, Funktionsliste), nie den Zugangscode (4.4). Gelöscht wird nach Bestätigung durch den ELW, beim Abmelden, bei anderem Einsatz und nach 48 h. Schutz bietet die Bildschirmsperre des Handys. Die Beobachter-Ansicht zeigt **alle** Nachrichten des Einsatzes auf einem Privathandy: Rolle nur gezielt vergeben, Filter und Liste liegen nur im Speicher, Abmelden leert die Ansicht. |
 | Fotos | Vom Handy direkt hochgeladen (Kamera über `<input capture>`). Die App hält ein Foto nur im Offline-Puffer (4.4), bis der ELW es bestätigt hat; ob die Kamera-App zusätzlich in die Galerie speichert, hängt vom Gerät ab (vor dem Einsatz prüfen). Der Server dekodiert und speichert sie neu als JPEG; nur GPS und Aufnahmezeit bleiben als EXIF erhalten. Ablage wie Audio (8.6). |
@@ -523,12 +523,14 @@ zusätzlich zur Datenbank als Ordner abgelegt (`services/ablage.py`):
 <MELDI_ABLAGE_DIR>/2026-11-07_1432_Übung_E3/
   einsatz.json
   0007_EA-Brand/
-    nachricht.txt      zum Lesen: Nr., Von, An, Zeiten, Inhalt, Rohtext, Anhänge
+    nachricht.txt      zum Lesen: Nr., Von, An, Zeiten, Inhalt (eingerückt), Rohtext, Anhänge
     nachricht.json     vollständig, inkl. SHA-256 der Anhänge
     protokoll.jsonl    Audit, append-only (eine Zeile je Ereignis)
     an_1.webm  inhalt_1.webm  inhalt_2.webm  foto_1.jpg
 ```
 
+- **Keine falschen Zeilen:** Nicht eingerückte Zeilen in `nachricht.txt` stammen immer von Meldi. Der Inhalt steht
+  eingerückt, alle anderen Werte von außen einzeilig. `nachricht.json` und `protokoll.jsonl` bleiben unverändert.
 - **NAS:** Im Betrieb ist die Wurzel der Ordner, den das Startfenster festlegt (mit Kennungsdatei
   `meldi-einsatz.json`). Bewusst ohne Puffer: Die Ablage liegt neben dem Rechner, fällt sie aus, schlägt das Absenden
   fehl.

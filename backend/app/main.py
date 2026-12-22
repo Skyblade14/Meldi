@@ -102,11 +102,13 @@ def create_app(settings: Settings | None = None, stt: SpeechToText | None = None
             asyncio.get_running_loop().run_in_executor(None, _load_stt, app.state.stt, app.state.technik)
         yield
 
+    # Keine API-Doku: Sie wäre ohne Anmeldung offen, und ihre Oberflächen laden Skripte von CDNs.
     app = FastAPI(
         title="Meldi",
         lifespan=lifespan,
-        docs_url="/api/docs",
-        openapi_url="/api/openapi.json",
+        docs_url=None,
+        redoc_url=None,
+        openapi_url=None,
         max_body_size=MAX_JSON_BYTES,
     )
     app.state.technik = Technik()

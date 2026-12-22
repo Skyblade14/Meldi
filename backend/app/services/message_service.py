@@ -104,7 +104,7 @@ def create_nachricht(db: Session, anmeldung: Anmeldung, data: NachrichtCreate) -
     try:
         einsatz = anmeldung.einsatz
         an_funktion = db.scalars(
-            select(Funktion).where(Funktion.einsatz_id == einsatz.id, Funktion.name == data.an.strip())
+            select(Funktion).where(Funktion.einsatz_id == einsatz.id, Funktion.name == data.an)
         ).first()
         eingang_at = utcnow()
         nachricht = Nachricht(
@@ -113,9 +113,9 @@ def create_nachricht(db: Session, anmeldung: Anmeldung, data: NachrichtCreate) -
             von_funktion=anmeldung.funktion,
             von_user_id=anmeldung.user_id,
             anmeldung_id=anmeldung.id,
-            an=data.an.strip(),
+            an=data.an,
             an_funktion_id=an_funktion.id if an_funktion else None,
-            inhalt=data.inhalt.strip(),
+            inhalt=data.inhalt,
             erfasst_at=data.erfasst_at.astimezone(UTC) if data.erfasst_at else None,
             eingang_at=eingang_at,
             abgesendet_at=data.abgesendet_at.astimezone(UTC) if data.abgesendet_at else None,

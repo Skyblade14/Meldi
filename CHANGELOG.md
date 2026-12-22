@@ -5,6 +5,10 @@ Abschnitt mit Version und Datum.
 
 ## Unveröffentlicht
 
+- Härtungen: Zeilenumbrüche in Name, Funktion, Empfänger oder Rohtext erzeugen keine falschen Zeilen mehr in
+  `nachricht.txt`, der Inhalt steht dort eingerückt. Nachrichten nur aus Leerzeichen werden abgelehnt. Die API-Doku
+  (`/api/docs`) ist abgeschaltet. Den Live-Kanal öffnen nur Seiten von Meldi selbst: Ein Reverse Proxy muss den
+  Host-Header unverändert weitergeben. Der Installer erkennt ein laufendes Meldi auch auf einem anderen Port.
 - Ein einzelnes Gerät kann den Server nicht mehr lahmlegen: Auf die Spracherkennung warten höchstens 12 Aufnahmen,
   3 je Anmeldung. Weitere werden abgelehnt, ein gesprochener Inhalt bleibt auf dem Handy und wird später erkannt. Zu
   lange Aufnahmen werden schon beim Einlesen abgebrochen. Zu große Anfragen lehnt der Server ab, bevor er sie ganz

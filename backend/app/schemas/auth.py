@@ -4,9 +4,8 @@ from typing import Annotated
 from pydantic import BaseModel, StringConstraints, model_validator
 
 from app.models import Rolle
+from app.schemas.felder import FunktionName, Name
 
-Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
-FunktionName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
 Code = Annotated[str, StringConstraints(min_length=1, max_length=64)]
 
 

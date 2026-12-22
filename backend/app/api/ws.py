@@ -1,13 +1,23 @@
+import logging
+
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect, status
 
-from app.api.deps import LESE_ROLLEN, websocket_anmeldung
+from app.api.deps import LESE_ROLLEN, eigene_herkunft, websocket_anmeldung
 from app.db import new_session
 
 router = APIRouter()
+log = logging.getLogger("meldi")
 
 
 @router.websocket("/api/ws/elw")
 async def elw_feed(ws: WebSocket) -> None:
+    if not eigene_herkunft(ws):
+        # %r: Die Header kommen von außen und dürfen keine zweite Logzeile vortäuschen.
+        log.warning(
+            "Live-Kanal abgelehnt: Origin %r passt nicht zu Host %r", ws.headers.get("origin"), ws.headers.get("host")
+        )
+        await ws.close(code=status.WS_1008_POLICY_VIOLATION)
+        return
     with new_session() as db:
         anmeldung = websocket_anmeldung(ws, db)
         erlaubt = anmeldung is not None and anmeldung.rolle in LESE_ROLLEN
