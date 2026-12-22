@@ -123,6 +123,10 @@ Hinweis. Es fragt alle 15 s ab, „Jetzt prüfen“ fragt sofort und prüft die 
 
 Grau bedeutet: Der Server antwortet nicht, das Panel zeigt die letzten Werte.
 
+**Anhänge haben Grenzen:** Unter 1 GB freiem Platz auf dem ELW-Rechner nimmt Meldi keine Fotos und Aufnahmen mehr an
+(„Speicher im ELW voll“), Textnachrichten gehen weiter. Je Anmeldung sind höchstens 500 MB und 300 noch nicht abgesendete
+Anhänge offen („Zu viele Anhänge offen“). Abgelehntes bleibt auf dem Handy und geht später raus.
+
 - **Spracherkennung gelb („lädt“):** Nach dem Start dauert das Laden des Modells etwas. Bis dahin tippen die Melder.
   Bleibt es gelb, im Startfenster nachsehen.
 - **Spracherkennung rot:** Die Melder müssen tippen, Absenden und Anzeigen laufen weiter. Beim Ladefehler steht im
@@ -161,6 +165,9 @@ den Code als Text. Nach „Code ersetzen“ gilt ein Ausdruck nicht mehr.
 - **Code ersetzen:** In der ELW-Ansicht unter „Zugang“ je Rolle. Alle Geräte, die mit dem alten Code angemeldet sind,
   sind sofort abgemeldet und brauchen den neuen. Die eigene Anmeldung bleibt. Anlass: ein Code ist in falsche Hände
   geraten, oder unter „Angemeldet“ steht jemand, der nicht dazugehört.
+- **Störendes Gerät füllt den Speicher** (Meldungen „Speicher im ELW voll“, unter „Technik“ Rot beim Rechner): Den
+  Melder-Code ersetzen. Das meldet alle Melder ab und löscht sofort ihre nicht abgesendeten Uploads. Danach nur den neuen
+  QR-Code zeigen.
 - **Falsche Codes** stehen im Server-Log (`data\logs\server.log`), ohne den Code selbst. Nach mehr als 20 in einer Minute
   weist der Server weitere falsche Codes eine Minute lang ab und vermerkt das als Warnung.
 

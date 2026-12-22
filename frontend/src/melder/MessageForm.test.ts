@@ -188,6 +188,20 @@ describe("Fehler beim Absenden", () => {
     expect(wert(w, "#inhalt")).toBe("Wichtig");
   });
 
+  it("sagt bei vollem Speicher (507), was der Melder tun kann, und behält den Text", async () => {
+    vi.mocked(api.sende).mockRejectedValue(new ApiError(507, "Speicher im ELW voll"));
+    const w = await formular();
+    await w.get("#an").setValue("ELW");
+    await w.get("#inhalt").setValue("Wichtig");
+    await w.get("form").trigger("submit");
+    await flushPromises();
+    expect(w.get("p.fehler").text()).toBe(
+      "Nicht übermittelt: Speicher im ELW voll. Bitte erst andere offene Nachrichten senden, es später erneut " +
+        "versuchen oder nur den Text ohne Anhänge senden.",
+    );
+    expect(wert(w, "#inhalt")).toBe("Wichtig");
+  });
+
   it("sendet beim Wiederholen dieselbe Sende-ID", async () => {
     vi.mocked(api.sende).mockRejectedValueOnce(new ApiError(503, "NAS weg"));
     const w = await formular();
@@ -1014,6 +1028,26 @@ describe("Uploads und Absenden gehören zusammen", () => {
     expect(w.get(".ok").text()).toContain("übermittelt");
     expect(w.get(".ok").text()).not.toContain("nicht angekommen");
     expect(w.find(".ok .fehler").exists()).toBe(false);
+  });
+
+  it("sperrt bei einem Foto mit 507 nicht, und ein nachträglich hochgeladenes verliert seinen Fehler", async () => {
+    vi.mocked(bereiteFotoVor).mockResolvedValue({ blob: blob("jpeg") });
+    vi.mocked(api.ladeFotoHoch)
+      .mockRejectedValueOnce(new ApiError(507, "Speicher im ELW voll"))
+      .mockResolvedValueOnce({ foto_id: "f1", breite: 1, hoehe: 1 });
+    vi.mocked(api.sende).mockRejectedValueOnce(new ApiError(503, "NAS weg"));
+    const w = await formular();
+    await w.get("#an").setValue("ELW");
+    await w.get("#inhalt").setValue("Mit Foto");
+    await waehleFoto(w);
+    const kachel = w.get("[data-testid=foto-kachel]");
+    expect(kachel.text()).toContain("Speicher im ELW voll");
+    expect(absenden(w).attributes("disabled")).toBeUndefined();
+    await w.get("form").trigger("submit");
+    await flushPromises();
+    expect(w.get("p.fehler").text()).toContain("NAS weg");
+    expect(kachel.text()).not.toContain("Speicher im ELW voll");
+    expect(kachel.findAll("button").map((b) => b.text())).not.toContain("erneut");
   });
 
   it("übernimmt neue Upload-IDs auch nach einem Fehler: Ein erneutes Absenden lädt das Foto nicht noch einmal hoch", async () => {

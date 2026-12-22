@@ -81,7 +81,9 @@ async function klick() {
           ? "Keine Verbindung zum ELW. Aufnahme gespeichert, wird später erkannt"
           : status === 401
             ? "Anmeldung abgelaufen. Aufnahme gespeichert, wird nach der Anmeldung erkannt"
-            : "Spracherkennung im ELW nicht verfügbar. Aufnahme gespeichert, wird später erkannt";
+            : status === 507
+              ? `${(e as ApiError).message}. Aufnahme gespeichert, wird später erkannt`
+              : "Spracherkennung im ELW nicht verfügbar. Aufnahme gespeichert, wird später erkannt";
     } else if (status === 0) fehler.value = "Keine Verbindung zum ELW. Empfänger bitte wählen oder tippen";
     else if (status === 401) fehler.value = "Anmeldung war abgelaufen – bitte nochmal sprechen";
     else fehler.value = e instanceof Error ? e.message : "Fehler bei der Erkennung";

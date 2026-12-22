@@ -48,5 +48,10 @@ def upload_foto(
         meta["gps"] = {"lat": gps.lat, "lon": gps.lon}
     if aufgenommen_at:
         meta["aufgenommen_at"] = aufgenommen_at.isoformat()
-    foto_id = ablage.vormerken(anmeldung.id, art="foto", feld=None, ext="jpg", data=f.data, meta=meta, sende_id=sende_id)
+    try:
+        foto_id = ablage.vormerken(
+            anmeldung.id, art="foto", feld=None, ext="jpg", data=f.data, meta=meta, sende_id=sende_id
+        )
+    except ablage.SpeicherVoll as exc:
+        raise HTTPException(status.HTTP_507_INSUFFICIENT_STORAGE, str(exc)) from None
     return FotoOut(foto_id=foto_id, breite=f.breite, hoehe=f.hoehe)

@@ -563,3 +563,92 @@ def test_neuaufbau_macht_alte_eintraege_und_die_einsatzbezeichnung_einzeilig(mel
     assert f"Einsatz:          Brand {FALSCHE_ZEILE}" in txt.splitlines()
     assert f"Von:              EA {FALSCHE_ZEILE} (Alt {FALSCHE_ZEILE})" in txt.splitlines()
     assert f"An:               ELW {FALSCHE_ZEILE}" in txt.splitlines()
+
+
+# --- Grenzen für vorläufige Uploads ---------------------------------------------------------------------------
+
+
+def lege_vor(data: bytes = b"x" * 10, anmeldung: int = 1) -> str:
+    return ablage.vormerken(anmeldung, art="audio", feld="inhalt", ext="webm", data=data, meta={})
+
+
+def meldung(groesse: int, anmeldung: int = 1) -> str | None:
+    try:
+        ablage.pruefe_platz(anmeldung, groesse)
+    except ablage.SpeicherVoll as exc:
+        return str(exc)
+    return None
+
+
+def freier_platz(monkeypatch, frei: int) -> list[Path]:
+    """Ersetzt die Messung und merkt sich, an welchem Ordner gemessen wurde."""
+    gemessen: list[Path] = []
+
+    def messen(pfad: Path) -> tuple[int, int]:
+        gemessen.append(pfad)
+        if not pfad.exists():
+            raise FileNotFoundError(pfad)
+        return frei, 500 * 1024**3
+
+    monkeypatch.setattr(ablage, "freier_platz", messen)
+    return gemessen
+
+
+def test_bytegrenze_zaehlt_alle_dateien_der_anmeldung(app, monkeypatch):
+    lege_vor()
+    belegt = sum(p.stat().st_size for p in (get_settings().vorlaeufig_dir / "1").iterdir())
+    monkeypatch.setattr(ablage, "MAX_BYTES_JE_ANMELDUNG", belegt + 5)
+    assert meldung(5) is None
+    assert meldung(6) == "Zu viele Anhänge offen"
+    assert meldung(belegt + 5, anmeldung=2) is None  # die Grenze gilt je Anmeldung
+    assert meldung(belegt + 6, anmeldung=2) == "Zu viele Anhänge offen"
+
+
+def test_anzahlgrenze_zaehlt_uploads_nicht_dateien(app, monkeypatch):
+    lege_vor()
+    monkeypatch.setattr(ablage, "MAX_UPLOADS_JE_ANMELDUNG", 2)
+    assert meldung(1) is None
+    lege_vor()
+    assert meldung(1) == "Zu viele Anhänge offen"
+
+
+def test_freier_platz_wird_am_naechsten_vorhandenen_ordner_gemessen(app, monkeypatch):
+    gemessen = freier_platz(monkeypatch, ablage.MIN_FREI_BYTES + 10)
+    assert meldung(10) is None
+    assert meldung(11) == "Speicher im ELW voll"
+    assert gemessen[-1].exists()
+    assert gemessen[-1] in (get_settings().vorlaeufig_dir / "1").parents
+
+
+@pytest.mark.parametrize("fehler", [PermissionError, OSError])
+def test_unbekannter_freier_platz_lehnt_nicht_ab(app, monkeypatch, fehler):
+    def messen(_pfad):
+        raise fehler("nicht lesbar")
+
+    monkeypatch.setattr(ablage, "freier_platz", messen)
+    assert meldung(10) is None
+
+
+@pytest.mark.parametrize("scheitert", ["write_bytes", "write_text"])
+def test_schreibfehler_hinterlaesst_keine_dateien(app, monkeypatch, scheitert):
+    lege_vor()
+    vorher = vorlaeufig()
+
+    def voll(self, *a, **kw):
+        with self.open("wb") as f:
+            f.write(b"angefangen")
+        raise OSError("Platte voll")
+
+    monkeypatch.setattr(Path, scheitert, voll)
+    with pytest.raises(OSError, match="Platte voll"):
+        lege_vor()
+    assert vorlaeufig() == vorher
+
+
+def test_nur_ordner_mit_zahlennamen_sind_anmeldungen(app):
+    assert ablage.vorlaeufige_anmeldungen() == []
+    wurzel = get_settings().vorlaeufig_dir
+    for name in ("3", "12", "alt", "4b", "²"):
+        (wurzel / name).mkdir(parents=True)
+    (wurzel / "7").write_text("eine Datei, kein Ordner", encoding="utf-8")
+    assert sorted(ablage.vorlaeufige_anmeldungen()) == [3, 12]

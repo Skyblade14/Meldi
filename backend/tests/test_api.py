@@ -5,10 +5,10 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 
 from app.config import get_settings
-from app.db import new_session
+from app.db import new_session, utcnow
 from app.main import create_app
 from app.models import Anmeldung, Einsatz, Nachricht, Status
-from app.services import message_service
+from app.services import ablage, message_service
 from tests.conftest import login_daten
 
 
@@ -563,3 +563,25 @@ def test_tabulator_im_empfaenger_bleibt_erhalten(melder):
     assert r.status_code == 201 and r.json()["an"] == "EA\tBrand"
     with new_session() as db:
         assert db.scalars(select(Nachricht)).one().an == "EA\tBrand"
+
+
+@pytest.mark.parametrize("stelle", ["vorlaeufige_anmeldungen", "verwerfen"])
+def test_ein_fehler_beim_aufraeumen_verhindert_die_anmeldung_nicht(app, melder, monkeypatch, stelle):
+    with new_session() as db:
+        for a in db.query(Anmeldung).all():
+            a.gueltig_bis = utcnow() - timedelta(minutes=1)
+        db.commit()
+    melder_ordner = get_settings().vorlaeufig_dir / "1"
+    melder_ordner.mkdir(parents=True)
+
+    aufrufe = []
+
+    def kaputt(*_a, **_kw):
+        aufrufe.append(1)
+        raise OSError("Laufwerk weg")
+
+    monkeypatch.setattr(ablage, stelle, kaputt)
+    neu = TestClient(app)  # ohne `with`: Das wäre ein Serverstart, und der räumt `vorlaeufig/` leer
+    r = neu.post("/api/auth/login", json=login_daten("Neu", "melder", "EA Brand"))
+    assert r.status_code == 200, r.text
+    assert aufrufe
