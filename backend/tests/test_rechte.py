@@ -1,6 +1,7 @@
 """Rechte je Endpunkt und Rolle, außerdem Einsatzgrenzen, abgelaufene Sitzungen und Gleichzeitigkeit."""
 
 import importlib
+import io
 import logging
 import pkgutil
 import threading
@@ -11,6 +12,7 @@ from datetime import timedelta
 import pytest
 from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
+from PIL import Image
 from starlette.routing import WebSocketRoute
 from starlette.websockets import WebSocketDisconnect
 
@@ -22,7 +24,7 @@ from app.models import Anmeldung, Einsatz, Nachricht
 from app.schemas.message import NachrichtCreate
 from app.services import message_service
 from app.services.seed import neuer_einsatz
-from tests.conftest import login_daten
+from tests.conftest import code, login_daten
 
 ALLE = {"ohne", "melder", "elw", "beobachter"}
 ANGEMELDET = {"melder", "elw", "beobachter"}
@@ -371,3 +373,183 @@ def test_fremder_port_und_fehlender_host_werden_abgelehnt(monkeypatch, origin, h
     _herkunft(monkeypatch, None, None, None)
     kopf = {"origin": origin} | ({"host": host} if host else {})
     assert eigene_herkunft(SimpleNamespace(headers=kopf)) is False
+
+
+# --- Herkunft ändernder Anfragen ---
+# `SameSite=Strict` hält fremde Domains ab, nicht andere Dienste derselben Domain: Deren Anfragen tragen das Cookie mit.
+
+# Fester Wortlaut aus dem Plan: Das Formular macht daraus „Nicht übermittelt: …. Bitte erneut senden.“
+FREMDE_ABLEHNUNG = (
+    "Anfrage abgelehnt, sie kommt nicht von Meldi selbst. Am ELW den Reverse Proxy und die Adresse für Handys prüfen"
+)
+FREMDE_SEITE = {"Sec-Fetch-Site": "same-site", "Origin": "https://cloud.beispiel.org"}
+EIGENE_SEITE = {"Sec-Fetch-Site": "same-origin"}
+
+# Aus der MATRIX, damit neue Endpunkte von selbst geprüft werden
+AENDERND = sorted(k for k in MATRIX if k[0] != "GET")
+assert AENDERND, "Keine ändernde Route in der MATRIX"
+
+
+def _pruefe_abgelehnt(r) -> None:
+    assert r.status_code == 403, r.text
+    assert r.json() == {"detail": FREMDE_ABLEHNUNG}
+
+
+@pytest.mark.parametrize("rolle", sorted(ALLE))
+@pytest.mark.parametrize(("methode", "pfad"), AENDERND, ids=lambda x: x.replace("/api/", ""))
+def test_aendernde_endpunkte_lehnen_fremde_seiten_ab(client_als, nachricht_id, methode, pfad, rolle):
+    url = pfad.format(nachricht_id=nachricht_id, anhang_id=999, rolle="melder")
+    _pruefe_abgelehnt(client_als(rolle).request(methode, url, headers={"Sec-Fetch-Site": "same-site"}))
+
+
+@pytest.mark.parametrize("rolle", sorted(ALLE))
+@pytest.mark.parametrize(("methode", "pfad"), AENDERND, ids=lambda x: x.replace("/api/", ""))
+def test_aendernde_endpunkte_von_der_eigenen_seite(client_als, nachricht_id, methode, pfad, rolle):
+    url = pfad.format(nachricht_id=nachricht_id, anhang_id=999, rolle="melder")
+    ohne = client_als(rolle).request(methode, url)
+    mit = client_als(rolle).request(methode, url, headers=EIGENE_SEITE)
+    assert mit.status_code == ohne.status_code
+    if rolle in MATRIX[methode, pfad]:
+        assert mit.status_code not in (401, 403)
+    else:
+        assert mit.status_code == (401 if rolle == "ohne" else 403)
+        assert mit.json() == ohne.json()
+
+
+def test_fremde_seite_ersetzt_keinen_code(elw, melder):
+    alt = code("melder")
+    _pruefe_abgelehnt(elw.post("/api/zugang/melder/ersetzen", headers=FREMDE_SEITE))
+    assert code("melder") == alt
+    assert melder.get("/api/auth/me").status_code == 200
+
+
+def test_fremde_seite_meldet_niemanden_ab(melder):
+    r = melder.post("/api/auth/logout", headers={"Sec-Fetch-Site": "cross-site", "Origin": "https://boese.example"})
+    _pruefe_abgelehnt(r)
+    assert "set-cookie" not in r.headers
+    assert melder.get("/api/auth/me").status_code == 200
+
+
+def _jpeg_bytes() -> bytes:
+    buf = io.BytesIO()
+    Image.new("RGB", (64, 48), "orange").save(buf, "JPEG")
+    return buf.getvalue()
+
+
+def _vorlaeufige_dateien() -> list:
+    return [p for p in get_settings().vorlaeufig_dir.rglob("*") if p.is_file()]
+
+
+@pytest.mark.parametrize(
+    ("pfad", "datei", "felder", "erfolg"),
+    [
+        pytest.param("/api/uploads/foto", ("datei", "f.jpg", "image/jpeg"), {}, 201, id="foto"),
+        pytest.param("/api/speech/transcribe", ("audio", "a.webm", "audio/webm"), {"field": "inhalt"}, 200, id="aufnahme"),
+    ],
+)
+def test_fremde_seite_laedt_nichts_hoch(melder, stt, pfad, datei, felder, erfolg):
+    feld, name, typ = datei
+    inhalt = _jpeg_bytes() if feld == "datei" else b"synthetische-aufnahme"
+
+    def lade(kopf):
+        return melder.post(pfad, files={feld: (name, inhalt, typ)}, data=felder, headers=kopf)
+
+    _pruefe_abgelehnt(lade(FREMDE_SEITE))
+    assert _vorlaeufige_dateien() == []
+    assert stt.calls == []
+    # Gegenprobe: Dieselbe Anfrage von der eigenen Seite legt etwas ab
+    assert lade(EIGENE_SEITE).status_code == erfolg
+    assert _vorlaeufige_dateien() != []
+
+
+def _anzahl_nachrichten() -> int:
+    with new_session() as db:
+        return db.query(Nachricht).count()
+
+
+def _pruefe_nachricht(client: TestClient, kopf: dict[str, str], durch: bool) -> None:
+    r = client.post("/api/messages", json=NACHRICHT, headers=kopf)
+    if durch:
+        assert r.status_code == 201, r.text
+    else:
+        _pruefe_abgelehnt(r)
+    assert _anzahl_nachrichten() == int(durch)
+
+
+PASST = ("testserver", "http://testserver", None)
+
+
+@pytest.mark.parametrize(
+    ("site", "herkunft", "durch"),
+    [
+        # Eine Ablehnung hebt auch ein passender Origin nicht auf
+        pytest.param("same-site", PASST, False, id="same-site-trotz-origin"),
+        pytest.param("cross-site", PASST, False, id="cross-site"),
+        pytest.param("none", PASST, False, id="none"),
+        pytest.param("", PASST, False, id="leer"),
+        pytest.param("SAME-ORIGIN", PASST, False, id="grossgeschrieben"),
+        pytest.param("same-origin, same-origin", ("testserver", None, None), False, id="doppelt"),
+        # same-origin reicht allein, auch wenn Host und Adresse nicht zum Origin passen
+        pytest.param("same-origin", ("127.0.0.1:8000", "https://meldi.beispiel.org", None), True, id="proxy-aendert-host"),
+        pytest.param(
+            "same-origin",
+            ("127.0.0.1:8000", "https://meldi.beispiel.org", "https://falsch.beispiel.org"),
+            True,
+            id="adresse-falsch",
+        ),
+        pytest.param("same-origin", ("testserver", "null", None), True, id="origin-null"),
+    ],
+)
+def test_sec_fetch_site_entscheidet_allein(melder, monkeypatch, site, herkunft, durch):
+    kopf = _herkunft(monkeypatch, *herkunft) | {"Sec-Fetch-Site": site}
+    _pruefe_nachricht(melder, kopf, durch)
+
+
+@pytest.mark.parametrize(
+    ("host", "origin", "adresse", "durch"),
+    [
+        pytest.param("meldi.beispiel.org", OEFFENTLICH, None, True, id="proxy-laesst-host"),
+        pytest.param("127.0.0.1:8000", OEFFENTLICH, OEFFENTLICH, True, id="proxy-aendert-host-adresse-stimmt"),
+        pytest.param("localhost:8000", "http://localhost:8000", None, True, id="localhost"),
+        pytest.param("localhost:5173", "http://localhost:5173", None, True, id="npm-run-dev"),
+        pytest.param("192.168.8.10:8443", "https://192.168.8.10:8443", None, True, id="lan-test"),
+        pytest.param("testserver", None, None, True, id="ohne-origin"),
+        pytest.param("meldi.beispiel.org", "https://cloud.beispiel.org", None, False, id="andere-subdomain"),
+        pytest.param("127.0.0.1:8000", "https://cloud.beispiel.org", OEFFENTLICH, False, id="andere-subdomain-adresse"),
+        pytest.param("testserver:8000", "http://testserver:9000", None, False, id="anderer-port"),
+        pytest.param("127.0.0.1:8000", OEFFENTLICH, None, False, id="proxy-aendert-host-ohne-adresse"),
+        pytest.param("testserver", "null", None, False, id="null"),
+        pytest.param("testserver", "", None, False, id="leer"),
+        pytest.param("testserver", "http://[", None, False, id="nicht-lesbar"),
+    ],
+)
+def test_ohne_sec_fetch_site_gilt_die_herkunft(melder, monkeypatch, host, origin, adresse, durch):
+    _pruefe_nachricht(melder, _herkunft(monkeypatch, host, origin, adresse), durch)
+
+
+def test_lesen_geht_von_ueberall(elw):
+    """Fremde Seiten können die Antwort nicht lesen, und Links zu Meldi müssen weiter gehen."""
+    kopf = {"Sec-Fetch-Site": "cross-site", "Origin": "https://boese.example"}
+    for pfad in ("/api/health", "/api/messages"):
+        assert elw.get(pfad, headers=kopf).status_code == 200, pfad
+    for methode in ("HEAD", "OPTIONS"):
+        assert elw.request(methode, "/api/health", headers=kopf).status_code != 403, methode
+
+
+def test_abgelehnte_aenderung_steht_im_log(elw, caplog):
+    codes = [code("elw"), code("melder")]
+    cookie = elw.cookies.get("meldi_session")
+    assert cookie
+    caplog.set_level(logging.DEBUG, logger="meldi")
+    caplog.clear()
+    r = elw.post("/api/zugang/melder/ersetzen?spur=abfrage", headers=FREMDE_SEITE | {"X-Meldi-Zugang": codes[0]})
+    _pruefe_abgelehnt(r)
+    zeilen = [(z.levelname, z.getMessage()) for z in caplog.records if z.name == "meldi"]
+    assert zeilen == [
+        (
+            "WARNING",
+            "Anfrage abgelehnt: POST '/api/zugang/melder/ersetzen', Sec-Fetch-Site 'same-site', "
+            "Origin 'https://cloud.beispiel.org', Host 'testserver'",
+        )
+    ]
+    assert not any(geheim in zeilen[0][1] for geheim in (*codes, cookie, "abfrage"))

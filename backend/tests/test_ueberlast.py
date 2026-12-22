@@ -21,6 +21,7 @@ from app.main import create_app
 from app.stt.base import AudioDecodeError, AudioTooLongError
 from tests.conftest import login_daten
 from tests.test_audio import encode
+from tests.test_rechte import FREMDE_ABLEHNUNG
 from tests.test_stt_engine import TestEngine
 
 KB = 1024
@@ -230,15 +231,24 @@ def test_lange_aufnahme_wird_beim_einlesen_abgebrochen(db_url):
 # --- Grenzen für den Request-Body, direkt über ASGI: Der TestClient liest den Body vorher ganz ein ---
 
 
-def rohe_anfrage(app, pfad: str, typ: str, kopf: bytes, kappe: int, content_length: int | None = None):
+def rohe_anfrage(
+    app,
+    pfad: str,
+    typ: str,
+    kopf: bytes,
+    kappe: int,
+    content_length: int | None = None,
+    zusatz: tuple[tuple[bytes, bytes], ...] = (),
+    antwort: bytearray | None = None,
+):
     """Liefert Status und die Zahl der Bytes, die der Server abgenommen hat.
 
     Der Body ist aus Sicht des Servers endlos. `kappe` beendet ihn trotzdem, damit ein Server ohne Grenze den Test
-    scheitern lässt, statt den Speicher zu füllen.
+    scheitern lässt, statt den Speicher zu füllen. `zusatz` sind weitere Header, `antwort` sammelt den Antwort-Body.
     """
     abgenommen = 0
     status: list[int] = []
-    header = [(b"host", b"testserver"), (b"content-type", typ.encode())]
+    header = [(b"host", b"testserver"), (b"content-type", typ.encode()), *zusatz]
     if content_length is None:
         header.append((b"transfer-encoding", b"chunked"))
     else:
@@ -255,6 +265,8 @@ def rohe_anfrage(app, pfad: str, typ: str, kopf: bytes, kappe: int, content_leng
     async def send(message):
         if message["type"] == "http.response.start":
             status.append(message["status"])
+        elif message["type"] == "http.response.body" and antwort is not None:
+            antwort.extend(message.get("body", b""))
 
     scope = {
         "type": "http", "asgi": {"version": "3.0", "spec_version": "2.3"}, "http_version": "1.1", "method": "POST",
@@ -296,6 +308,26 @@ def test_zu_grosse_content_length_wird_ohne_lesen_abgelehnt(app, pfad, typ, kopf
     status, abgenommen = rohe_anfrage(app, pfad, typ, kopf, kappe=3 * grenze, content_length=grenze + 1)
     assert status == 413
     assert abgenommen == 0
+
+
+@pytest.mark.parametrize("content_length", [None, 100 * KB], ids=["endlos", "mit-laenge"])
+@pytest.mark.parametrize(("pfad", "typ", "kopf", "grenze"), ENDPUNKTE)
+def test_fremde_seite_wird_ohne_lesen_abgelehnt(app, stt, pfad, typ, kopf, grenze, content_length):
+    antwort = bytearray()
+    status, abgenommen = rohe_anfrage(
+        app,
+        pfad,
+        typ,
+        kopf,
+        kappe=3 * grenze,
+        content_length=content_length,
+        zusatz=((b"sec-fetch-site", b"same-site"),),
+        antwort=antwort,
+    )
+    assert status == 403
+    assert json.loads(bytes(antwort)) == {"detail": FREMDE_ABLEHNUNG}
+    assert abgenommen == 0
+    assert stt.calls == []
 
 
 def test_groesste_zulaessige_nachricht_wird_angenommen(melder):
