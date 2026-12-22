@@ -1,5 +1,7 @@
 # Umsetzungsplan: Sprachmodelle austauschbar, Auswahl und Nachladen im Startfenster
 
+> **Umgesetzt** (PR #50 bis #53). Der Plan bleibt als Verlauf. Aktuell: `docs/architecture.md`.
+
 Stand: 19.12.2026 (Entscheidungen des Nutzers eingearbeitet) · Für die Umsetzung in einer neuen Session. Vorher `CLAUDE.md` lesen. Es gelten alle Regeln. Neu ist
 nur, dass das Startfenster auf ausdrücklichen Klick Modelle herunterladen darf (Abschnitt 5).
 
@@ -12,7 +14,7 @@ Mehrere Pull Requests in der Reihenfolge unter „Aufteilung“. Vor jedem Merge
 
 1. **Eine Schnittstelle für alle Modelle.** API, Technik-Ansicht und Benchmark sprechen nur mit `SpeechToText`. Welche
    Engine dahinter steckt, entscheidet ein Katalog. Ein neues Modell bedeutet einen Katalogeintrag und, falls nötig,
-   eine Engine-Datei, sonst nichts. Das Vorbild ist die Vorbau-Umstellung (`docs/plan-vorbau.md`): klare Grenze im Code
+   eine Engine-Datei, sonst nichts. Das Vorbild ist die Vorbau-Umstellung (`docs/archiv/plan-vorbau.md`): klare Grenze im Code
    mit Importregel in `test_regeln.py` und gepinnten Versionen.
 2. **Auswahl im Startfenster.** Der Betreiber wählt das Modell. Fehlt es auf dem Rechner, lädt er es per Klick nach.
 3. **Unterstützt werden zunächst diese Modelle:**

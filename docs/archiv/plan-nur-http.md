@@ -1,7 +1,9 @@
 # Umsetzungsplan: Meldi nur über HTTP, HTTPS macht ein beliebiger Reverse Proxy
 
-Stand: 21.12.2026 · Ersetzt die Schritte 2 bis 5 von `docs/plan-vorbau.md` und die Verbindungsart aus
-`docs/plan-verbindung.md`. Vorher `CLAUDE.md` lesen. Es gelten alle Regeln, die zum deSEC-Token entfällt (Abschnitt 6).
+> **Umgesetzt** (PR #59). Der Plan bleibt als Verlauf und Begründung.
+
+Stand: 21.12.2026 · Ersetzt die Schritte 2 bis 5 von `docs/archiv/plan-vorbau.md` und die Verbindungsart aus
+`docs/archiv/plan-verbindung.md`. Vorher `CLAUDE.md` lesen. Es gelten alle Regeln, die zum deSEC-Token entfällt (Abschnitt 6).
 
 Ein Pull Request, Branch `nur-http`. Umsetzung in dieser Sitzung: Sonnet-Subagents je Schritt, Opus-Review, dann
 `python tools/regression.py voll`, `mutation` und PR.

@@ -2,7 +2,6 @@ import pytest
 from playwright.sync_api import expect
 
 from app.services import ablage
-from tests.ui.conftest import anmelden
 
 pytestmark = pytest.mark.ui
 

@@ -138,7 +138,7 @@ def _frontend_quellen() -> list[Path]:
     return [p for p in (FRONTEND / "src").rglob("*") if p.suffix in {".ts", ".vue"} and not p.name.endswith(".test.ts")]
 
 
-# Wo eine Browser-API ausnahmsweise vorkommen darf (Offline-Puffer der Melder-Seite, siehe docs/plan-offline.md).
+# Wo eine Browser-API ausnahmsweise vorkommen darf (Offline-Puffer der Melder-Seite, docs/archiv/plan-offline.md).
 # Test-Dateien (*.test.ts) sind ausgenommen und dürfen fake-indexeddb nutzen.
 ERLAUBT_IN = {
     "indexedDB": {"melder/puffer.ts"},

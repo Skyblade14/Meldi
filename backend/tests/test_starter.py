@@ -288,7 +288,7 @@ def test_kind_absturz_wird_erkannt(tmp_path):
 
 @pytest.mark.skipif(sys.platform == "win32", reason="SIGTERM lässt sich unter Windows nicht ignorieren")
 def test_kind_ignoriert_terminate_wird_gekillt(tmp_path):
-    code = f"""
+    code = """
     import signal, time
     signal.signal(signal.SIGTERM, signal.SIG_IGN)
     print('bereit', flush=True)

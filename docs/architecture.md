@@ -19,7 +19,7 @@ Das leistet die Einsatzleitsoftware. Neue Funktionen in diese Richtung werden ni
 |---|---|
 | Nachvollziehbar: *wer → an wen → was → wann* | `Nachricht` mit Von/An/Inhalt, laufender Nummer pro Einsatz, Server-Zeitstempel, append-only Audit-Protokoll |
 | Eingabe per Smartphone, vor allem per Sprache | Web-App (kein App-Store), Mikrofon-Taste pro Feld, Erkennung auf dem ELW-Rechner |
-| Selbstgehostet auf Standard-Office-PC mit Windows | Python + SQLite, kein Docker, keine GPU nötig, Betrieb als Windows-Dienst |
+| Selbstgehostet auf Standard-Office-PC mit Windows | Python + SQLite, kein Docker, keine GPU nötig, Start über das Startfenster (E6) |
 | **Sensible Daten dürfen nur im ELW ankommen** | Keine Cloud-Dienste, keine CDNs, keine Browser-Spracherkennung, Offline-Betrieb |
 | Melder nutzen **private Handys** | Nichts installieren (HTTPS liefert der Reverse Proxy des Betreibers); Daten auf dem Gerät nur im Offline-Puffer der Melder-Seite (4.4), sonst nichts |
 
@@ -74,7 +74,7 @@ Reverse Proxy, den der Betreiber selbst wählt (Abschnitt 9, [betrieb.md](betrie
 │  │  services/   Fachlogik ───────────┐                       │  │
 │  │    │                              │                       │  │
 │  │    ▼                              ▼                       │  │
-│  │  models/ ── SQLAlchemy ──▶ SQLite  stt/  faster-whisper   │  │
+│  │  models/ ── SQLAlchemy ──▶ SQLite  stt/  Cohere, Whisper  │  │
 │  │              data/einsaetze/<kennung>/   (Worker-Thread)  │  │
 │  │                                                           │  │
 │  │  StaticFiles ─▶ frontend/dist (Vue-Build)                 │  │
@@ -88,10 +88,10 @@ Reverse Proxy, den der Betreiber selbst wählt (Abschnitt 9, [betrieb.md](betrie
 |---|---|---|
 | `api/` | Ein-/Ausgabe: Request-Validierung, Rechteprüfung, Umwandlung in Schemas. **Keine Fachlogik.** | `deps.py` (Session aus Cookie, Rollen: `ElwAnmeldung`, `LeseAnmeldung`, `MeldeAnmeldung`, Prüfung des Zugangscodes), `auth.py`, `messages.py`, `speech.py`, `technik.py`, `uploads.py`, `ws.py`, `zugang.py` (Links und QR-Codes) |
 | `services/` | Fachlogik und Transaktionen | `auth_service.py` (Login, Sessions), `zugang_service.py` (Zugangscodes, Ersetzen, Fehlversuche), `message_service.py` (lfd. Nr., Audit, Anhänge), `ablage.py` (Einsatzablage im Dateisystem), `foto.py` (Fotos prüfen, neu kodieren, GPS in EXIF), `notifier.py` (WebSocket-Verteilung), `technik.py` (Zustand der Technik und Ampelstufen, Prüfung der Einsatzablage im Thread), `seed.py` (Standard-Funktionen) |
-| `stt/` | Spracherkennung hinter einer Schnittstelle, unabhängig von Web und Datenbank | `base.py` (`SpeechToText`-Protokoll, `TranscribeHint`, `Transcript`, Fehler, `Faehigkeiten`), `engine.py` (Basisklasse `Engine`), `audio.py` (Audio-Dekodierung), `katalog.py` (Modelleinträge mit gepinnter Revision und SHA-256, Vorgabe `cohere-2-nano`), `laden.py` (Download mit Prüfsumme und Fortschritt, `meldi modell laden`), `fabrik.py` (`erzeuge(kennung, settings)`), `engines/` (eine Datei je Engine, z. B. `whisper.py`; schwere Bibliotheken nur dort und erst beim Laden), `vocabulary.py` (Prompts), `postprocess.py` (Filter, Empfänger-Zuordnung) |
+| `stt/` | Spracherkennung hinter einer Schnittstelle, unabhängig von Web und Datenbank | `base.py` (`SpeechToText`-Protokoll, `TranscribeHint`, `Transcript`, Fehler, `Faehigkeiten`), `engine.py` (Basisklasse `Engine`), `audio.py` (Audio-Dekodierung), `katalog.py` (Modelleinträge mit gepinnter Revision und SHA-256, Vorgabe `cohere-2-nano`), `laden.py` (Download mit Prüfsumme und Fortschritt, `meldi modell laden`), `fabrik.py` (`erzeuge(kennung, settings)`), `engines/` (eine Datei je Engine: `cohere.py`, `whisper.py`; schwere Bibliotheken nur dort und erst beim Laden), `vocabulary.py` (Prompts), `postprocess.py` (Filter, Empfänger-Zuordnung) |
 | `models/` | Datenbankmodelle | `einsatz.py`, `user.py`, `zugang.py`, `message.py`, `anhang.py`, `audit.py` |
 | `schemas/` | Pydantic-Modelle der API (Ein-/Ausgabe) | `auth.py`, `zugang.py`, `message.py`, `speech.py`, `technik.py` |
-| `starter/` | Startfenster (CustomTkinter): Einsatzordner wählen, Server als Kindprozess, Adresse für Handys, Bestätigung beim Schließen. Kennt weder FastAPI noch die Datenbankmodelle | `ordner.py`, `prozesse.py`, `proxy.py`, `einstellungen.py` (ohne Oberfläche), `fenster.py`, `farben.py` |
+| `starter/` | Startfenster (CustomTkinter): Einsatzordner wählen, Server als Kindprozess, Adresse für Handys, Bestätigung beim Schließen. Kennt weder FastAPI noch die Datenbankmodelle | Ohne Oberfläche: `ordner.py`, `prozesse.py`, `job.py` (Windows-Job-Objekte, damit Kindprozesse mit dem Fenster enden), `modelle.py` (Modellwahl, Zustand, Download), `proxy.py`, `einstellungen.py`. Oberfläche: `fenster.py`, `farben.py` |
 | Querschnitt | Konfiguration, DB-Setup, App-Fabrik, CLI | `config.py`, `db.py`, `main.py` (`create_app`), `migrations.py`, `cli.py` |
 
 **Abhängigkeitsregel:** `api → services → models`; `api → stt`. `stt/` kennt weder FastAPI noch die Datenbank,
@@ -109,9 +109,9 @@ Vue 3 + TypeScript, mit Vite gebaut. Getrennte Einstiegspunkte (`/` mit drei Kac
 |---|---|
 | `start/` | `App.vue` (Startseite mit den Kacheln Melder, ELW, Beobachter) |
 | `melder/` | `App.vue` (Anmeldung/Abmeldung, Leiste „Keine Verbindung“, Aufräumen des Puffers), `MessageForm.vue` (Formular, Entwurf, Empfänger-Vorschläge, gesendete Nachrichten), `puffer.ts` (Offline-Puffer, einzige Stelle mit IndexedDB), `useWarteschlange.ts` (Verbindungszustand, `sendeNachricht`, Erkennung im Formular), `NichtUebermittelt.vue` (Liste der Einträge im Puffer), `Rueckfrage.vue` (Rückfragen), `WeitererMelder.vue` (Melder-QR im Vollbild), `sw.ts` und `sw-logik.ts` (Service Worker, Start ohne Verbindung; die Dateiliste kommt aus `frontend/build/swPlugin.ts`) |
-| `elw/` | Desktop. `App.vue` (Anmeldung), `Eingang.vue` (Tabelle mit Filter, Detail rechts, Status setzen, Link „Nachricht erfassen“ → `/melder/`), `Anmeldungen.vue` (wer gerade angemeldet ist), `Zugang.vue` (drei QR-Codes, Code ersetzen) |
+| `elw/` | Desktop. `App.vue` (Anmeldung), `Eingang.vue` (Tabelle mit Filter, Detail rechts, Status setzen, Link „Nachricht erfassen“ → `/melder/`), `Anmeldungen.vue` (wer gerade angemeldet ist), `Zugang.vue` (drei QR-Codes, Code ersetzen), `Technik.vue` und `useTechnik.ts` (Technik im Blick, Abfrage von `GET /technik`) |
 | `beobachter/` | Handy, nur lesen. `App.vue` (Anmeldung für Beobachter und ELW), `Lage.vue` (Kartenliste mit Filter, Detail im Vollbild, Zurück-Taste) |
-| `shared/` | `useEingang.ts` (Nachrichtenliste live, Filter und Suche im Browser), `useLiveFeed.ts` (WebSocket mit Reconnect), `NachrichtDetail.vue` (Detail, Fotos, Aufnahmen, Protokoll, Status-Buttons), `FilterLeiste.vue`, `api.ts` (fetch-Client), `types.ts`, `useRecorder.ts` (MediaRecorder, Pegel, Stille-Stopp), `RecordButton.vue` (ohne Verbindung nur aufnehmen, nicht erkennen), `LoginForm.vue` (ohne Code nur der Hinweis auf den QR-Code), `zugang.ts` (Code aus dem Fragment, nur im Arbeitsspeicher), `format.ts`, `style.css` (Farbvariablen, Dark Mode) |
+| `shared/` | `useEingang.ts` (Nachrichtenliste live, Filter und Suche im Browser), `useLiveFeed.ts` (WebSocket mit Reconnect), `NachrichtDetail.vue` (Detail, Fotos, Aufnahmen, Protokoll, Status-Buttons), `FilterLeiste.vue`, `KopierKnopf.vue`, `useSitzung.ts` (Anmeldung, abgelaufene Sitzung), `foto.ts` (EXIF lesen, verkleinern), `api.ts` (fetch-Client), `types.ts`, `useRecorder.ts` (MediaRecorder, Pegel, Stille-Stopp), `RecordButton.vue` (ohne Verbindung nur aufnehmen, nicht erkennen), `LoginForm.vue` (ohne Code nur der Hinweis auf den QR-Code), `zugang.ts` (Code aus dem Fragment, nur im Arbeitsspeicher), `format.ts`, `style.css` (Farbvariablen, Dark Mode) |
 
 Kein Router, kein State-Management-Framework – bewusst klein gehalten.
 
@@ -120,7 +120,10 @@ Kein Router, kein State-Management-Framework – bewusst klein gehalten.
 | Pfad | Zweck |
 |---|---|
 | `tools/stt_bench/` | Benchmark der Spracherkennung: synthetische Testaufnahmen (`synth.py`, lokale Piper-TTS) und Auswertung (`run.py`: Fehlerrate, Fachbegriffe, Empfänger-Zuordnung, Tempo) |
-| `deploy/` | Startskripte für die Entwicklung (`start-dev.ps1`, `start-dev.sh`, `start-lan-test.sh` mit eigener CA), `beispiele/nginx.conf` (Beispiel für den Reverse Proxy) |
+| `tools/regression.py`, `testschutz.py`, `mutation.py` | Regressionstests in Stufen, Schutz vor entfernten Tests, Mutationstests |
+| `tools/paket.py`, `leak_check.py` | Windows-Paket und Release, Leak-Schutz |
+| `tools/harness/` | Harness für Planung, Umsetzung, Review und PR ([entwicklung.md](entwicklung.md#harness)) |
+| `deploy/` | Installer (`installieren.ps1`, `.cmd`), Startskripte für die Entwicklung (`start-dev.ps1`, `start-dev.sh`, `start-lan-test.sh` mit eigener CA), `beispiele/nginx.conf` (Beispiel für den Reverse Proxy) |
 
 ---
 
@@ -145,8 +148,8 @@ Handy                         Backend                                   DB
 ```
 
 **Zugang per QR-Code:** Jeder Einsatz hat je Rolle einen Code (128 Bit Zufall). Der Melder-Code erlaubt nur die
-Melder-Anmeldung, der Beobachter-Code nur die Beobachter-Anmeldung, der ELW-Code alle drei. Das Startfenster zeigt den
-Melder-Code, die ELW-Ansicht unter „Zugang“ alle drei, angemeldete Melder geben den Melder-Code weiter. Der Code steht
+Melder-Anmeldung, der Beobachter-Code nur die Beobachter-Anmeldung, der ELW-Code alle drei. Die ELW-Ansicht
+zeigt unter „Zugang“ alle drei, angemeldete Melder geben den Melder-Code weiter. Der Code steht
 im Fragment der Adresse, das der Browser nie an den Server schickt, und landet so in keinem Zugriffslog. Die App entfernt
 ihn sofort aus der Adressleiste und hält ihn nur im Arbeitsspeicher der Seite: Nach Ablauf der Sitzung gelingt die
 Neuanmeldung ohne neuen Scan, Neuladen heißt neu scannen. Ersetzt das ELW einen Code, enden alle Anmeldungen, die mit
@@ -172,8 +175,8 @@ Handy                                   Backend                        STT-Worke
   │                                        │  an: Funktionen + Aliase           │
   │                                        │  inhalt: Fachvokabular             │
   │                                        │ ── Audio + Prompt ────────────────▶│ PyAV → 16 kHz mono
-  │                                        │                                    │ Whisper (de, VAD)
-  │                                        │                                    │ Halluzinationen filtern
+  │                                        │                                    │ Modell (de)
+  │                                        │                                    │ Whisper: Halluz. filtern
   │                                        │◀── Transcript (Text, Zeiten) ──────│ Abkürzungen korrigieren
   │                                        │ field=an: Fuzzy-Match auf Funktionen│
   │◀── {text, rohtext, vorschlaege,        │ Audio vorläufig ablegen            │
@@ -227,7 +230,7 @@ nur in IndexedDB (`melder/puffer.ts`, Datenbank `meldi-melder`, Klartext):
 - **Entwurf:** Das offene Formular wird 500 ms nach jeder Änderung und bei `pagehide` als Eintrag gespeichert, auch
   Fotos und Aufnahmen. Nach der Bestätigung durch den ELW wird er gelöscht.
 - **Absenden ohne Verbindung:** Der Eintrag wird als Entwurf mit `abgesendet_at` gespeichert (in der Liste „Nicht
-  gesendet“), das Formular ist frei. Oben steht „Keine Verbindung zum
+  übermittelt“ als „Nicht gesendet“), das Formular ist frei. Oben steht „Keine Verbindung zum
   ELW, Nachrichten werden auf dem Handy gespeichert“. Aufnahmen für „Inhalt“ liegen als Audio im Eintrag, im Text steht
   der Platzhalter `[Aufnahme 1]`. „An“ lässt sich ohne Verbindung nicht sprechen, dafür gibt es Knöpfe mit den
   Funktionen des Einsatzes (aus dem Puffer) und das Tippen. Ein Entwurf mit `abgesendet_at` heißt: „Absenden“ getippt,
@@ -389,10 +392,11 @@ automatisch (`upgrade_database()`).
 |---|---|
 | Aufnahme | `MediaRecorder` im Browser, mono, **ohne** Echo-/Rauschunterdrückung und AGC (Rohaudio), 64 kbit/s. Android: webm/opus, iOS: mp4/aac. Stille-Stopp relativ zum Grundrauschen. Zum Vergleich: `?audio=verarbeitet`. |
 | Dekodierung | `audio.decode_audio()` mit PyAV (bringt FFmpeg mit) → 16 kHz mono float32. Eigene Implementierung, weil `faster_whisper.decode_audio` mit PyAV ≥ 15 nicht läuft. |
-| Erkennung | `language="de"`, `beam_size=5`, Silero-VAD, `condition_on_previous_text=False`, feldspezifischer `initial_prompt` (+ `hotwords` für „An“) |
-| Prompt „An“ | Funktionsnamen **und Aliase** des Einsatzes. Ohne Aliase zieht der Prompt z.B. „Einsatzleitwagen“ zum ähnlichen „Einsatzleitung“. |
-| Prompt „Inhalt“ | Beispielmeldung mit Fachbegriffen (PA, C-Rohr, RTW, NEF, DLK, Hydrant …) |
-| Halluzinationsfilter | Bekannte Untertitel-Floskeln („Untertitel im Auftrag des ZDF“ …) und Segmente mit hoher No-Speech-Wahrscheinlichkeit bei geringer Konfidenz werden verworfen. |
+| Erkennung (Cohere) | `language="de"`, höchstens 256 neue Tokens. Datentyp bf16 nur, wenn die CPU es nativ rechnet, sonst float32 |
+| Erkennung (Whisper) | `language="de"`, `beam_size=5`, Silero-VAD, `condition_on_previous_text=False`, feldspezifischer `initial_prompt` (+ `hotwords` für „An“) |
+| Prompt „An“ (nur Whisper) | Funktionsnamen **und Aliase** des Einsatzes. Ohne Aliase zieht der Prompt z.B. „Einsatzleitwagen“ zum ähnlichen „Einsatzleitung“. |
+| Prompt „Inhalt“ (nur Whisper) | Beispielmeldung mit Fachbegriffen (PA, C-Rohr, RTW, NEF, DLK, Hydrant …) |
+| Halluzinationsfilter (nur Whisper) | Bekannte Untertitel-Floskeln („Untertitel im Auftrag des ZDF“ …) und Segmente mit hoher No-Speech-Wahrscheinlichkeit bei geringer Konfidenz werden verworfen. |
 | Normalisierung | Leerraum, Großschreibung von Abkürzungen (RTW, DLK, HLF …) |
 | Wiederholungen („An“) | `entferne_wiederholungen()`: Das Modell wiederholt kurze Eingaben gern („Einsatzabschnitt, Brand, Einsatzabschnitt, Brand.“). Direkt aufeinanderfolgende gleiche Wortfolgen werden reduziert. |
 | Empfänger-Zuordnung | `match_funktion()`: Füllwörter entfernen („an die …“), `rapidfuzz.ratio` gegen Name, Aliase und generierte Varianten („EA X“ → „Einsatzabschnitt X“, „Abschnitt X“). Ab 80 % automatisch übernommen. |
@@ -408,6 +412,8 @@ Alles hinter dem Protokoll `SpeechToText` (`load()`, `transcribe(audio, hint) ->
 Ergebnisse und Bewertung: [spracherkennung-messung.md](spracherkennung-messung.md). Kurzfassung: Die Idee
 funktioniert. Mit echter Stimme und `large-v3-turbo` liegt die Wortfehlerrate bei 6 %, die Empfänger werden zu
 100 % richtig zugeordnet, ca. 3 s pro Meldung bei 8 CPU-Threads. Entscheidend ist unverarbeitetes Audio vom Handy.
+Vorgabe ist inzwischen Cohere 2.0 Nano: schneller, aber ohne Prompt und damit schwächer bei Kürzeln. Auf dem
+ELW-Rechner ist noch keines der Modelle gemessen.
 
 ---
 
@@ -430,14 +436,14 @@ funktioniert. Mit echter Stimme und `large-v3-turbo` liegt die Wortfehlerrate be
 | Datenfluss | Handy → HTTPS → ELW-Rechner → NAS daneben (Kabel). Sonst nichts. Auf dem Handy liegt nur der Offline-Puffer (4.4). |
 | Spracherkennung | Lokal, Modelle aus dem Katalog. **Keine Web Speech API** (Chrome/Android sendet an Google, Safari an Apple). |
 | Externe Ressourcen | Keine CDNs, Schriften oder Telemetrie; erzwungen per CSP `default-src 'self'`. |
-| Offline | `MELDI_STT_LOCAL_FILES_ONLY=true`, `HF_HUB_OFFLINE=1` (in der Dienstkonfiguration gesetzt). Einzige Ausnahme ist der Modell-Download (E17), nur auf Klick im Startfenster. |
+| Offline | `MELDI_STT_LOCAL_FILES_ONLY=true`, `HF_HUB_OFFLINE=1` (setzt das Startfenster für den Serverprozess, `starter/prozesse.py`). Einzige Ausnahme ist der Modell-Download (E17), nur auf Klick im Startfenster. |
 | Netz | uvicorn nur auf `127.0.0.1` (einstellbar in `einstellungen.json`). Meldi spricht nur HTTP, TLS endet am Reverse Proxy des Betreibers (`site/doku/eigener-proxy.md`). Proxy-Header (`X-Forwarded-*`) gelten nur von `proxy_adressen`. Die QR-Links nehmen die Adresse für Handys aus dem Startfenster (`MELDI_ADRESSE`). Meldi hält kein Zertifikat und keinen Token. Der echte Name steht in keiner versionierten Datei (`tools/leak_check.py`). |
 | Anmeldung | **Zugang per QR-Code** je Einsatz und Rolle (4.1), serverseitig in `zugang_service` geprüft, auch für `GET /auth/funktionen`. Codes stehen nie im Log, in der Ablage oder im Browser-Speicher und nach dem Laden nicht mehr in der Adressleiste. Fehlversuche werden gezählt und geloggt. Das ELW sieht unter „Angemeldet“, wer im System ist, und kann jeden Code ersetzen. Namen sind weiter nicht geprüft. |
 | Session | Zufallstoken (256 bit) im Cookie `HttpOnly; Secure; SameSite=Strict`; in der DB nur SHA-256; Abmelden beendet serverseitig. |
 | Rechte | Die Rolle folgt aus dem Code. Serverseitig je Endpunkt (`ElwAnmeldung`, `LeseAnmeldung`, `MeldeAnmeldung` in `api/deps.py`); WebSocket prüft Rolle beim Verbindungsaufbau. Melder sehen nur eigene Nachrichten der aktuellen Anmeldung. |
 | Privathandys | `Cache-Control: no-store` für die API; localStorage und sessionStorage bleiben ungenutzt. Nur die Melder-Seite hält im Klartext in IndexedDB, was noch nicht übermittelt ist, und die eigene Anmeldung (Name, Funktion, Funktionsliste), nie den Zugangscode (4.4). Gelöscht wird nach Bestätigung durch den ELW, beim Abmelden, bei anderem Einsatz und nach 48 h. Schutz bietet die Bildschirmsperre des Handys. Die Beobachter-Ansicht zeigt **alle** Nachrichten des Einsatzes auf einem Privathandy: Rolle nur gezielt vergeben, Filter und Liste liegen nur im Speicher, Abmelden leert die Ansicht. |
 | Fotos | Vom Handy direkt hochgeladen (Kamera über `<input capture>`). Die App hält ein Foto nur im Offline-Puffer (4.4), bis der ELW es bestätigt hat; ob die Kamera-App zusätzlich in die Galerie speichert, hängt vom Gerät ab (vor dem Einsatz prüfen). Der Server dekodiert und speichert sie neu als JPEG; nur GPS und Aufnahmezeit bleiben als EXIF erhalten. Ablage wie Audio (8.6). |
-| Audio | Aufnahmen abgesendeter Nachrichten liegen in der Einsatzablage auf dem ELW-Rechner (8.6). Nie abgesendete Aufnahmen werden nach dem Absenden bzw. Abmelden gelöscht, bei abgelaufenen Anmeldungen spätestens beim nächsten Serverstart. Zusätzlich `MELDI_STT_KEEP_AUDIO=true` (nur Testphase, Benchmark-Material). |
+| Audio | Aufnahmen abgesendeter Nachrichten liegen in der Einsatzablage auf der NAS (8.6). Nie abgesendete Aufnahmen werden nach dem Absenden bzw. Abmelden gelöscht, bei abgelaufenen Anmeldungen spätestens beim nächsten Serverstart. Zusätzlich `MELDI_STT_KEEP_AUDIO=true` (nur Testphase, Benchmark-Material). |
 | Header | CSP (`img-src` zusätzlich `blob:` für die Foto-Vorschau), `Permissions-Policy: microphone=(self)`, `Referrer-Policy: no-referrer`, `X-Content-Type-Options: nosniff`, `frame-ancestors 'none'` |
 
 Betriebliche Empfehlungen (BitLocker, Firewall, Löschfristen): [betrieb.md](betrieb.md).
@@ -462,7 +468,7 @@ Umgebungsvariablen mit Präfix `MELDI_` oder `backend/.env` (Vorlage: `backend/.
 | `MELDI_EINSATZ_BEZEICHNUNG` | leer | vom Startfenster: Name für einen neuen Einsatz |
 | `MELDI_ABLAGE_NEU_AUFBAUEN` | `false` | vom Startfenster: Einträge aus der Datenbank neu schreiben (8.6) |
 | `MELDI_ADRESSE` | leer | Basis der Links in den QR-Codes, vom Startfenster gesetzt (z.B. `https://192.168.8.10`). Leer: aus dem Host der Anfrage |
-| `MELDI_ADRESSE_FEHLT` | `false` | Vom Startfenster bei eigenem Proxy ohne `adresse` in `einstellungen.json`. Bei `true` (und leerer `MELDI_ADRESSE`) antworten `GET /api/zugang` und die QR-Bilder mit `409` und einem Hinweis, das Ersetzen eines Codes mit `204` ohne Links (Widerruf bleibt möglich), und nur `/api/zugang/starter` liefert weiter die Links für „Im Browser öffnen“ |
+| `MELDI_ADRESSE_FEHLT` | `false` | Vom Startfenster ohne `adresse` in `einstellungen.json`. Bei `true` (und leerer `MELDI_ADRESSE`) antworten `GET /api/zugang` und die QR-Bilder mit `409` und einem Hinweis, das Ersetzen eines Codes mit `204` ohne Links (Widerruf bleibt möglich), und nur `/api/zugang/starter` liefert weiter die Links für „Im Browser öffnen“ |
 | `MELDI_STARTER_TOKEN` | leer | vom Startfenster je Start erzeugt, nur in der Umgebung des Servers. Leer: `GET /api/zugang/starter` antwortet `404` |
 | `MELDI_MAX_FOTOS` / `_MAX_FOTO_BYTES` | `5` / 8 MB | je Nachricht / je Foto (das Frontend nimmt ebenfalls 5 an) |
 | `MELDI_DATABASE_URL` | SQLite in `DATA_DIR` | alternative Datenbank |
@@ -490,6 +496,8 @@ Umgebungsvariablen mit Präfix `MELDI_` oder `backend/.env` (Vorlage: `backend/.
 | Startfenster | `tests/test_starter.py` | Ordner analysieren, Kennungsdatei, Kindprozesse (ohne Tk), Adresse für Handys, Einstellungen |
 | Migrationen | `tests/test_migrations.py` | Upgrade/Downgrade gegen eine Datenbank mit Daten (Fremdschlüssel bei Batch-Migrationen) |
 | Modell (langsam) | `tests/test_whisper.py` | Echte Erkennung + Stille ohne Halluzination (`MELDI_TEST_WHISPER=1`) |
+| Oberfläche | `tests/ui/`, `frontend/src/**/*.test.ts` | Abläufe im Browser (Playwright), Logik (Vitest), siehe [teststrategy.md](teststrategy.md) |
+| Regeln | `tests/test_rechte.py`, `test_regeln.py`, `test_funktionen.py` | Rechtematrix, Datenschutzregeln, Funktionskatalog |
 | Qualität | `tools/stt_bench` | Modellvergleich auf Testaufnahmen |
 
 Jeder Test bekommt eine eigene SQLite-Datei mit echten Migrationen und eine eigene Einsatzablage.
@@ -586,21 +594,21 @@ die Ausnahme: „Im Browser öffnen“ geht immer auf `http://localhost:8000`, o
 | # | Entscheidung | Begründung | Verworfen |
 |---|---|---|---|
 | E1 | **Web-App** statt nativer App | Private Handys, nichts installieren, ein Code für Android/iOS | Native App (Store, Verteilung, zwei Plattformen) |
-| E2 | **Spracherkennung auf dem Server (Whisper)** | Datenschutz; einheitliche Qualität unabhängig vom Handy; Vokabular steuerbar | Web Speech API (Audio an Google/Apple); Whisper im Browser (zu langsam/groß auf Handys) |
+| E2 | **Spracherkennung auf dem Server** | Datenschutz; einheitliche Qualität unabhängig vom Handy; Vokabular steuerbar | Web Speech API (Audio an Google/Apple); Whisper im Browser (zu langsam/groß auf Handys) |
 | E3 | **Push-to-Talk pro Feld** | Eindeutige Feldzuordnung, feldspezifischer Prompt, robuste Fehlerbehandlung | Gesamtdiktat mit Feldextraktion (regelbasiert fehleranfällig, LLM auf CPU langsam) – ggf. später |
-| E4 | **faster-whisper `large-v3-turbo`, int8, CPU** | Mit echter Stimme deutlich genauer als kleinere Modelle, ~3 s pro Meldung bei 8 Threads (siehe Messung) | Kleinere Whisper-Modelle (mehr Fehler), `large-v3` (nicht genauer, 50 % langsamer), andere Engines (schwächer bei Fachbegriffen) |
+| E4 | **faster-whisper `large-v3-turbo`, int8, CPU** (weiter im Katalog wählbar, Vorgabe ist seit E17 Cohere 2.0 Nano) | Mit echter Stimme deutlich genauer als kleinere Modelle, ~3 s pro Meldung bei 8 Threads (siehe Messung) | Kleinere Whisper-Modelle (mehr Fehler), `large-v3` (nicht genauer, 50 % langsamer), andere Engines (schwächer bei Fachbegriffen) |
 | E5 | **Python/FastAPI + SQLite** | Whisper-Ökosystem in Python; SQLite ohne Serverbetrieb, eine Datei, WAL reicht für einen ELW | PostgreSQL (Betriebsaufwand), Node-Backend (Whisper-Anbindung umständlich) |
 | E6 | **Kein Docker**, Start über das Startfenster | Office-PC mit Windows; der Server soll genau so lange laufen, wie das Fenster offen ist | Docker Compose; Windows-Dienste (laufen ohne Fenster weiter) |
-| E7 | **Reverse Proxy des Betreibers** für TLS (früher Meldis eigener Caddy, überholt durch `plan-nur-http.md`) | Meldi spricht nur HTTP. Wer HTTPS betreibt, wählt Proxy, Zertifikat und Namen selbst; das Repository gibt keinen Weg vor | Eigener Caddy mit lokaler CA oder deSEC (Pflegeaufwand für Go, CA, lego, Zertifikate), TLS in uvicorn |
+| E7 | **Reverse Proxy des Betreibers** für TLS (früher Meldis eigener Caddy, überholt durch `archiv/plan-nur-http.md`) | Meldi spricht nur HTTP. Wer HTTPS betreibt, wählt Proxy, Zertifikat und Namen selbst; das Repository gibt keinen Weg vor | Eigener Caddy mit lokaler CA oder deSEC (Pflegeaufwand für Go, CA, lego, Zertifikate), TLS in uvicorn |
 | E8 | **Vue 3 ohne UI-Framework** | Kleine Bundles für Handys, keine externen Ressourcen, wenig Abhängigkeiten | React/Komponentenbibliotheken |
 | E9 | **Serverzeit maßgeblich**, Handyzeit informativ | Handyuhren weichen ab; eine Zeitquelle für die Dokumentation | Handyzeit als Erfassungszeit |
 | E10 | **Audit append-only** statt Überschreiben | Nachvollziehbarkeit: jede Änderung mit alt/neu und Name | Nur „zuletzt geändert“ |
-| E11 | **Offline-Puffer nur auf der Melder-Seite, in IndexedDB im Klartext** | Im Funkloch geht sonst eine Meldung verloren. Der Puffer ist klein und kurzlebig (Löschen nach Bestätigung, beim Abmelden, bei anderem Einsatz, nach 48 h), die Bildschirmsperre schützt ihn | Kein Puffer (Meldungen gehen im Funkloch verloren), Puffer verschlüsselt (Schlüssel des Einsatzes, siehe [plan-offline.md](plan-offline.md)) |
+| E11 | **Offline-Puffer nur auf der Melder-Seite, in IndexedDB im Klartext** | Im Funkloch geht sonst eine Meldung verloren. Der Puffer ist klein und kurzlebig (Löschen nach Bestätigung, beim Abmelden, bei anderem Einsatz, nach 48 h), die Bildschirmsperre schützt ihn | Kein Puffer (Meldungen gehen im Funkloch verloren), Puffer verschlüsselt (Schlüssel des Einsatzes, siehe [plan-offline.md](archiv/plan-offline.md)) |
 | E12 | **Datenbank lokal, Ablage auf der NAS** | SQLite im WAL-Modus braucht ein lokales Laufwerk; die lesbare Einsatzakte gehört auf die NAS | Datenbank auf der NAS |
 | E13 | **Ablage ohne Puffer** | Die NAS steht per Kabel neben dem Rechner; bei Ausfall wird ein lokaler Einsatz geöffnet | Erst lokal sichern, dann auf die NAS übertragen |
 | E14 | **Zugang per QR-Code je Einsatz und Rolle** | Nichts zu merken oder zu verwalten, Codes verfallen mit dem Einsatz, das ELW gibt sie aus und kann sie ersetzen. Funktioniert ohne Benutzerliste auch mit Kräften anderer Wehren | PIN je Benutzer (bis Phase 4, Benutzerverwaltung nötig), freie Rollenwahl ohne Prüfung (Phase 5) |
-| E15 | *Überholt durch `plan-nur-http.md` (Meldi spricht nur HTTP, HTTPS macht der Reverse Proxy), nur als Verlauf.* **lego mit Datei-Zertifikat** statt Caddy-Build mit DNS-Modul | Das offizielle Caddy-Release enthält kein deSEC-Modul. Ein eigenes Build mit `xcaddy` bräuchte Go und ließe sich nicht als offizielles Release mit fester Prüfsumme in `WERKZEUGE` halten. lego (Provider `desec`) kommt wie Caddy und uv als offizielles Release mit Prüfsumme ins Paket. Nur lego sieht den deSEC-Token. Preis: Caddy liest Datei-Zertifikate nur beim Start, nach einer Erneuerung startet das Startfenster Caddy neu | Caddy mit DNS-Modul (`xcaddy` oder Download mit Plugin von caddyserver.com), Challenge per `http-01`/`tls-alpn-01` (offener Port, im ELW-WLAN von außen nicht erreichbar) |
-| E16 | *Überholt durch `plan-nur-http.md` (Meldi spricht nur HTTP, HTTPS macht der Reverse Proxy), nur als Verlauf.* **Verbindungsart im Startfenster, ELW-Rechner über `localhost`** | Ohne Internet bleibt nur die lokale CA. Damit sie nicht lästig ist: CA im Datenordner statt im Benutzerprofil (sonst je Benutzer, Rechner oder Startart eine neue CA mit gleichem Namen, Firefox meldet dann `SEC_ERROR_BAD_SIGNATURE`), Root per QR-Code auf die Handys, der ELW-Rechner braucht über `localhost` gar keins | Reines HTTP für die Handys (kein Mikrofon, kein Service Worker, Klartext im WLAN), `https://localhost` am ELW-Rechner mit `hosts`-Eintrag |
+| E15 | *Überholt durch `archiv/plan-nur-http.md` (Meldi spricht nur HTTP, HTTPS macht der Reverse Proxy), nur als Verlauf.* **lego mit Datei-Zertifikat** statt Caddy-Build mit DNS-Modul | Das offizielle Caddy-Release enthält kein deSEC-Modul. Ein eigenes Build mit `xcaddy` bräuchte Go und ließe sich nicht als offizielles Release mit fester Prüfsumme in `WERKZEUGE` halten. lego (Provider `desec`) kommt wie Caddy und uv als offizielles Release mit Prüfsumme ins Paket. Nur lego sieht den deSEC-Token. Preis: Caddy liest Datei-Zertifikate nur beim Start, nach einer Erneuerung startet das Startfenster Caddy neu | Caddy mit DNS-Modul (`xcaddy` oder Download mit Plugin von caddyserver.com), Challenge per `http-01`/`tls-alpn-01` (offener Port, im ELW-WLAN von außen nicht erreichbar) |
+| E16 | *Überholt durch `archiv/plan-nur-http.md` (Meldi spricht nur HTTP, HTTPS macht der Reverse Proxy), nur als Verlauf.* **Verbindungsart im Startfenster, ELW-Rechner über `localhost`** | Ohne Internet bleibt nur die lokale CA. Damit sie nicht lästig ist: CA im Datenordner statt im Benutzerprofil (sonst je Benutzer, Rechner oder Startart eine neue CA mit gleichem Namen, Firefox meldet dann `SEC_ERROR_BAD_SIGNATURE`), Root per QR-Code auf die Handys, der ELW-Rechner braucht über `localhost` gar keins | Reines HTTP für die Handys (kein Mikrofon, kein Service Worker, Klartext im WLAN), `https://localhost` am ELW-Rechner mit `hosts`-Eintrag |
 | E17 | **Modelle lädt nur das Startfenster, nur auf Klick** | Der Betreiber wählt das Modell und lädt es bei der Einrichtung, ohne Kommandozeile. Erlaubt sind nur `huggingface.co` (Modelle, gepinnte Revision, SHA-256 geprüft) und der Paketindex aus `uv.lock`, ohne Telemetrie, ohne automatischen Download und ohne Update-Prüfung. Der Download läuft als Kindprozess (`meldi modell laden`, Job-Objekt wie der Server), Server und Frontend bleiben ohne externe Requests (`HF_HUB_OFFLINE=1`). Vorgabe ist Cohere 2.0 Nano, ein Wechsel geschieht über „Server beenden“ und Neustart | Download im Installer (keine Wahl, kein Klick), Offline-Zusatzpaket per USB-Stick, automatische Updates der Modelle |
 
 ---
@@ -610,7 +618,7 @@ die Ausnahme: „Im Browser öffnen“ geht immer auf `http://localhost:8000`, o
 | Risiko | Auswirkung | Maßnahme |
 |---|---|---|
 | Fachbegriffe/Dialekt schlecht erkannt | Melder müssen mehr tippen | Echte Aufnahmen sammeln, Vokabular erweitern, ggf. Fine-Tuning |
-| ELW-Rechner langsamer als gemessen | Wartezeit > 5 s | Auf Zielhardware messen (≥ 8 Threads); Auslastung der Spracherkennung auf der Statusseite sichtbar |
+| ELW-Rechner langsamer als gemessen | Wartezeit > 5 s | Auf Zielhardware messen (≥ 8 Threads); Auslastung der Spracherkennung unter „Technik“ in der ELW-Ansicht sichtbar |
 | Ähnlich klingende Empfänger (Einsatzleitwagen ↔ Einsatzleiter) | Falscher Empfänger übernommen | Melder sieht Ergebnis vor dem Senden; Sprachregelung „ELW“; ggf. höhere Schwelle |
 | HTTPS mit Privathandys | Ohne vertrautes Zertifikat kein Mikrofon | Liegt beim Betreiber (Reverse Proxy, E7). Ohne HTTPS zeigt die Melder-Seite „Mikrofon nur über HTTPS verfügbar“, `http://` bei der Adresse warnt gelb im Startfenster |
 | Windows-Skripte und Proxy-Anbindung noch nicht auf Zielsystem getestet | Inbetriebnahme hakt | Test auf ELW-Rechner (Roadmap) |

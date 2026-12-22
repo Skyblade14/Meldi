@@ -52,6 +52,7 @@ Ortsnamen verraten den Standort. Deshalb liegen sie nur im gitignorierten Ordner
   `e1: {bezeichnung: "Brand Sägewerk, Musterau", begriffe: [Musterau, Am Rain, Mühlweg]}`. Ohne die Datei bricht
   `--vokabular` mit einer Meldung ab, die Orte-Spalten fehlen in der Auswertung.
 - `lokal/ortsliste.txt`: ein Name pro Zeile, `#` für Kommentare, für `nachkorrektur.py --liste ortsliste|beide`.
+
 Ergebnisse: `results/<zeit>_summary.md` (Übersicht) und `results/<zeit>_details.csv` (jede Aufnahme).
 
 **Wichtig:** Die Zeiten gelten für den Rechner, auf dem gemessen wird – final auf dem ELW-Rechner laufen lassen.

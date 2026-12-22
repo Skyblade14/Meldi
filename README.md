@@ -27,7 +27,7 @@ Mit Meldi spricht der Melder die Nachricht ins **eigene Smartphone**. Meldi schr
    Keine App, kein Konto, kein Passwort. Es reicht der Browser auf dem Handy.
 3. **Nachricht einsprechen.** Mikrofon-Taste drücken, „An Einsatzleitung …“ sagen, Inhalt sprechen, absenden.
    Jedes Feld lässt sich auch tippen oder korrigieren.
-4. **Im ELW mitlesen.** Neue Nachrichten erscheinen live. Das ELW-Personal sichtet sie, hakt sie ab und überträgt
+4. **Im ELW mitlesen.** Neue Nachrichten erscheinen live. Das ELW-Personal liest sie, hakt sie ab und überträgt
    Text und Fotos mit wenigen Klicks nach EDP Web.
 
 Meldi kümmert sich nur um diesen Weg von der Einsatzstelle ins ELW. Für Stabsarbeit, Einsatztagebuch und Lage bleibt die

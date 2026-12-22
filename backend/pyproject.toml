@@ -16,7 +16,6 @@ dependencies = [
     "pillow>=13.0.0",
     "customtkinter>=5.2",
     "segno>=1.6.6",
-    "cryptography>=50.0.2",
 ]
 
 [project.optional-dependencies]

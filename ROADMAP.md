@@ -1,6 +1,6 @@
 # Roadmap
 
-Stand: 18.12.2026 · Architektur: [docs/architecture.md](docs/architecture.md) · Betrieb: [docs/betrieb.md](docs/betrieb.md)
+Stand: 22.12.2026 · Architektur: [docs/architecture.md](docs/architecture.md) · Betrieb: [docs/betrieb.md](docs/betrieb.md)
 
 Hier stehen nur offene Themen. Was fertig ist, steht im Code, in der Doku und in der Git-Historie.
 
@@ -84,7 +84,7 @@ weiteren Ausbau passieren, weil die Ergebnisse die Bedienung beeinflussen.
 ## Netz und HTTPS
 
 Meldi spricht nur HTTP, HTTPS macht ein Reverse Proxy des Betreibers. Die Adresse des Proxys steht im Startfenster
-([Plan](docs/plan-nur-http.md), [Betrieb, Reverse Proxy](docs/betrieb.md#reverse-proxy)). Der ELW-Rechner geht über
+([Plan](docs/archiv/plan-nur-http.md), [Betrieb, Reverse Proxy](docs/betrieb.md#reverse-proxy)). Der ELW-Rechner geht über
 `http://localhost:8000`.
 
 - Welcher Router ist im ELW verbaut? Kann er lokale DNS-Einträge (für den Namen des Proxys ohne Internet)?
@@ -97,8 +97,6 @@ Meldi spricht nur HTTP, HTTPS macht ein Reverse Proxy des Betreibers. Die Adress
 
 - **Funktionen des Einsatzes bearbeiten** (zurückgestellt): hinzufügen, umbenennen, Aliase pflegen, die die Erkennung
   verbessern. Kein Löschen, alte Nachrichten behalten den alten Namen
-- **Repo bereinigen** (zurückgestellt): Frontend auf Überflüssiges prüfen. Im Backend und bei den Skripten ist nur noch
-  `backend/alembic/README` entbehrlich
 
 ---
 
@@ -107,15 +105,16 @@ Meldi spricht nur HTTP, HTTPS macht ein Reverse Proxy des Betreibers. Die Adress
 Ziel: Meldi läuft auf dem echten ELW-Rechner mit NAS, Netz und Handys und ist einsatzbereit. Die Schritte stehen in
 [docs/betrieb.md](docs/betrieb.md). Baut auf dem Test auf echter Hardware und den Festlegungen zu Netz und HTTPS (Reverse Proxy) auf.
 
-- **Rechner auswählen und prüfen:** Welcher Rechner genau? Mindestens 8 CPU-Threads für `large-v3-turbo` (sonst
-  Modellwahl neu bewerten), genug Speicherplatz, Standby im Einsatz ausgeschlossen
+- **Rechner auswählen und prüfen:** Welcher Rechner genau? Mindestens 8 CPU-Threads (gemessen mit
+  `large-v3-turbo`, die Vorgabe Cohere 2.0 Nano dort messen), genug Speicherplatz, Standby im Einsatz ausgeschlossen
 - **Update einmal auf dem echten Rechner durchspielen:** Update und Rückweg mit echten Einsatz-Datenbanken, Migrationen
   beim Öffnen eines Einsatzes prüfen
 - **Meldi installieren:** Release-Paket laden und `installieren.cmd` ausführen (Internet nötig)
 - **Datenordner prüfen:** Der Installer legt die Datenbanken nach `<Zielordner>\data`. Zielordner auf einem lokalen, von
   BitLocker erfassten Laufwerk wählen, nie die NAS. Das Startfenster zeigt den Pfad nicht an. Entscheiden, ob es das
   soll
-- **Rechner absichern:** BitLocker, Windows-Firewall eingehend TCP 443 und 80 nur für das private Netz
+- **Rechner absichern:** BitLocker, Windows-Firewall eingehend nur für den Reverse Proxy (auf demselben
+  Rechner dessen Port, sonst Port 8000 nur von seiner Adresse)
 - **NAS einrichten:** Freigabe mit Schreiben und Löschen nur für das Konto des ELW-Rechners, Snapshots oder Papierkorb,
   Sicherung der NAS, Verschlüsselung, Laufwerk unter demselben Konto wie `meldi-start` verbinden
 - **Offline-Probe:** Rechner ohne Internet starten, Modell lädt, Sprachaufnahme, Foto und Absenden funktionieren
