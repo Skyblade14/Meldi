@@ -8,11 +8,14 @@ den Eintrag dann wie der Melder.
 
 from weakref import WeakKeyDictionary
 
+import httpx
 import pytest
 from playwright.sync_api import BrowserContext, Page, Request, Route, expect
 
+from app.config import get_settings
 from app.db import new_session
 from app.models import Einsatz, Nachricht
+from app.services import ablage
 from app.services.seed import neuer_einsatz
 from tests.conftest import code
 from tests.ui.conftest import PUFFER_JS, beende_sitzungen, jpeg, oeffnen, spreche, warte_bis, zugang_fehlt
@@ -481,6 +484,39 @@ def test_foto_ohne_verbindung_bleibt_im_puffer_und_wird_beim_oeffnen_hochgeladen
     (foto,) = n.anhaenge
     assert foto.art == "foto"
     assert foto.meta["gps"] == pytest.approx({"lat": 52.52, "lon": 13.405})
+
+
+def test_drei_eintraege_mit_foto_kommen_nacheinander_an_wenn_die_grenze_nur_fuer_einen_reicht(
+    melder_seite, server, tmp_path, monkeypatch
+):
+    monkeypatch.setattr(ablage, "MAX_UPLOADS_JE_ANMELDUNG", 1, raising=False)
+    funkloch = Funkloch(melder_seite)
+    funkloch.beginne()
+    for nr in (1, 2, 3):
+        melder_seite.set_input_files("input[type=file]", jpeg(tmp_path / f"{nr}.jpg"))
+        expect(melder_seite.get_by_test_id("foto-kachel").locator("img")).to_be_visible()
+        sende_offline(melder_seite, "ELW", f"Lage {nr}", nr)
+    funkloch.ende()
+    pruefe_verbindung(melder_seite)
+
+    cookies = {c["name"]: c["value"] for c in melder_seite.context.cookies()}
+    for nr in (1, 2, 3):
+        oeffne_ersten(melder_seite, f"Lage {nr}")
+        warte_bis(melder_seite, lambda: len(list(get_settings().vorlaeufig_dir.rglob("*.json"))) == 1)
+        expect(melder_seite.locator(".fotos .status")).to_have_count(0)
+        # Die Grenze greift wirklich: Neben dem Foto dieses Eintrags passt nichts mehr.
+        r = httpx.post(
+            f"{server.url}/api/uploads/foto",
+            cookies=cookies,
+            files={"datei": ("f.jpg", (tmp_path / "1.jpg").read_bytes(), "image/jpeg")},
+        )
+        assert (r.status_code, r.json().get("detail")) == (507, "Zu viele Anhänge offen"), r.text
+        absenden_und_erwarte(melder_seite, nr)
+    expect(eintraege(melder_seite)).to_have_count(0)
+    warte_auf_leeren_puffer(melder_seite)
+    assert [(n.inhalt, [a.art for a in n.anhaenge]) for n in nachrichten()] == [
+        (f"Lage {nr}", ["foto"]) for nr in (1, 2, 3)
+    ]
 
 
 def test_offener_eintrag_ersetzt_das_formular_und_sichert_es_als_entwurf(melder_seite):
