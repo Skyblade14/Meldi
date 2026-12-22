@@ -78,8 +78,8 @@ VERSION_MUSTER = re.compile(r"\d+\.\d+\.\d+(-rc\.\d+)?")
 UNVEROEFFENTLICHT = "## Unveröffentlicht"
 
 # Entfernen, sobald die Bedingungen für den ersten echten Einsatz (ROADMAP.md) erfüllt sind.
-WARNUNG = """> **Achtung:** Meldi hat noch keine Zugangsprüfung. Jedes Gerät im WLAN oder VPN kann alle Nachrichten, Aufnahmen und
-> Fotos lesen. Diese Version ist nur für Tests und Übungen ohne echte Einsatzdaten gedacht."""
+WARNUNG = """> **Achtung:** Meldi ist in der Erprobung. Diese Version ist nur für Tests und Übungen ohne echte Einsatzdaten gedacht.
+> Was vor dem ersten echten Einsatz noch fehlt, steht in der `ROADMAP.md`."""
 INSTALLATION = """## Installation
 
 ZIP herunterladen, entpacken und `installieren.cmd` starten. Details stehen in `docs/betrieb.md`."""

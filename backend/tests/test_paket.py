@@ -60,7 +60,7 @@ def test_leerer_changelog_abschnitt_blockiert(tmp_path):
 def test_notizen_enthalten_warnung_und_nur_den_eigenen_abschnitt(tmp_path):
     wurzel = projekt(tmp_path, changelog="## 0.2.0-rc.1 (2026-11-09)\n\n- Neu\n\n## 0.1.0 (2026-01-01)\n\n- Alt\n")
     notizen = paket.release_notizen("v0.2.0-rc.1", wurzel)
-    assert "keine Zugangsprüfung" in notizen and "- Neu" in notizen and "- Alt" not in notizen
+    assert "nur für Tests und Übungen ohne echte Einsatzdaten" in notizen and "- Neu" in notizen and "- Alt" not in notizen
 
 
 def test_setze_version_aendert_alle_manifeste(tmp_path):
