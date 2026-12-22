@@ -224,3 +224,103 @@ def test_absenden_bei_vollem_speicher_nennt_den_grund_und_behaelt_text_und_foto(
     pruefe_abgelehnte_kachel(melder_seite)
     freier_platz(monkeypatch, 100)
     sende_mit_erneut_und_pruefe(melder_seite)
+
+
+def lege_aelteren_entwurf_an(page) -> None:
+    """Ein Eintrag in „Nicht übermittelt“: tippen und die Seite neu laden."""
+    page.get_by_label("An", exact=True).fill("ELW")
+    page.get_by_label("Inhalt", exact=True).fill("Älterer Entwurf")
+    warte_bis(page, lambda: page.evaluate(PUFFER_JS) == 1)
+    page.reload()
+    expect(page.get_by_test_id("puffer-eintrag")).to_have_count(1)
+
+
+def oeffnen_knopf(page):
+    return page.get_by_test_id("puffer-eintrag").get_by_role("button", name="Öffnen")
+
+
+def test_bei_vollem_speicher_bleiben_absenden_und_andere_eintraege_frei_und_ohne_foto_geht_nichts_raus(
+    melder_seite, tmp_path, waechter, monkeypatch
+):
+    waechter.erlaube("status of 507")
+    lege_aelteren_entwurf_an(melder_seite)
+    freier_platz(monkeypatch, 0.5)
+    fuelle_text(melder_seite)
+    melder_seite.set_input_files(FOTO_INPUT, jpeg(tmp_path / "a.jpg"))
+    pruefe_abgelehnte_kachel(melder_seite)
+    expect(absenden(melder_seite)).to_be_enabled()
+    expect(oeffnen_knopf(melder_seite)).to_be_enabled()
+    expect(melder_seite.get_by_text("Fehlerhaftes Foto entfernen")).to_have_count(0)
+
+    # Absenden versucht das Foto noch einmal, und ohne das Foto geht auch der Text nicht raus.
+    with melder_seite.expect_response(lambda r: r.url.endswith("/api/uploads/foto")) as antwort:
+        absenden(melder_seite).click()
+    assert antwort.value.status == 507
+    expect(melder_seite.get_by_text(NICHT_UEBERMITTELT, exact=True)).to_be_visible()
+    expect(melder_seite.get_by_label("Inhalt", exact=True)).to_have_value("Lagebild")
+    expect(kacheln(melder_seite).locator("img")).to_be_visible()
+    with new_session() as db:
+        assert db.query(Nachricht).count() == 0
+
+    # Die andere Nachricht lässt sich öffnen und senden, die mit Foto wartet so lange in der Liste.
+    oeffnen_knopf(melder_seite).click()
+    expect(melder_seite.get_by_label("Inhalt", exact=True)).to_have_value("Älterer Entwurf")
+    expect(kacheln(melder_seite)).to_have_count(0)
+    expect(melder_seite.get_by_test_id("puffer-eintrag")).to_contain_text("1 Foto")
+    absenden(melder_seite).click()
+    expect(melder_seite.get_by_role("status")).to_contain_text("Nr. 1")
+    n, fotos = gespeichert()
+    assert (n.inhalt, fotos) == ("Älterer Entwurf", [])
+
+    freier_platz(monkeypatch, 100)
+    oeffnen_knopf(melder_seite).click()
+    expect(melder_seite.get_by_label("Inhalt", exact=True)).to_have_value("Lagebild")
+    warte_auf_upload(melder_seite)
+    absenden(melder_seite).click()
+    expect(melder_seite.get_by_role("status")).to_contain_text("Nr. 2")
+    with new_session() as db:
+        zweite = db.query(Nachricht).filter_by(lfd_nr=2).one()
+        assert (zweite.inhalt, [a.art for a in zweite.anhaenge]) == ("Lagebild", ["foto"])
+
+
+def test_andere_upload_fehler_sperren_weiter_auch_neben_vollem_speicher(melder_seite, tmp_path, waechter):
+    waechter.erlaube("status of 50[37]")
+    waechter.erwarte_puffer()  # der ältere Entwurf bleibt liegen
+    lege_aelteren_entwurf_an(melder_seite)
+    ueberlastet = (503, "ELW überlastet")
+    antworten = [ueberlastet, (507, SPEICHER_VOLL), ueberlastet]
+
+    def lehne_ab(route) -> None:
+        status, detail = antworten.pop(0)
+        route.fulfill(status=status, json={"detail": detail})
+
+    melder_seite.context.route("**/api/uploads/foto", lehne_ab)
+    fuelle_text(melder_seite)
+
+    def pruefe_gesperrt() -> None:
+        expect(absenden(melder_seite)).to_be_disabled()
+        expect(oeffnen_knopf(melder_seite)).to_be_disabled()
+        expect(melder_seite.get_by_test_id("oeffnen-gesperrt")).to_contain_text("Fehlerhaftes Foto entfernen")
+
+    def pruefe_frei() -> None:
+        expect(absenden(melder_seite)).to_be_enabled()
+        expect(oeffnen_knopf(melder_seite)).to_be_enabled()
+        expect(melder_seite.get_by_test_id("oeffnen-gesperrt")).to_have_count(0)
+
+    melder_seite.set_input_files(FOTO_INPUT, jpeg(tmp_path / "a.jpg"))
+    expect(kacheln(melder_seite)).to_contain_text("ELW überlastet")
+    pruefe_gesperrt()
+    melder_seite.set_input_files(FOTO_INPUT, jpeg(tmp_path / "b.jpg"))
+    expect(kacheln(melder_seite).nth(1)).to_contain_text(SPEICHER_VOLL)
+    pruefe_gesperrt()  # das andere fehlerhafte Foto sperrt trotzdem
+
+    kacheln(melder_seite).filter(has_text="ELW überlastet").get_by_role("button", name="Foto entfernen").click()
+    expect(kacheln(melder_seite)).to_have_count(1)
+    pruefe_frei()
+
+    # Scheitert der neue Versuch aus einem anderen Grund, sperrt dasselbe Foto wieder.
+    kacheln(melder_seite).get_by_role("button", name="erneut").click()
+    expect(kacheln(melder_seite)).to_contain_text("ELW überlastet")
+    pruefe_gesperrt()
+    kacheln(melder_seite).get_by_role("button", name="Foto entfernen").click()
+    pruefe_frei()
