@@ -79,7 +79,38 @@ docs/      Architektur, Betrieb, Teststrategie, Logo, plaene/, archiv/
 site/      Projektseite und Nutzerdoku (GitHub Pages)
 ```
 
-## Harness
+## Arbeiten mit Claude Code
+
+Größere Aufgaben laufen in zwei Sitzungen, dazwischen steht nur die Plandatei:
+
+1. **Planen** (Opus): `/planen <Aufgabe>` klärt Ziel und Entscheidungen und schreibt `docs/plaene/<slug>.md`. Du gibst den
+   Plan frei.
+2. **Umsetzen** (neue Sitzung): `claude --model sonnet --effort medium "/umsetzen <slug>"`. Am Ende steht ein PR mit
+   grüner CI, der Merge bleibt bei dir.
+
+| Rolle | Umsetzung | Aufgabe |
+|---|---|---|
+| Planer | Sitzung 1, Opus | Code erkunden, Entscheidungen abfragen, Plan mit Schnittstellen und Akzeptanzpunkten |
+| Tester | Subagent `tester`, Sonnet, Effort `high` | Integrations- und UI-Tests aus dem Plan, bevor es Code gibt, eigener Commit |
+| Umsetzung | Sitzung 2, Sonnet, Effort `medium` | Code, Unit-Tests, `docs/funktionen.md`, PR und CI |
+| Reviewer | Subagent `reviewer`, frischer Opus, Effort `high` | Diff gegen Plan und Regeln, Befunde als JSON, eine Runde (Nachreview nur bei `hoch`) |
+
+Warum so:
+
+- **Neue Sitzung:** Was Opus beim Erkunden gelesen hat, wird bei der Umsetzung nicht bei jedem Aufruf mitbezahlt.
+- **Kein eigener Orchestrator:** Er wäre ein weiterer Kontext, der denselben Code liest und nur Aufträge weiterreicht.
+- **Eigener Tester mit höherem Effort:** Er kennt keine Umsetzung und prüft den Plan. Schwache Tests bemerkt kein Skript.
+- **Eigener Commit für seine Tests:** `testschutz.py` vergleicht mit `origin/main` und sieht nicht, wenn neue Tests auf dem
+  Branch wieder gelockert werden. Der Reviewer prüft deshalb jede Änderung nach diesem Commit.
+
+Winzige Änderungen (eine Stelle, bis etwa 50 Zeilen, nicht heikel) setzt die Planungssitzung nach Freigabe direkt um, ohne
+Plandatei, Tester und Review. Große Vorhaben teilt der Plan in mehrere PRs nacheinander.
+
+## Harness (eingefroren)
+
+Seit dem 22.12.2026 laufen neue Aufgaben wie oben beschrieben, die Harness wird nicht weiterentwickelt. Bekannte Lücken:
+`run` endet nach den Wellen (`review` und `pr` von Hand starten), und ein Hinweis aus einer Eskalation wirkt nur auf offene
+Steps, nicht nach Merge, Review oder CI.
 
 Die Harness führt einen freigegebenen Plan (`docs/plaene/<slug>.md`) unter Linux ohne weitere Rückfragen bis zu
 einem geprüften Pull Request. Der einzige Haltepunkt ist die Freigabe des Plans; der Merge bleibt beim Nutzer.
@@ -89,7 +120,7 @@ Format und Ablauf stehen in [plaene/harness.md](plaene/harness.md), die Regeln d
 
 | Rolle | Umsetzung | Aufgabe |
 |---|---|---|
-| Planer | Claude Opus, Skill `/planen` | Ziel klären, Code erkunden, Entscheidungen abfragen, Plan schreiben und prüfen |
+| Planer | Claude Opus | Ziel klären, Code erkunden, Entscheidungen abfragen, Plan schreiben und prüfen |
 | Orchestrierer | `tools/harness/harness.py` (Python, nur Standardbibliothek) | Wellen und Steps, Worktrees, Zustand, Commit, Merge, Prüfungen; entscheidet nie fachlich |
 | Tester | opencode, Agent `tester`, `deepseek/deepseek-flash#high` | schreibt aus den Akzeptanzkriterien Tests, die ohne Umsetzung rot sind |
 | Implementierer | opencode, Agent `implementierer`, `deepseek/deepseek-flash#high` | macht die Tests grün, ändert nur die erlaubten Dateien, nie die Testdateien |
@@ -99,8 +130,8 @@ Format und Ablauf stehen in [plaene/harness.md](plaene/harness.md), die Regeln d
 
 **Ablauf:**
 
-1. `/planen` schreibt den Plan und prüft ihn mit `python tools/harness/harness.py check docs/plaene/<slug>.md`.
-2. Nach Freigabe startet der Skill `run` im Hintergrund (`setsid`, Log unter `.harness/<slug>/run.log`). Der Lauf
+1. Plan im Format der Harness schreiben und mit `python tools/harness/harness.py check docs/plaene/<slug>.md` prüfen.
+2. Nach Freigabe `run` im Hintergrund starten (`setsid`, Log unter `.harness/<slug>/run.log`). Der Lauf
    legt den Branch `harness/<slug>` von `origin/main` an und je Step einen Worktree unter `.harness/wt/<slug>/<step>`.
    Steps einer Welle laufen parallel (höchstens `MELDI_HARNESS_PARALLEL`, Standard 3). Je Step: Tester schreibt
    die Tests (müssen rot sein), Implementierer macht sie grün (Scope, unveränderte Testdateien, Test-Schutz,
@@ -133,13 +164,6 @@ Agent-Aufruf gilt ein Timeout von 20 Minuten (`MELDI_HARNESS_TIMEOUT`), Tokens u
 Entwicklungsrechners: je Step läuft nur die Stufe aus `pruefung`, `voll` erst nach dem Merge der Welle. Jede
 Eskalation liest den Kontext der Planungssitzung erneut (nach mehr als 1 h ohne Cache), deshalb ist sie teuer und
 soll selten bleiben.
-
-**Light-Pfad:** Kleine, klare Aufgaben (ein Auftrag ohne Wellen, bis etwa 300 Zeilen Produktivcode, keine Architekturentscheidung, kein Rechte-, Datenschutz- oder
-Kernmodul-Code, keine Migration, keine Testinfrastruktur, kein neuer UI-Ablauf) setzt die Planungssitzung nach
-Freigabe eines Kurzplans selbst um, ohne Plandatei, opencode-Agents und Opus-Review. Das Netz bleiben Test zuerst,
-`regression.py`, Test-Schutz und die Pflichtprüfungen im PR. Kriterien und Ablauf in `.claude/skills/planen/SKILL.md`
-(Schritt 2b). Grund: Die Umsetzung mit DeepSeek ist billig, das Review mit Opus kostet je Runde ein Vielfaches davon
-und lohnt sich erst bei größeren oder heiklen Änderungen.
 
 ## Release
 
