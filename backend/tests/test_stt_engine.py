@@ -3,6 +3,7 @@
 import argparse
 import asyncio
 import threading
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -188,9 +189,22 @@ def _download(monkeypatch, tmp_path, argv=(), **settings):
 
 
 def test_download_model_beide_variablen_gesetzt_laedt_das_gepinnte_katalogmodell(monkeypatch, tmp_path):
+    import huggingface_hub
+
     from app.stt import katalog
 
-    aufrufe = _download(monkeypatch, tmp_path, stt_model="small", stt_modell="whisper-turbo")
+    aufrufe = []
+
+    def snapshot_download(repo, *, revision, cache_dir, **kw):
+        aufrufe.append((repo, revision, Path(cache_dir)))
+        raise ConnectionError("im Test ohne Netz")
+
+    monkeypatch.setattr(huggingface_hub, "snapshot_download", snapshot_download)
+    monkeypatch.setattr(huggingface_hub.constants, "HF_HUB_OFFLINE", True)  # laden() setzt es um, Test stellt es zurück
+    monkeypatch.setenv("HF_HUB_OFFLINE", "1")
+    monkeypatch.setenv("HF_HUB_DISABLE_TELEMETRY", "1")
+    with pytest.raises(SystemExit, match="im Test ohne Netz"):
+        _download(monkeypatch, tmp_path, stt_model="small", stt_modell="whisper-turbo")
     eintrag = katalog.finde("whisper-turbo")
     assert aufrufe == [(eintrag.repo, eintrag.revision, tmp_path)]
 
