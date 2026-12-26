@@ -39,6 +39,17 @@ def test_laenge_zaehlt_nach_dem_zusammensetzen(tmp_path):
     assert passwort.pruefe(tmp_path, "ü" * 128)
 
 
+def test_gespeichertes_passwort_gilt_nach_einem_update_weiter(tmp_path):
+    """Andere scrypt-Parameter machten jedes gesetzte Passwort ungültig."""
+    pruefwert = (
+        "9a4c3e44c09a91472eab8797f4e3069e17ccea262cddb2fc0b1292ce28941d59"
+        "c8bd31258cf5c84beabceeb2ba3ac8b5bc60440322fb9e9273311af4ea93d614"
+    )
+    daten = {"salz": bytes(range(16)).hex(), "hash": pruefwert, "stand": "a" * 32}
+    (tmp_path / DATEI).write_text(json.dumps(daten), encoding="utf-8")
+    assert passwort.pruefe(tmp_path, GUT) == "a" * 32
+
+
 def test_falsches_passwort_und_kein_passwort(tmp_path):
     assert passwort.stand(tmp_path) is None and passwort.pruefe(tmp_path, GUT) is None
     passwort.setze(tmp_path, GUT)
@@ -226,6 +237,16 @@ def test_hoechstens_tausend_adressen_die_aelteste_faellt_heraus(bremse):
     assert len(bremse._absender) == 1000
     assert not bremse.versuch("zweite")  # nur die älteste ist vergessen
     assert bremse.versuch("alt")
+
+
+def test_ein_neuer_versuch_macht_die_adresse_wieder_jung(bremse):
+    bremse.versuch("a")
+    for i in range(999):
+        bremse.versuch(f"n{i}")
+    for _ in range(4):
+        bremse.versuch("a")
+    bremse.versuch("neu")  # verdrängt n0, nicht die gerade gesperrte Adresse
+    assert not bremse.versuch("a") and "n0" not in bremse._absender
 
 
 def test_abgelaufene_fallen_zuerst_heraus(bremse, uhr):
