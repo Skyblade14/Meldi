@@ -210,6 +210,25 @@ def test_geaenderter_text_beim_zweiten_versuch_wird_nicht_still_verworfen(melder
         assert [n.inhalt for n in db.query(Nachricht).all()] == ["Erster Text"]
 
 
+@pytest.mark.parametrize(
+    "feld,eingetippt,gespeichert",
+    [("an", "Einsatz\u2028leitung", "Einsatz leitung"), ("inhalt", "Lage stabil\x85", "Lage stabil")],
+    ids=["an-zeilentrenner", "inhalt-u0085-am-ende"],
+)
+def test_unsichtbare_steuerzeichen_melden_keine_schon_uebermittelte_nachricht(melder_seite, feld, eingetippt, gespeichert):
+    """Der Server ersetzt solche Zeichen. Das Handy darf die Antwort dann nicht für einen früheren Versuch halten."""
+    werte = {"an": "Einsatzleitung", "inhalt": "Lage stabil", feld: eingetippt}
+    an, inhalt, absenden = felder(melder_seite)
+    an.fill(werte["an"])
+    inhalt.fill(werte["inhalt"])
+    expect({"an": an, "inhalt": inhalt}[feld]).to_have_value(eingetippt)
+    absenden.click()
+    expect(melder_seite.get_by_role("status")).to_contain_text("Nachricht Nr. 1 übermittelt")
+    expect(melder_seite.get_by_test_id("bestaetigung-hinweis")).to_have_count(0)
+    with new_session() as db:
+        assert [getattr(n, feld) for n in db.query(Nachricht).all()] == [gespeichert]
+
+
 SCHAD = '<img src=x onerror="window.__xss=1"><script>window.__xss=1</script>'
 
 
