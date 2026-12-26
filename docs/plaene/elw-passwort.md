@@ -219,3 +219,8 @@ Foto weitergibt.“ Beim Zertifikats-Eintrag „die drei Codes“ in „die Code
 - Im Startfenster dürfen `app.services`, `app.api` und `app.db` nicht importiert werden (`test_abhaengigkeitsrichtung`).
 
 ## Änderungen während der Umsetzung
+
+- `ui/test_anmeldung.py::test_kachel_ohne_code_zeigt_nur_den_hinweis` fehlte in der Liste der Teständerungen. Der Fall `ELW` prüft jetzt
+  das Passwortfeld und das Formular statt des QR-Hinweises, vom Nutzer während der Umsetzung freigegeben (26.12.2026).
+- Der Hinweis für weitere ELW-Plätze steht in „Zugang“ auch ohne öffentliche Adresse, das Passwort hängt nicht an ihr.
+- Die Sperre beginnt mit dem fünften Versuch (60 s ab dann) und steht je Sperre einmal im Log, beim ersten abgewiesenen Versuch.

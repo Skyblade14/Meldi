@@ -16,6 +16,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from app import passwort
 from app.config import PROJECT_DIR
 from app.starter import farben
 from app.starter import ordner as o
@@ -641,6 +642,76 @@ def test_schliessen_waehrend_des_starts_wartet_auf_den_start_thread(tmp_path):
         ansicht.schliessen()  # das Fenster schließt erst, wenn der Start-Thread fertig ist
         assert ansicht._schliessen_nach_start and root.winfo_exists()
         assert ansicht.hinweis_var.get() == "Wird beendet..."
+    finally:
+        root.destroy()
+
+
+# --- ELW-Passwort ---
+
+
+def _passwort_eingeben(dialog, erste: str, zweite: str) -> None:
+    for feld, wert in ((dialog.eingabe, erste), (dialog.wiederholung, zweite)):
+        assert feld.cget("show") == "*"
+        feld.delete(0, "end")
+        feld.insert(0, wert)
+    dialog.speichern_knopf.invoke()
+
+
+def test_passwort_dialog_speichert_und_schliesst(tmp_path):
+    root, ansicht, _ = _fenster(tmp_path)
+    try:
+        ansicht.passwort_knopf.invoke()
+        dialog = ansicht.passwort_dialog
+        _passwort_eingeben(dialog, "Löschzug-Geheim 2026", "Löschzug-Geheim 2026")
+        assert not dialog.winfo_exists()
+        assert passwort.pruefe(tmp_path, "Löschzug-Geheim 2026")
+    finally:
+        root.destroy()
+
+
+def test_passwort_dialog_bleibt_bei_fehlern_offen(tmp_path, monkeypatch):
+    passwort.setze(tmp_path, "Das alte Passwort")
+    root, ansicht, _ = _fenster(tmp_path)
+    try:
+        ansicht.passwort_knopf.invoke()
+        dialog = ansicht.passwort_dialog
+        for erste, zweite, text in [
+            ("Löschzug-Geheim 2026", "Löschzug-Geheim 2025", "Die Eingaben stimmen nicht überein."),
+            ("zu kurz", "zu kurz", "Das ELW-Passwort braucht 12 bis 128 Zeichen."),
+        ]:
+            _passwort_eingeben(dialog, erste, zweite)
+            assert dialog.winfo_exists() and dialog.fehler.cget("text") == text
+
+        def gesperrt(*_):
+            raise PermissionError("Zugriff verweigert")
+
+        with monkeypatch.context() as m:
+            m.setattr(passwort, "setze", gesperrt)
+            _passwort_eingeben(dialog, "Löschzug-Geheim 2026", "Löschzug-Geheim 2026")
+        assert dialog.winfo_exists() and "Zugriff verweigert" in dialog.fehler.cget("text")
+
+        dialog.abbrechen_knopf.invoke()
+        assert not dialog.winfo_exists()
+        assert passwort.pruefe(tmp_path, "Das alte Passwort")
+    finally:
+        root.destroy()
+
+
+def test_passwort_knopf_auch_in_der_betriebsansicht(tmp_path):
+    from app.starter.proxy import EigenerProxy
+
+    root, ansicht, _ = _fenster(tmp_path)
+    try:
+        ansicht.auftrag = Startauftrag(KENNUNG, "Brand", tmp_path / "ablage")
+        ansicht.dienste = SimpleNamespace(
+            server=SimpleNamespace(laeuft=True, exitcode=None, logdatei="server.log"), abgestuerzt=False,
+            adresse="https://192.168.8.10/", token="t", proxy=EigenerProxy("https://192.168.8.10"),
+        )
+        ansicht.zeige_betrieb()
+        ansicht._wird_beendet = True
+        ansicht.passwort_knopf.invoke()
+        _passwort_eingeben(ansicht.passwort_dialog, "Löschzug-Geheim 2026", "Löschzug-Geheim 2026")
+        assert passwort.stand(tmp_path)
     finally:
         root.destroy()
 

@@ -192,3 +192,29 @@ def test_0008_gesichtet_wird_neu_mit_audit(db_0001):
     command.downgrade(alembic_config(), "0007")
     with get_engine().connect() as conn:
         assert conn.execute(text("SELECT count(*) FROM audit_event")).scalar_one() == 3
+
+
+def test_0009_passwort_stand_hin_und_zurueck(db_0001):
+    command.upgrade(alembic_config(), "0008")
+    with get_engine().begin() as conn:
+        for zid, rolle in ((1, "elw"), (2, "melder")):
+            conn.execute(text(
+                "INSERT INTO zugang (id, einsatz_id, rolle, code, erstellt_at) "
+                f"VALUES ({zid}, 1, '{rolle}', 'code-{rolle}', '2026-11-01 10:00:00')"
+            ))
+        audit = conn.execute(text("SELECT count(*) FROM audit_event")).scalar_one()
+    assert "passwort_stand" not in spalten("anmeldung")
+
+    command.upgrade(alembic_config(), "0009")
+    assert "passwort_stand" in spalten("anmeldung")
+    with get_engine().connect() as conn:
+        assert conn.execute(text("SELECT id FROM zugang WHERE ersetzt_at IS NULL")).scalars().all() == [2]
+        assert conn.execute(text("SELECT count(*) FROM audit_event")).scalar_one() == audit
+
+    vorher = spalten("anmeldung")
+    command.downgrade(alembic_config(), "0008")
+    assert spalten("anmeldung") == vorher - {"passwort_stand"}
+    with get_engine().connect() as conn:  # beendete Codes bleiben beendet
+        assert conn.execute(text("SELECT id FROM zugang WHERE ersetzt_at IS NULL")).scalars().all() == [2]
+    command.upgrade(alembic_config(), "head")
+    assert spalten("anmeldung") == vorher

@@ -8,8 +8,9 @@ from fastapi import WebSocket, status
 from fastapi.concurrency import run_in_threadpool
 from sqlalchemy import select
 
-from app.db import new_session, utcnow
+from app.db import new_session
 from app.models import Anmeldung
+from app.services import auth_service
 
 log = logging.getLogger(__name__)
 
@@ -22,15 +23,7 @@ class _Client:
 
 def _noch_gueltig(anmeldung_ids: set[int]) -> set[int]:
     with new_session() as db:
-        return set(
-            db.scalars(
-                select(Anmeldung.id).where(
-                    Anmeldung.id.in_(anmeldung_ids),
-                    Anmeldung.abgemeldet_at.is_(None),
-                    Anmeldung.gueltig_bis >= utcnow(),
-                )
-            )
-        )
+        return set(db.scalars(select(Anmeldung.id).where(Anmeldung.id.in_(anmeldung_ids), auth_service.gueltig())))
 
 
 class Notifier:

@@ -112,6 +112,21 @@ describe("Zugang", () => {
     expect(JSON.parse(f.mock.calls[0][1].body)).toEqual({ name: "Max", rolle: "melder", funktion: "EA Brand", zugang: "code123" });
   });
 
+  it("schickt das ELW-Passwort im Body mit, ohne Code", async () => {
+    const f = vi.fn().mockResolvedValue(antwort(200, {}));
+    vi.stubGlobal("fetch", f);
+    setzeZugang("code123");
+    await api.loginMitPasswort("Erika", "ELW", "Löschzug-Geheim 2026");
+    expect(f.mock.calls[0][0]).toBe("/api/auth/login");
+    expect(f.mock.calls[0][1].method).toBe("POST");
+    expect(JSON.parse(f.mock.calls[0][1].body)).toEqual({
+      name: "Erika",
+      rolle: "elw",
+      funktion: "ELW",
+      passwort: "Löschzug-Geheim 2026",
+    });
+  });
+
   it("schickt den Code für die Funktionen als Header, nie in der Adresse", async () => {
     const f = vi.fn().mockResolvedValue(antwort(200, []));
     vi.stubGlobal("fetch", f);

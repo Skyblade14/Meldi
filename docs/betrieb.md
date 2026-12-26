@@ -5,8 +5,9 @@ Architektur: [architecture.md](architecture.md)
 > **Stand:** Startfenster und Windows-Skripte sind noch nicht auf einem Windows-Rechner
 > getestet.
 
-> **Achtung:** Wer den QR-Code eines Einsatzes hat, kommt bis zum Einsatzende hinein. Den Beobachter- und den ELW-Code
-> nur gezielt zeigen, keinen Code per Messenger verschicken (siehe [Zugang](#zugang)).
+> **Achtung:** Wer den QR-Code eines Einsatzes hat, kommt bis zum Einsatzende hinein. Den Beobachter-Code
+> nur gezielt zeigen, keinen Code per Messenger verschicken. Wer das ELW-Passwort kennt, kommt mit vollen Rechten an **alle**
+> Einsätze (siehe [Zugang](#zugang)).
 
 ## Installation unter Windows
 
@@ -34,6 +35,7 @@ müssen nicht vorhanden sein.
 | `C:\Meldi\aktiv` | Verweis auf die laufende Version |
 | `C:\Meldi\data\` | Datenbanken, Modelle, Logs, Sicherungen. `data\` meint unten immer diesen Ordner |
 | `C:\Meldi\data\einstellungen.json` | `adresse` (HTTPS-Adresse des Reverse Proxys für die QR-Codes, ohne sie gibt es keine QR-Codes, auch nicht unter „Zugang“ im ELW; das Startfenster schreibt sie), `lauschadresse` (Vorgabe `127.0.0.1`), `port` (Vorgabe `8000`) und `proxy_adressen` (Liste, Vorgabe `["127.0.0.1"]`, nie `*`). Die letzten drei nur von Hand ändern, siehe Seite „Eigener Reverse Proxy“ in der Nutzerdoku |
+| `C:\Meldi\data\elw-passwort.json` | Prüfwert des ELW-Passworts, nicht das Passwort selbst. Nicht weitergeben |
 | `C:\Meldi\python\`, `C:\Meldi\uv-cache\` | Python und Paket-Zwischenspeicher, lassen sich neu herunterladen |
 
 **Sprachmodell wählen und herunterladen:** Der Installer lädt kein Sprachmodell. Im Startfenster steht unter der
@@ -97,7 +99,8 @@ Laufwerk), den Einsatznamen und die **Adresse für Handys** eintragen: die HTTPS
 
 **Aufrufen:** Am ELW-Rechner öffnet „Im Browser öffnen“ im Startfenster die ELW-Ansicht gleich mit dem ELW-Code, immer
 über `http://localhost:8000`. Der ELW-Rechner braucht dafür weder Proxy noch Zertifikat: `localhost` gilt im Browser als sicher,
-Mikrofon und Anmeldung funktionieren. Die Handys scannen einen QR-Code (siehe [Zugang](#zugang)) und tragen danach Name und Funktion ein. Die Namen sind nur
+Mikrofon und Anmeldung funktionieren. Weitere ELW-Plätze öffnen die Adresse von Meldi, wählen „ELW“ und melden sich mit dem
+ELW-Passwort an. Die Handys scannen einen QR-Code (siehe [Zugang](#zugang)) und tragen danach Name und Funktion ein. Die Namen sind nur
 Angaben der Person, sie werden nicht geprüft. Wer gerade angemeldet ist, zeigt in der ELW-Ansicht die Schaltfläche
 „Angemeldet“.
 
@@ -147,19 +150,27 @@ oder tippen.
 
 ## Zugang
 
-Jeder Einsatz hat drei Zugangscodes, je einen für Melder, Beobachter und ELW. Ein neuer Einsatz bekommt neue, die alten
+Melder und Beobachter scannen einen Zugangscode, je Einsatz und Rolle einen. Ein neuer Einsatz bekommt neue, die alten
 verfallen. Der Code steckt im QR-Code. Die App entfernt ihn nach dem Scan aus der Adressleiste und speichert ihn nicht
 auf dem Handy. Wer die Seite neu lädt, ohne angemeldet zu sein, scannt neu.
 
-| Code | Erlaubt | Wo zu sehen |
+| Zugang | Erlaubt | Woher |
 |---|---|---|
-| Melder | Melder-Ansicht | ELW-Ansicht unter „Zugang“, jedes angemeldete Melder-Handy unter „Zugang“ (oben rechts) |
-| Beobachter | Beobachter-Ansicht (liest alle Nachrichten) | nur ELW-Ansicht unter „Zugang“ |
-| ELW | alle drei Ansichten | nur ELW-Ansicht unter „Zugang“ und über „Im Browser öffnen“ im Startfenster |
+| Melder-Code | Melder-Ansicht | ELW-Ansicht unter „Zugang“, jedes angemeldete Melder-Handy unter „Zugang“ (oben rechts) |
+| Beobachter-Code | Beobachter-Ansicht (liest alle Nachrichten) | nur ELW-Ansicht unter „Zugang“ |
+| ELW-Passwort | alle drei Ansichten, in allen Einsätzen | am Server gesetzt. Am ELW-Rechner geht es ohne: „Im Browser öffnen“ im Startfenster |
 
 Unter „Zugang“ druckt „Drucken“ einen einzelnen Code auf ein eigenes Blatt, mit Einsatz, Rolle und Erklärung, aber ohne
 den Code als Text. Nach „Code ersetzen“ gilt ein Ausdruck nicht mehr.
 
+- **ELW-Passwort setzen oder ändern:** im Startfenster mit „ELW-Passwort...“ oder am Server mit `meldi passwort` (installiert:
+  in `C:\Meldi\aktiv\backend` `.venv\Scripts\python.exe -m app.cli passwort`). 12 bis 128 Zeichen, es gilt für alle Einsätze und
+  übersteht Neustart und Update. Im Browser lässt es sich nicht setzen.
+- **Wer es kennt**, kommt an alle Einsätze. Nur an ELW-Personal geben, nicht auf fremden Geräten im Browser speichern. Ein neues
+  Passwort meldet sofort alle ab, die sich mit dem alten angemeldet haben. Melder, Beobachter und „Im Browser öffnen“ bleiben.
+- **Falsches ELW-Passwort:** Nach fünf Versuchen in einer Minute ist das Gerät eine Minute gesperrt, auch für das richtige.
+  Sind alle Geräte zugleich gesperrt, setzt der Reverse Proxy `X-Forwarded-For` nicht. Versuche stehen im Server-Log.
+- **Nach dem Update** auf diese Version gelten ELW-QR-Codes nicht mehr. Alte Ausdrucke vernichten und ein ELW-Passwort setzen.
 - **Zeigen statt verschicken:** Die Handys scannen den Code mit der eingebauten Kamera-App vom Bildschirm. Kein Foto
   des Codes und kein Versand per Messenger, beides gibt den Zugang an Dritte weiter. Scanner-Apps mit eigenem Verlauf
   oder Bilderkennung in der Cloud meiden.

@@ -14,7 +14,8 @@ Meldi lauscht per HTTP auf `127.0.0.1:8000`. Der Proxy muss Folgendes leisten:
   öffnet nur für Seiten, deren Adresse zum Host-Header oder zur Adresse für Handys passt. Bei älteren Browsern hängen
   auch Anmelden und Senden daran.
 - Die Header `Sec-Fetch-Site` und `Origin` nicht entfernen oder ändern. Daran erkennt Meldi Anfragen fremder Seiten.
-- `X-Forwarded-Proto` (`https`) und `X-Forwarded-For` setzen.
+- `X-Forwarded-Proto` (`https`) und `X-Forwarded-For` setzen. Nach fünf Versuchen mit dem ELW-Passwort sperrt Meldi die
+  Absenderadresse für eine Minute. Fehlt `X-Forwarded-For`, teilen sich alle Geräte eine Sperre.
 - WebSocket-Upgrades durchlassen, für den Live-Kanal unter `/api/ws`.
 - Uploads bis 12 MB annehmen. Aufnahmen und Fotos von den Handys brauchen das. Größeres am besten schon im Proxy
   ablehnen, Meldi lehnt es selbst mit `413` ab.

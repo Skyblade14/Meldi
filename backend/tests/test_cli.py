@@ -2,12 +2,13 @@
 
 import dataclasses
 import hashlib
+import io
 import os
 from pathlib import Path
 
 import pytest
 
-from app import cli
+from app import cli, passwort
 from app.config import Settings
 from app.stt import fabrik, katalog, laden
 from app.stt.base import Faehigkeiten
@@ -326,3 +327,66 @@ def test_fortschritt_mit_echtem_snapshot_download(monkeypatch, tmp_path):
     assert zeilen[0] == "FORTSCHRITT 0" and zeilen[-1] == "FORTSCHRITT 100"
     assert "FORTSCHRITT 50" in zeilen, zeilen  # Bytes der Gewichte genau einmal gezählt
     assert "FORTSCHRITT 99" not in zeilen, zeilen
+
+
+# --- meldi passwort ---
+
+PASSWORT = "Löschzug-Geheim 2026"
+
+
+@pytest.fixture
+def ohne_datenbank(tmp_path, monkeypatch):
+    def nie(*_):
+        raise AssertionError("`meldi passwort` darf die Datenbank nicht anfassen")
+
+    monkeypatch.setattr(cli, "init_engine", nie)
+    monkeypatch.setattr(cli, "upgrade_database", nie)
+    monkeypatch.setattr(cli, "get_settings", lambda: Settings(data_dir=tmp_path))
+    return tmp_path
+
+
+def _eingaben(monkeypatch, *werte: str) -> None:
+    offen = list(werte)
+    monkeypatch.setattr(cli.getpass, "getpass", lambda _: offen.pop(0))
+
+
+@pytest.mark.parametrize("ende", ["", "\n", "\r\n", "\nzweite Zeile\n"])
+def test_passwort_ueber_stdin(ohne_datenbank, monkeypatch, capsys, ende):
+    monkeypatch.setattr("sys.stdin", io.StringIO(PASSWORT + ende))
+    cli.main(["passwort", "--stdin"])
+    assert capsys.readouterr().out == (
+        "ELW-Passwort gesetzt. Wer mit einem früheren Passwort angemeldet war, ist abgemeldet.\n"
+    )
+    assert passwort.pruefe(ohne_datenbank, PASSWORT)
+    assert [p.name for p in ohne_datenbank.iterdir()] == ["elw-passwort.json"]
+
+
+def test_passwort_mit_zweimaliger_verdeckter_eingabe(ohne_datenbank, monkeypatch, capsys):
+    _eingaben(monkeypatch, PASSWORT, PASSWORT)
+    cli.main(["passwort"])
+    assert passwort.pruefe(ohne_datenbank, PASSWORT)
+    assert PASSWORT not in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    ("eingaben", "meldung"),
+    [
+        (("anderes Passwort", "anderes Paswort"), "Die Eingaben stimmen nicht überein."),
+        (("zu kurz", "zu kurz"), "Das ELW-Passwort braucht 12 bis 128 Zeichen."),
+    ],
+    ids=["ungleich", "zu-kurz"],
+)
+def test_passwort_fehler_laesst_das_alte_gelten(ohne_datenbank, monkeypatch, eingaben, meldung):
+    passwort.setze(ohne_datenbank, PASSWORT)
+    _eingaben(monkeypatch, *eingaben)
+    with pytest.raises(SystemExit) as ende:
+        cli.main(["passwort"])
+    assert ende.value.code == meldung  # ein Text als Code heißt Exitcode 1
+    assert passwort.pruefe(ohne_datenbank, PASSWORT)
+
+
+def test_passwort_ueber_stdin_zu_kurz(ohne_datenbank, monkeypatch):
+    monkeypatch.setattr("sys.stdin", io.StringIO("\n"))
+    with pytest.raises(SystemExit, match="12 bis 128 Zeichen"):
+        cli.main(["passwort", "--stdin"])
+    assert passwort.stand(ohne_datenbank) is None

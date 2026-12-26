@@ -1,4 +1,4 @@
-"""Zugangscodes als Links und QR-Codes. Das ELW gibt alle aus, Melder nur den Melder-Code."""
+"""Zugangscodes als Links und QR-Codes. Das ELW gibt Melder- und Beobachter-Code aus, Melder nur den Melder-Code."""
 
 import io
 import secrets
@@ -84,6 +84,11 @@ def _svg(link: str) -> Response:
 
 @router.get("/{rolle}/qr.svg", response_class=Response)
 def qr(rolle: Rolle, anmeldung: CurrentAnmeldung, request: Request, db: DB) -> Response:
+    if rolle == Rolle.ELW:
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN,
+            "Für das ELW gibt es keinen QR-Code. Weitere Plätze melden sich mit dem ELW-Passwort an.",
+        )
     if rolle not in _darf_zeigen(anmeldung):
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Diesen Code gibt nur das ELW aus")
     _adresse_noetig()

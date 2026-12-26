@@ -10,8 +10,9 @@ from pathlib import Path
 
 EINSTELLUNGEN_DATEI = "einstellungen.json"  # `starter.json` gibt es schon je Einsatz
 QR_HINWEIS = (
-    "QR-Codes für die Handys (Melder, Beobachter und ELW) gibt es in der ELW-Ansicht unter "
-    "»Zugang«, dort auch zum Drucken. Codes nicht per Messenger verschicken."
+    "QR-Codes für die Handys (Melder und Beobachter) gibt es in der ELW-Ansicht unter "
+    "»Zugang«, dort auch zum Drucken. Codes nicht per Messenger verschicken. "
+    "Weitere ELW-Plätze melden sich mit dem ELW-Passwort an."
 )
 
 

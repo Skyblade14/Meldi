@@ -19,7 +19,7 @@ export interface AktiveAnmeldung {
 }
 
 export interface Zugang {
-  rolle: Rolle;
+  rolle: Exclude<Rolle, "elw">; // für das ELW gibt es keinen QR-Code
   /** Enthält den Code im Fragment. Nie speichern oder loggen. */
   link: string;
   erstellt_at: string;

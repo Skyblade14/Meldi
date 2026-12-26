@@ -84,6 +84,7 @@ only_mutate = [
     "app/services/zugang_service.py",
     "app/services/auth_service.py",
     "app/api/deps.py",
+    "app/passwort.py",
     "app/stt/postprocess.py",
 ]
 # Nur Tests, die den Kern berühren. Andere lesen Dateien außerhalb von backend/, die im Arbeitsordner fehlen.
@@ -91,6 +92,7 @@ pytest_add_cli_args_test_selection = [
     "tests/test_api.py",
     "tests/test_rechte.py",
     "tests/test_zugang.py",
+    "tests/test_passwort.py",
     "tests/test_postprocess.py",
     "tests/test_ablage.py",
     "tests/test_upload_grenzen.py",

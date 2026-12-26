@@ -20,6 +20,7 @@ from app.starter import einstellungen, farben, modelle, prozesse
 from app.starter import ordner as ordner_modul
 from app.starter import proxy as proxy_modul
 from app.starter.ordner import Analyse, EinsatzInfo, Startauftrag
+from app.starter.passwort_dialog import PasswortDialog
 from app.starter.proxy import ProxyFehler
 
 log = logging.getLogger("meldi.starter")
@@ -111,6 +112,9 @@ class Fenster:
     def _knopf(self, eltern: ctk.CTkFrame, text: str, befehl: Callable[[], None]) -> ctk.CTkButton:
         return ctk.CTkButton(eltern, text=text, command=befehl, height=_FELD_HOEHE)
 
+    def _passwort_setzen(self) -> None:
+        self.passwort_dialog = PasswortDialog(self.root, self.data_dir)
+
     # --- Vor dem Start --------------------------------------------------------------------------------------
 
     def zeige_start(self) -> None:
@@ -171,6 +175,8 @@ class Fenster:
             rahmen, text="Einsatz starten", command=self._starten_klick, state="disabled"
         )
         self.start_knopf.grid(row=12, column=1, columnspan=2, sticky="e")
+        self.passwort_knopf = self._knopf(rahmen, "ELW-Passwort...", self._passwort_setzen)
+        self.passwort_knopf.grid(row=12, column=0, sticky="w")
         self._im_hintergrund(
             lambda: ordner_modul.bekannte_einsaetze(self.data_dir), self._zeige_bekannte, lambda _: None
         )
@@ -535,7 +541,9 @@ class Fenster:
         )
         self.warnung.grid(row=zeile + 2, column=0, columnspan=3, sticky="w", pady=(12, 12))
         knoepfe = ctk.CTkFrame(rahmen, fg_color="transparent", border_width=0)
-        knoepfe.grid(row=zeile + 3, column=0, columnspan=3, sticky="e")
+        knoepfe.grid(row=zeile + 3, column=0, columnspan=3, sticky="ew")
+        self.passwort_knopf = self._knopf(knoepfe, "ELW-Passwort...", self._passwort_setzen)
+        self.passwort_knopf.pack(side="left")
         self.neu_knopf = self._knopf(knoepfe, "Neu starten", self._neu_starten)
         self.beenden_knopf = self._knopf(knoepfe, "Server beenden", self.schliessen)
         self.beenden_knopf.pack(side="right")

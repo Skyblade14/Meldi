@@ -1,3 +1,4 @@
+import logging
 import re
 from typing import Annotated
 from urllib.parse import urlsplit
@@ -6,10 +7,13 @@ from fastapi import Depends, HTTPException, Request, WebSocket, status
 from sqlalchemy.orm import Session
 from starlette.requests import HTTPConnection
 
+from app import passwort as elw_passwort
 from app.config import get_settings
 from app.db import get_db
 from app.models import Anmeldung, Rolle, Zugang
 from app.services import auth_service, zugang_service
+
+log = logging.getLogger(__name__)
 
 SESSION_COOKIE = "meldi_session"
 # Host-Header, der sich gefahrlos in CSP und Links übernehmen lässt
@@ -121,6 +125,31 @@ def zugang_pruefen(request: Request, db: Session, code: str, rolle: Rolle | None
                 status.HTTP_429_TOO_MANY_REQUESTS, "Zu viele falsche Zugangscodes. Bitte in einer Minute erneut versuchen."
             ) from None
         raise HTTPException(status.HTTP_403_FORBIDDEN, str(exc)) from None
+
+
+def passwort_pruefen(request: Request, db: Session, passwort: str) -> str:
+    """ELW-Passwort prüfen, gibt dessen Stand zurück. 403 statt 401 wie bei `zugang_pruefen`."""
+    data_dir = get_settings().data_dir
+    if elw_passwort.stand(data_dir) is None:
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN,
+            "Es ist noch kein ELW-Passwort gesetzt. Am Server mit »meldi passwort« oder im Startfenster setzen.",
+        )
+    bremse: elw_passwort.Passwortbremse = request.app.state.passwort_bremse
+    # uvicorn wertet X-Forwarded-For nur vom eigenen Proxy aus, hier steht also die Adresse des Geräts.
+    absender = request.client.host if request.client is not None else "unbekannt"
+    if not bremse.versuch(absender):
+        raise HTTPException(
+            status.HTTP_429_TOO_MANY_REQUESTS, "Zu viele Versuche. Bitte in einer Minute erneut versuchen."
+        )
+    stand = elw_passwort.pruefe(data_dir, passwort)
+    if stand is None:
+        log.warning("Falsches ELW-Passwort")
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Das ELW-Passwort ist falsch.")
+    bremse.erfolg(absender)
+    if auth_service.aktiver_einsatz(db) is None:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, auth_service.KEIN_EINSATZ)
+    return stand
 
 
 def adresse(request: Request) -> str:

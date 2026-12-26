@@ -29,11 +29,14 @@ Die Daten sind sensibel und dürfen **nur auf dem ELW-Rechner und der NAS danebe
   Betrieb ein Ordner auf der NAS). Vorläufige Uploads bleiben lokal. Nie abgesendete Uploads werden gelöscht
   (nach dem Absenden, beim Abmelden, spätestens beim Serverstart). `MELDI_STT_KEEP_AUDIO` ist nur für die Testphase.
 - **Rechte serverseitig prüfen** (`api/deps.py`: `CurrentAnmeldung`, `ElwAnmeldung`, `LeseAnmeldung` für ELW und
-  Beobachter, `MeldeAnmeldung` für Melder und ELW), nie nur im Frontend. Angemeldet wird mit einem Zugangscode je Einsatz
-  und Rolle aus dem QR-Code, geprüft in `services/zugang_service.py` (der ELW-Code erlaubt alle Rollen).
-- **Zugangscodes nie loggen** und nie in die Ablage oder den Browser-Speicher schreiben. Sie kommen im Fragment
+  Beobachter, `MeldeAnmeldung` für Melder und ELW), nie nur im Frontend. Melder und Beobachter melden
+  sich mit einem Zugangscode je Einsatz und Rolle aus dem QR-Code an (`services/zugang_service.py`), weitere ELW-Plätze mit
+  dem ELW-Passwort (`app/passwort.py`, gilt für alle Einsätze, nur am Server gesetzt). Der ELW-Code erlaubt alle Rollen und
+  ist nur für das Startfenster: nie als Link oder QR-Code im Browser zeigen.
+- **Zugangscodes und das ELW-Passwort nie loggen** und nie in die Ablage oder den Browser-Speicher schreiben. Das Passwort
+  kommt nur im Body und steht nur als Hash in `elw-passwort.json`. Codes kommen im Fragment
   (`#z=`), als Header `X-Meldi-Zugang` oder im Body, nie als Query-Parameter. Das Frontend hält sie nur in
-  `shared/zugang.ts`. Ein abgelehnter Code ergibt `403`, nicht `401`.
+  `shared/zugang.ts`. Ein abgelehnter Code oder ein falsches Passwort ergibt `403`, nicht `401`.
 - **Nachvollziehbarkeit:** `audit_event` ist append-only. Jede Änderung an einer Nachricht erzeugt einen
   Audit-Eintrag mit alt/neu. Maßgeblicher Zeitstempel ist die Serverzeit (`eingang_at`).
 
@@ -97,6 +100,7 @@ uv run --group ui playwright install chromium webkit   # einmalig für die UI-Te
 uv run --group ui pytest -m ui                         # UI-Tests, braucht ein aktuelles frontend/dist
 uv run meldi modell laden cohere-2-nano                # Modell laden (Internet), prüft SHA-256; download-model bleibt als Alias
 uv run meldi demo                                      # Übungseinsatz anlegen
+uv run meldi passwort                                  # ELW-Passwort für weitere ELW-Plätze setzen
 uv run meldi zugang --adresse http://localhost:5173    # Links mit den Zugangscodes (hier für npm run dev)
 MELDI_COOKIE_SECURE=false uv run uvicorn --factory app.main:create_app --port 8000
 uv run alembic revision --autogenerate --rev-id 0002 -m "beschreibung"   # neue Migration
