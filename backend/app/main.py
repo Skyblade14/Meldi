@@ -13,6 +13,7 @@ from app.api.deps import FREMDE_ANFRAGE, GUELTIGER_HOST, fremde_aenderung
 from app.config import Settings, get_settings
 from app.db import init_engine, new_session
 from app.migrations import upgrade_database
+from app.passwort import Passwortbremse
 from app.services import ablage, auth_service, message_service, seed, zugang_service
 from app.services.erkennungen import Erkennungen
 from app.services.notifier import Notifier
@@ -121,6 +122,7 @@ def create_app(settings: Settings | None = None, stt: SpeechToText | None = None
         log.error("Sprachmodell nicht verfügbar, Spracheingabe aus: %s", exc)
     app.state.notifier = Notifier()
     app.state.fehlversuche = Fehlversuche()
+    app.state.passwort_bremse = Passwortbremse()
     app.state.erkennungen = Erkennungen()
 
     @app.middleware("http")

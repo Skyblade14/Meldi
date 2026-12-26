@@ -102,6 +102,9 @@ export const api = {
   me: (zeitMs?: number) => request<Me>("/api/auth/me", {}, zeitMs),
   login: (name: string, rolle: Rolle, funktion: string | undefined, code: string) =>
     request<Me>("/api/auth/login", json({ name, rolle, funktion, zugang: code })),
+  /** Weitere ELW-Plätze. Fehler sind 403, 422 oder 429, nie 401, das gälte als abgelaufene Sitzung. */
+  loginMitPasswort: (name: string, funktion: string, passwort: string) =>
+    request<Me>("/api/auth/login", json({ name, rolle: "elw", funktion, passwort })),
   logout: () => request<void>("/api/auth/logout", { method: "POST" }),
   anmeldungen: () => request<AktiveAnmeldung[]>("/api/auth/anmeldungen"),
   /** Nur ELW. `frisch` verwirft die zwischengespeicherte Prüfung der Ablage. */

@@ -16,8 +16,13 @@ def test_kachel_ohne_code_zeigt_nur_den_hinweis(handy, server, kachel, pfad):
     page.goto("/")
     page.get_by_role("link", name=kachel).click()
     expect(page).to_have_url(server.url + pfad)
-    expect(zugang_fehlt(page)).to_contain_text("QR-Code")
-    expect(page.get_by_label("Name")).to_have_count(0)
+    if kachel == "ELW":  # ohne Code geht es hier mit dem ELW-Passwort
+        expect(page.get_by_test_id("elw-passwort")).to_be_visible()
+        expect(page.get_by_label("Name")).to_be_visible()
+        expect(zugang_fehlt(page)).to_have_count(0)
+    else:
+        expect(zugang_fehlt(page)).to_contain_text("QR-Code")
+        expect(page.get_by_label("Name")).to_have_count(0)
 
 
 @pytest.mark.parametrize("pfad", ["/", "/melder/", "/elw/", "/beobachter/"])
@@ -145,11 +150,12 @@ def test_beobachter_landet_auf_melder_beim_login(beobachter_seite):
 def test_melder_kommt_nicht_in_die_elw_ansicht(melder_seite, waechter):
     waechter.erlaube(r"status of 403 .*/api/auth/login")
     melder_seite.goto("/elw/")
-    expect(zugang_fehlt(melder_seite)).to_be_visible()
+    expect(melder_seite.get_by_test_id("elw-passwort")).to_be_visible()  # ohne Code nur mit dem ELW-Passwort
     melder_seite.goto("/beobachter/")
     expect(zugang_fehlt(melder_seite)).to_be_visible()
     # Auch mit dem eigenen Code nicht: Der Melder-Code gilt nur für die Melder-Ansicht.
     oeffnen(melder_seite, "elw", "melder")
     melder_seite.get_by_label("Name").fill("Max Melder")
     melder_seite.get_by_role("button", **ANMELDEN).click()
-    expect(zugang_fehlt(melder_seite)).to_contain_text("gilt nicht für diese Ansicht")
+    expect(melder_seite.get_by_text("gilt nicht für diese Ansicht")).to_be_visible()
+    expect(melder_seite.get_by_test_id("elw-passwort")).to_be_visible()

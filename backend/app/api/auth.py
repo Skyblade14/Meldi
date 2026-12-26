@@ -2,7 +2,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, BackgroundTasks, Header, HTTPException, Request, Response, status
 
-from app.api.deps import DB, SESSION_COOKIE, CurrentAnmeldung, ElwAnmeldung, zugang_pruefen
+from app.api.deps import DB, SESSION_COOKIE, CurrentAnmeldung, ElwAnmeldung, passwort_pruefen, zugang_pruefen
 from app.config import get_settings
 from app.schemas.auth import AnmeldungOut, FunktionOut, LoginRequest, MeOut
 from app.services import auth_service
@@ -39,14 +39,16 @@ def funktionen(
 @router.post("/login", response_model=MeOut)
 def login(body: LoginRequest, request: Request, response: Response, background: BackgroundTasks, db: DB) -> MeOut:
     settings = get_settings()
-    zugang = zugang_pruefen(request, db, body.zugang, body.rolle)  # vor dem Abmelden: Ein falscher Code ändert nichts
+    # Beides vor dem Abmelden: Ein falscher Code und ein falsches Passwort ändern nichts.
+    zugang = zugang_pruefen(request, db, body.zugang, body.rolle) if body.zugang is not None else None
+    stand = passwort_pruefen(request, db, body.passwort) if body.passwort is not None else None
     # Wer die Ansicht wechselt, meldet sich neu an. Die alte Anmeldung darf nicht als aktiv stehen bleiben.
     if bisher := auth_service.resolve_session(db, request.cookies.get(SESSION_COOKIE)):
         auth_service.logout(db, bisher)
         background.add_task(request.app.state.notifier.trenne_anmeldung, bisher.id)
     try:
         anmeldung, token = auth_service.login(
-            db, body.name, body.funktion, body.rolle, settings.session_hours, zugang
+            db, body.name, body.funktion, body.rolle, settings.session_hours, zugang, stand
         )
     except auth_service.LoginError as exc:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, str(exc)) from None

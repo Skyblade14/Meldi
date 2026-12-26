@@ -2,18 +2,19 @@
 import { computed, nextTick, onMounted, ref } from "vue";
 import { ApiError, api } from "@/shared/api";
 import { fmtZeit } from "@/shared/format";
-import type { Rolle, Zugang } from "@/shared/types";
+import type { Zugang } from "@/shared/types";
 
 defineProps<{ einsatz: string }>();
 defineEmits<{ schliessen: [] }>();
 
-const TEXTE: Record<Rolle, { titel: string; text: string }> = {
+type CodeRolle = Zugang["rolle"];
+
+const TEXTE: Record<CodeRolle, { titel: string; text: string }> = {
   melder: { titel: "Melder", text: "Nachrichten erfassen. Angemeldete Melder können diesen Code weitergeben." },
   beobachter: { titel: "Beobachter", text: "Alle Nachrichten mitlesen, z.B. die Einsatzleitung am Handy." },
-  elw: { titel: "ELW", text: "ELW-Ansicht an einem weiteren Platz. Öffnet auch die beiden anderen Ansichten." },
 };
 
-const ROLLEN: Rolle[] = ["melder", "beobachter", "elw"];
+const ROLLEN: CodeRolle[] = ["melder", "beobachter"];
 
 /** Was gerade auf dem Druckblatt steht. Bleibt nach dem Drucken stehen, sichtbar ist es nur beim Drucken. */
 interface Blatt {
@@ -27,12 +28,12 @@ const liste = ref<Zugang[]>([]);
 const fehler = ref<string | null>(null);
 /** Hinweis des Servers, wenn es keine öffentliche Adresse gibt (409): Dann gibt es weder Codes noch Drucken. */
 const ohneAdresse = ref<string | null>(null);
-const bestaetigen = ref<Rolle | null>(null);
+const bestaetigen = ref<CodeRolle | null>(null);
 const laeuft = ref(false);
 const blatt = ref<Blatt | null>(null);
 const blattBild = ref<HTMLImageElement | null>(null);
-/** Ohne Adresse gibt es keine Codes, aber ersetzen lässt sich jeder (Widerruf), daher alle drei Rollen ohne Datum. */
-const zeilen = computed<{ rolle: Rolle; erstellt_at: string | null }[]>(() =>
+/** Ohne Adresse gibt es keine Codes, aber ersetzen lässt sich jeder (Widerruf), daher beide Rollen ohne Datum. */
+const zeilen = computed<{ rolle: CodeRolle; erstellt_at: string | null }[]>(() =>
   ohneAdresse.value ? ROLLEN.map((rolle) => ({ rolle, erstellt_at: null })) : liste.value,
 );
 
@@ -50,7 +51,7 @@ async function laden() {
   }
 }
 
-async function ersetzen(rolle: Rolle) {
+async function ersetzen(rolle: CodeRolle) {
   laeuft.value = true;
   try {
     const neu = await api.ersetzeZugang(rolle);
@@ -72,7 +73,7 @@ async function drucken(neu: Blatt) {
   window.print();
 }
 
-function druckeCode(z: { rolle: Rolle; erstellt_at: string }) {
+function druckeCode(z: { rolle: CodeRolle; erstellt_at: string }) {
   void drucken({
     titel: TEXTE[z.rolle].titel,
     text: TEXTE[z.rolle].text,
@@ -120,6 +121,9 @@ onMounted(laden);
         </div>
       </section>
     </div>
+    <p class="muted" data-testid="zugang-elw-hinweis">
+      Weiterer ELW-Platz: dort die Startseite von Meldi öffnen, „ELW“ wählen und mit dem ELW-Passwort anmelden.
+    </p>
   </aside>
   <!-- Direkt unter <body>: Beim Drucken blendet das CSS alles andere aus, ohne leere Seiten für die Nachrichtenliste. -->
   <Teleport to="body">

@@ -16,16 +16,21 @@ from sqlalchemy.orm import Session
 from app.db import utcnow
 from app.models import Anmeldung, Einsatz, Rolle, Zugang
 from app.services import ablage
-from app.services.auth_service import aktiver_einsatz
+from app.services.auth_service import KEIN_EINSATZ, aktiver_einsatz
 
 log = logging.getLogger(__name__)
 
 # 128 Bit Zufall, als base64url 22 Zeichen. Raten ist damit aussichtslos.
 CODE_BYTES = 16
-# Reihenfolge der Anzeige im ELW
+# Reihenfolge der Anzeige. Der ELW-Code ist intern: Er geht nur ans Startfenster und an `meldi zugang`.
 ROLLEN = (Rolle.MELDER, Rolle.BEOBACHTER, Rolle.ELW)
-# Wer welche Codes zeigen darf: Melder holen weitere Melder dazu, alles andere gibt nur das ELW aus.
-WEITERGABE: dict[Rolle, tuple[Rolle, ...]] = {Rolle.ELW: ROLLEN, Rolle.MELDER: (Rolle.MELDER,), Rolle.BEOBACHTER: ()}
+# Wer welche Codes zeigen darf: Melder holen weitere Melder dazu, Beobachter nur das ELW. Den ELW-Code zeigt niemand, sonst
+# gäbe ein Foto des Bildschirms ELW-Rechte weiter. Weitere ELW-Plätze nehmen das ELW-Passwort.
+WEITERGABE: dict[Rolle, tuple[Rolle, ...]] = {
+    Rolle.ELW: (Rolle.MELDER, Rolle.BEOBACHTER),
+    Rolle.MELDER: (Rolle.MELDER,),
+    Rolle.BEOBACHTER: (),
+}
 
 UNGUELTIG = "Zugangscode ungültig oder ersetzt. Bitte den QR-Code im ELW neu scannen."
 
@@ -63,7 +68,7 @@ def pruefen(db: Session, code: str, rolle: Rolle | None = None) -> Zugang:
     """Gültiger Code des aktiven Einsatzes, der `rolle` erlaubt. Ohne `rolle` genügt ein gültiger Code."""
     einsatz = aktiver_einsatz(db)
     if einsatz is None:
-        raise ZugangError("Kein aktiver Einsatz – bitte im ELW das Startfenster prüfen", fehlversuch=False)
+        raise ZugangError(KEIN_EINSATZ, fehlversuch=False)
     treffer = None
     for zugang in aktive(db, einsatz.id).values():
         # Alle Codes vergleichen, ohne vorzeitiges Ende, damit die Laufzeit nichts verrät.

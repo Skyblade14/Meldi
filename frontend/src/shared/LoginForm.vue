@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref, watch } from "vue";
+import { computed, onMounted, ref, watch } from "vue";
 import { api, ApiError } from "./api";
 import type { Funktion, Me, Rolle } from "./types";
 import { zugangsCode } from "./zugang";
@@ -13,13 +13,17 @@ const funktionen = ref<Funktion[]>([]);
 const fehler = ref<string | null>(null);
 const laeuft = ref(false);
 const mitFunktion = props.rolle !== "beobachter";
-/** Ohne gültigen Code gibt es kein Formular, nur den Hinweis, woher der Code kommt. */
 const codeFehler = ref<string | null>(null);
+const ohneCode = computed(() => !zugangsCode.value || codeFehler.value !== null);
+/** Weitere ELW-Plätze melden sich mit dem Passwort an, das Startfenster bringt einen Code mit. */
+const mitPasswort = computed(() => props.rolle === "elw" && ohneCode.value);
+/** Nur hier im Speicher, nie im Browser-Speicher (CLAUDE.md). */
+const passwort = ref("");
 
-const WOHER: Record<Rolle, string> = {
+/** Melder und Beobachter ohne gültigen Code sehen kein Formular, nur den Hinweis, woher der Code kommt. */
+const WOHER: Record<Exclude<Rolle, "elw">, string> = {
   melder: "Das ELW zeigt ihn, ebenso jeder angemeldete Melder unter „Zugang“ (oben rechts).",
   beobachter: "Den Beobachter-Code zeigt das ELW.",
-  elw: "Am ELW-Rechner: im Startfenster „Im Browser öffnen“ wählen. Sonst den ELW-Code aus der ELW-Ansicht unter „Zugang“ scannen.",
 };
 
 function zeigeFehler(e: unknown) {
@@ -40,10 +44,25 @@ onMounted(ladeFunktionen);
 // Neuer Scan bei offener Seite: alter Fehler gilt nicht mehr
 watch(zugangsCode, () => {
   codeFehler.value = null;
+  passwort.value = "";
   ladeFunktionen();
 });
 
+async function anmeldenMitPasswort() {
+  fehler.value = null;
+  laeuft.value = true;
+  try {
+    emit("angemeldet", await api.loginMitPasswort(name.value, funktion.value, passwort.value));
+  } catch (e) {
+    fehler.value = e instanceof Error ? e.message : String(e);
+  } finally {
+    passwort.value = "";
+    laeuft.value = false;
+  }
+}
+
 async function anmelden() {
+  if (mitPasswort.value) return anmeldenMitPasswort();
   const code = zugangsCode.value;
   if (!code) return;
   fehler.value = null;
@@ -59,7 +78,7 @@ async function anmelden() {
 </script>
 
 <template>
-  <section v-if="!zugangsCode || codeFehler" class="card login" data-testid="zugang-fehlt">
+  <section v-if="rolle !== 'elw' && ohneCode" class="card login" data-testid="zugang-fehlt">
     <h1>Bitte den QR-Code im ELW scannen</h1>
     <p v-if="codeFehler" class="fehler">{{ codeFehler }}</p>
     <p v-else-if="hinweis" class="fehler">{{ hinweis }}</p>
@@ -68,7 +87,8 @@ async function anmelden() {
   </section>
   <form v-else class="card login" @submit.prevent="anmelden">
     <h1>{{ titel }}</h1>
-    <p v-if="hinweis" class="fehler">{{ hinweis }}</p>
+    <p v-if="codeFehler" class="fehler">{{ codeFehler }}</p>
+    <p v-else-if="hinweis" class="fehler">{{ hinweis }}</p>
     <label>
       Name
       <input v-model="name" autocomplete="name" autocapitalize="words" required />
@@ -92,6 +112,15 @@ async function anmelden() {
         {{ f.name }}
       </button>
     </div>
+    <template v-if="mitPasswort">
+      <label>
+        ELW-Passwort
+        <input v-model="passwort" type="password" autocomplete="off" required data-testid="elw-passwort" />
+      </label>
+      <p class="muted passwort-hinweis">
+        Am ELW-Rechner geht es ohne Passwort: im Startfenster „Im Browser öffnen“ wählen.
+      </p>
+    </template>
     <p v-if="fehler" class="fehler">{{ fehler }}</p>
     <button class="primary" :disabled="laeuft">Anmelden</button>
   </form>
@@ -104,6 +133,9 @@ async function anmelden() {
   display: flex;
   flex-direction: column;
   gap: 14px;
+}
+.passwort-hinweis {
+  margin: 0;
 }
 h1 {
   margin: 0;

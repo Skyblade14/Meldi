@@ -51,8 +51,8 @@ Meldi ist für sensible Einsatzdaten gebaut. Deshalb gilt ohne Ausnahme:
   Apple oder einem anderen Anbieter.
 - 📵 **Kaum etwas bleibt auf dem Handy.** Nur Nachrichten, die gerade nicht übertragen werden können, warten auf dem
   Gerät. Sie werden gelöscht, sobald das ELW sie bestätigt hat, beim Abmelden oder spätestens nach 48 Stunden.
-- 🎫 **Zugang nur per QR-Code.** Jeder Einsatz hat eigene Codes für Melder, Beobachter und ELW. Das ELW kann sie
-  jederzeit ersetzen und damit alle Geräte abmelden.
+- 🎫 **Zugang nur mit QR-Code oder Passwort.** Jeder Einsatz hat eigene Codes für Melder und Beobachter. Das ELW kann sie
+  jederzeit ersetzen und damit alle Geräte abmelden. Weitere ELW-Plätze melden sich mit einem Passwort an.
 - 📜 **Lückenlos nachvollziehbar.** Jede Änderung an einer Nachricht wird protokolliert und lässt sich nicht löschen.
   Maßgeblich ist die Uhrzeit des ELW-Rechners.
 

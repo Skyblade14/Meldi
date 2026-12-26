@@ -5,6 +5,10 @@ Abschnitt mit Version und Datum.
 
 ## Unveröffentlicht
 
+- Weitere ELW-Plätze melden sich mit einem ELW-Passwort an, einen ELW-QR-Code gibt es nicht mehr. Das Passwort wird einmal im
+  Startfenster („ELW-Passwort...“) oder mit `meldi passwort` gesetzt und gilt für alle Einsätze. „Im Browser öffnen“ geht
+  weiter ohne Passwort. **Nach dem Update** gelten bisherige ELW-Codes nicht mehr, damit Angemeldete sind abgemeldet. Alte
+  Ausdrucke bitte vernichten.
 - Ändern (Senden, Hochladen, Status, Code ersetzen, An- und Abmelden) geht nur noch von Meldi selbst, nicht von anderen
   Diensten derselben Domain. Ein Reverse Proxy darf die Header `Sec-Fetch-Site` und `Origin` nicht entfernen oder ändern.
 - Vorläufige Uploads können den ELW-Rechner nicht mehr füllen: höchstens 500 MB und 300 Fotos und Aufnahmen je
@@ -37,7 +41,7 @@ Abschnitt mit Version und Datum.
 - Meldi hat ein Logo: die Wortmarke „meldi“ mit sendendem i-Punkt. Das „i“ ist das Icon im Browser-Tab aller
   Seiten. Die README richtet sich jetzt an Feuerwehren, die Entwicklung steht in `docs/entwicklung.md`.
 - Zugang per QR-Code: Jeder Einsatz hat je einen Code für Melder, Beobachter und ELW. Ohne gültigen Code ist keine
-  Anmeldung möglich. Die ELW-Ansicht zeigt unter „Zugang“ alle drei, und Melder geben
+  Anmeldung möglich. Die ELW-Ansicht zeigt unter „Zugang“ die für Melder und Beobachter, und Melder geben
   ihren Code über „Weiteren Melder hinzufügen“ weiter. Das ELW kann jeden Code ersetzen, wer mit dem alten angemeldet
   ist, wird sofort abgemeldet. Nach dem Update sind alle bisherigen Anmeldungen beendet.
 - Windows-Installationspaket mit Installer: installiert nach `C:\Meldi`, sichert bei Updates die Datenbanken und kann

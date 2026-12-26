@@ -85,7 +85,7 @@ def test_funktionen_nur_mit_code_oder_sitzung(app, melder):
 
 def test_elw_sieht_alle_links_melder_nur_den_eigenen(elw, melder, beobachter):
     links = {z["rolle"]: z["link"] for z in elw.get("/api/zugang").json()}
-    assert set(links) == {"melder", "beobachter", "elw"}
+    assert set(links) == {"melder", "beobachter"}
     assert links["melder"] == f"http://testserver/melder/#z={code('melder')}"
     assert [z["rolle"] for z in melder.get("/api/zugang").json()] == ["melder"]
     assert beobachter.get("/api/zugang").status_code == 403
@@ -110,7 +110,7 @@ def test_ohne_oeffentliche_adresse_gibt_es_weder_links_noch_qr_codes(elw, monkey
     antworten = [
         elw.get("/api/zugang"),
         elw.get("/api/zugang/melder/qr.svg"),
-        elw.get("/api/zugang/elw/qr.svg"),
+        elw.get("/api/zugang/beobachter/qr.svg"),
     ]
     for r in antworten:
         assert r.status_code == 409

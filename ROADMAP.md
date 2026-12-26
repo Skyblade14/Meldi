@@ -40,8 +40,8 @@ Die Funktionen sind gebaut und automatisch getestet, aber noch nicht auf den Zie
 - Technik in der ELW-Ansicht: Modell fehlt (Ordner `data\models` umbenennen, ohne Internet starten): Rot in der
   ELW-Ansicht und Meldung im Startfenster
 - Oberflächen im Browser anklicken
-- „Im Browser öffnen“: Behält `webbrowser.open` unter Windows das Fragment `#z=…`? Sonst landet man ohne ELW-Code
-  auf dem Hinweis „Bitte den QR-Code im ELW scannen“
+- „Im Browser öffnen“: Behält `webbrowser.open` unter Windows das Fragment `#z=…`? Sonst fragt die ELW-Ansicht
+  nach dem ELW-Passwort
 - QR-Codes unter „Zugang“ in der ELW-Ansicht: Lesbarkeit vom Bildschirm und vom Ausdruck mit verschiedenen Handys
 - Markieren und Kopieren nach EDP Web mit Edge, vor allem Fotos per Rechtsklick → „Bild kopieren“
 

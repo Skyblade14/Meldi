@@ -14,7 +14,8 @@ class Rolle(enum.StrEnum):
 
 
 class User(Base):
-    """Eine Person, nur über den selbst angegebenen Namen bekannt. Den Zugang regelt der Code (`Zugang`), kein Passwort."""
+    """Eine Person, nur über den selbst angegebenen Namen bekannt. Den Zugang regeln der Code (`Zugang`)
+    und das gemeinsame ELW-Passwort (`app/passwort.py`), ein Passwort je Person gibt es nicht."""
 
     __tablename__ = "user"
 
@@ -40,6 +41,8 @@ class Anmeldung(Base):
     abgemeldet_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
     # Mit welchem Code die Anmeldung entstand. Wird er ersetzt, endet sie. Leer nur bei Anmeldungen vor den Codes.
     zugang_id: Mapped[int | None] = mapped_column(ForeignKey("zugang.id", name="fk_anmeldung_zugang_id"))
+    # Mit welchem ELW-Passwort die Anmeldung entstand. Wird es neu gesetzt, endet sie. Leer bei Anmeldungen per Code.
+    passwort_stand: Mapped[str | None] = mapped_column(String(32))
 
     user: Mapped[User] = relationship(lazy="joined")
     einsatz = relationship("Einsatz", lazy="joined")

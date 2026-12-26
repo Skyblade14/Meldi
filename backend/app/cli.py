@@ -1,10 +1,12 @@
 """Verwaltung per Kommandozeile: `uv run meldi --help`."""
 
 import argparse
+import getpass
 import sys
 
 import segno
 
+from app import passwort
 from app.config import get_settings
 from app.db import init_engine, new_session
 from app.migrations import upgrade_database
@@ -78,6 +80,25 @@ def cmd_modell_laden(args: argparse.Namespace) -> None:
     print(f"Fertig: {args.kennung} liegt in {get_settings().models_dir}.")
 
 
+def cmd_passwort(args: argparse.Namespace) -> None:
+    """Kommt ohne Datenbank aus und wirkt sofort, auch wenn der Server läuft."""
+    if args.stdin:
+        # Bytes statt Text: Unter Windows gälte sonst die Codepage der Konsole, und Umlaute wären still andere Zeichen.
+        try:
+            neu = sys.stdin.buffer.readline().decode("utf-8-sig").rstrip("\r\n")
+        except UnicodeDecodeError:
+            sys.exit("Die Eingabe ist kein UTF-8. Ohne --stdin fragt der Befehl das Passwort ab.")
+    else:
+        neu = getpass.getpass("Neues ELW-Passwort: ")
+        if getpass.getpass("Wiederholen: ") != neu:
+            sys.exit("Die Eingaben stimmen nicht überein.")
+    try:
+        passwort.setze(get_settings().data_dir, neu)
+    except passwort.PasswortFehler as exc:
+        sys.exit(str(exc))
+    print("ELW-Passwort gesetzt. Wer mit einem früheren Passwort angemeldet war, ist abgemeldet.")
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(prog="meldi")
     sub = parser.add_subparsers(required=True)
@@ -98,6 +119,10 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--qr", action="store_true", help="Melder-Link zusätzlich als QR-Code im Terminal")
     p.set_defaults(func=cmd_zugang)
 
+    p = sub.add_parser("passwort", help="ELW-Passwort für weitere ELW-Plätze setzen oder ändern")
+    p.add_argument("--stdin", action="store_true", help="Erste Zeile der Standardeingabe (UTF-8) nehmen statt zu fragen")
+    p.set_defaults(func=cmd_passwort)
+
     p = sub.add_parser("download-model", help="Alias für `modell laden`, nimmt auch eigene Whisper-Namen (ohne Prüfsumme)")
     p.add_argument("models", nargs="*", help="Kennung oder Whisper-Name, Standard: MELDI_STT_MODELL")
     p.set_defaults(func=cmd_download_model)
@@ -109,7 +134,7 @@ def main(argv: list[str] | None = None) -> None:
     p.set_defaults(func=cmd_modell_laden)
 
     args = parser.parse_args(argv)
-    if args.func not in (cmd_download_model, cmd_modell_laden):
+    if args.func not in (cmd_download_model, cmd_modell_laden, cmd_passwort):
         init_engine()
         upgrade_database()
     args.func(args)
