@@ -122,7 +122,9 @@ def test_keine_zertifikatsseite_mehr(client_als, rolle, pfad):
 @pytest.mark.parametrize("code_rolle", ["elw", "beobachter"])
 def test_melder_zeigt_nur_den_melder_code(client_als, code_rolle):
     assert client_als("melder").get(f"/api/zugang/{code_rolle}/qr.svg").status_code == 403
-    assert client_als("elw").get(f"/api/zugang/{code_rolle}/qr.svg").status_code == 200
+    # Für das ELW selbst gibt es keinen QR-Code, auch nicht für das ELW
+    erwartet = 403 if code_rolle == "elw" else 200
+    assert client_als("elw").get(f"/api/zugang/{code_rolle}/qr.svg").status_code == erwartet
 
 
 @pytest.mark.parametrize("rolle", sorted(ALLE))

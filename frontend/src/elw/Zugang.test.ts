@@ -9,7 +9,7 @@ const HINWEIS =
 
 const liste: Zugang[] = [
   { rolle: "melder", link: "https://meldi.beispiel.org/melder/#z=geheim-melder", erstellt_at: "2026-12-17T12:00:00Z" },
-  { rolle: "elw", link: "https://meldi.beispiel.org/elw/#z=geheim-elw", erstellt_at: "2026-12-17T12:00:00Z" },
+  { rolle: "beobachter", link: "https://meldi.beispiel.org/beobachter/#z=geheim-beobachter", erstellt_at: "2026-12-17T12:00:00Z" },
 ];
 
 const zeige = async () => {
@@ -36,7 +36,7 @@ describe("Zugang.vue", () => {
     const w = await zeige();
     expect(w.get('[data-testid="zugang-ohne-adresse"]').text()).toBe(HINWEIS);
     expect(w.find("img").exists()).toBe(false);
-    expect(w.findAll("button").map((b) => b.text())).toEqual(["Schließen", "Code ersetzen", "Code ersetzen", "Code ersetzen"]);
+    expect(w.findAll("button").map((b) => b.text())).toEqual(["Schließen", "Code ersetzen", "Code ersetzen"]);
     expect(w.text()).not.toContain("Kamera"); // die Einleitung zum Scannen passt nicht ohne Codes
     expect(w.find(".fehler").exists()).toBe(false); // ein Hinweis, kein Fehler
     expect(w.html()).not.toContain("#z=");

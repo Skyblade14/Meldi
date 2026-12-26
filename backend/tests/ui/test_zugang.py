@@ -111,10 +111,11 @@ def sende_text_ohne_erfolg(page: Page) -> None:
     page.get_by_role("button", name="Absenden").click()
 
 
-def test_elw_zeigt_alle_drei_codes(elw_seite):
+def test_elw_zeigt_melder_und_beobachter_code(elw_seite):
     elw_seite.get_by_role("button", name="Zugang").click()
-    for rolle in ("melder", "beobachter", "elw"):
+    for rolle in ("melder", "beobachter"):
         expect(elw_seite.get_by_test_id(f"zugang-{rolle}").get_by_role("img")).to_be_visible()
+    expect(elw_seite.get_by_test_id("zugang-elw")).to_have_count(0)
     qr_geladen(elw_seite, ".codes img")
     elw_seite.get_by_role("button", name="Schließen").click()
     expect(elw_seite.get_by_test_id("zugang-melder")).to_have_count(0)
