@@ -345,6 +345,11 @@ def ohne_datenbank(tmp_path, monkeypatch):
     return tmp_path
 
 
+def _stdin(monkeypatch, inhalt: bytes) -> None:
+    """Wie unter Windows umgeleitet: Python nähme von sich aus die Codepage der Konsole."""
+    monkeypatch.setattr("sys.stdin", io.TextIOWrapper(io.BytesIO(inhalt), encoding="cp1252"))
+
+
 def _eingaben(monkeypatch, *werte: str) -> None:
     offen = list(werte)
     monkeypatch.setattr(cli.getpass, "getpass", lambda _: offen.pop(0))
@@ -352,7 +357,7 @@ def _eingaben(monkeypatch, *werte: str) -> None:
 
 @pytest.mark.parametrize("ende", ["", "\n", "\r\n", "\nzweite Zeile\n"])
 def test_passwort_ueber_stdin(ohne_datenbank, monkeypatch, capsys, ende):
-    monkeypatch.setattr("sys.stdin", io.StringIO(PASSWORT + ende))
+    _stdin(monkeypatch, (PASSWORT + ende).encode())
     cli.main(["passwort", "--stdin"])
     assert capsys.readouterr().out == (
         "ELW-Passwort gesetzt. Wer mit einem früheren Passwort angemeldet war, ist abgemeldet.\n"
@@ -386,7 +391,23 @@ def test_passwort_fehler_laesst_das_alte_gelten(ohne_datenbank, monkeypatch, ein
 
 
 def test_passwort_ueber_stdin_zu_kurz(ohne_datenbank, monkeypatch):
-    monkeypatch.setattr("sys.stdin", io.StringIO("\n"))
+    _stdin(monkeypatch, b"\n")
     with pytest.raises(SystemExit, match="12 bis 128 Zeichen"):
         cli.main(["passwort", "--stdin"])
     assert passwort.stand(ohne_datenbank) is None
+
+
+def test_passwort_ueber_stdin_mit_bom(ohne_datenbank, monkeypatch):
+    _stdin(monkeypatch, PASSWORT.encode("utf-8-sig"))
+    cli.main(["passwort", "--stdin"])
+    assert passwort.pruefe(ohne_datenbank, PASSWORT)
+
+
+def test_passwort_ueber_stdin_nicht_utf8_wird_abgelehnt(ohne_datenbank, monkeypatch):
+    """Sonst gälte ein anderes Passwort als das eingegebene, und der Befehl meldete Erfolg."""
+    passwort.setze(ohne_datenbank, PASSWORT)
+    _stdin(monkeypatch, "Neues Löschfahrzeug".encode("cp1252"))
+    with pytest.raises(SystemExit) as ende:
+        cli.main(["passwort", "--stdin"])
+    assert ende.value.code == "Die Eingabe ist kein UTF-8. Ohne --stdin fragt der Befehl das Passwort ab."
+    assert passwort.pruefe(ohne_datenbank, PASSWORT)

@@ -83,7 +83,11 @@ def cmd_modell_laden(args: argparse.Namespace) -> None:
 def cmd_passwort(args: argparse.Namespace) -> None:
     """Kommt ohne Datenbank aus und wirkt sofort, auch wenn der Server läuft."""
     if args.stdin:
-        neu = sys.stdin.readline().rstrip("\r\n")
+        # Bytes statt Text: Unter Windows gälte sonst die Codepage der Konsole, und Umlaute wären still andere Zeichen.
+        try:
+            neu = sys.stdin.buffer.readline().decode("utf-8-sig").rstrip("\r\n")
+        except UnicodeDecodeError:
+            sys.exit("Die Eingabe ist kein UTF-8. Ohne --stdin fragt der Befehl das Passwort ab.")
     else:
         neu = getpass.getpass("Neues ELW-Passwort: ")
         if getpass.getpass("Wiederholen: ") != neu:
@@ -116,7 +120,7 @@ def main(argv: list[str] | None = None) -> None:
     p.set_defaults(func=cmd_zugang)
 
     p = sub.add_parser("passwort", help="ELW-Passwort für weitere ELW-Plätze setzen oder ändern")
-    p.add_argument("--stdin", action="store_true", help="Erste Zeile der Standardeingabe nehmen statt zu fragen")
+    p.add_argument("--stdin", action="store_true", help="Erste Zeile der Standardeingabe (UTF-8) nehmen statt zu fragen")
     p.set_defaults(func=cmd_passwort)
 
     p = sub.add_parser("download-model", help="Alias für `modell laden`, nimmt auch eigene Whisper-Namen (ohne Prüfsumme)")

@@ -224,3 +224,5 @@ Foto weitergibt.“ Beim Zertifikats-Eintrag „die drei Codes“ in „die Code
   das Passwortfeld und das Formular statt des QR-Hinweises, vom Nutzer während der Umsetzung freigegeben (26.12.2026).
 - Der Hinweis für weitere ELW-Plätze steht in „Zugang“ auch ohne öffentliche Adresse, das Passwort hängt nicht an ihr.
 - Die Sperre beginnt mit dem fünften Versuch (60 s ab dann) und steht je Sperre einmal im Log, beim ersten abgewiesenen Versuch.
+- Nach dem Review: kurz gesperrte Passwortdatei beim Lesen wiederholen und Lesefehler einmal loggen, `--stdin` liest UTF-8, das
+  Login-Schema prüft die Länge nach dem Normalisieren. `test_elw_passwort.py` und `test_schema_auth.py` stehen zusätzlich in der Testauswahl von mutmut.

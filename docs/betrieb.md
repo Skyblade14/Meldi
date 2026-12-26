@@ -165,7 +165,8 @@ den Code als Text. Nach „Code ersetzen“ gilt ein Ausdruck nicht mehr.
 
 - **ELW-Passwort setzen oder ändern:** im Startfenster mit „ELW-Passwort...“ oder am Server mit `meldi passwort` (installiert:
   in `C:\Meldi\aktiv\backend` `.venv\Scripts\python.exe -m app.cli passwort`). 12 bis 128 Zeichen, es gilt für alle Einsätze und
-  übersteht Neustart und Update. Im Browser lässt es sich nicht setzen.
+  übersteht Neustart und Update. Im Browser lässt es sich nicht setzen. Unter Windows das Passwort nicht per Pipe
+  mit `--stdin` übergeben, die PowerShell verfälscht dabei Umlaute.
 - **Wer es kennt**, kommt an alle Einsätze. Nur an ELW-Personal geben, nicht auf fremden Geräten im Browser speichern. Ein neues
   Passwort meldet sofort alle ab, die sich mit dem alten angemeldet haben. Melder, Beobachter und „Im Browser öffnen“ bleiben.
 - **Falsches ELW-Passwort:** Nach fünf Versuchen in einer Minute ist das Gerät eine Minute gesperrt, auch für das richtige.

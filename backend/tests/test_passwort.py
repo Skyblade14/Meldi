@@ -81,6 +81,41 @@ def test_unlesbare_datei_heisst_kein_passwort(tmp_path):
     assert passwort.stand(tmp_path) is None
 
 
+def _lesen_scheitert(monkeypatch, wie_oft: int) -> None:
+    echt = passwort.Path.read_text
+    offen = [wie_oft]
+
+    def lese(pfad, *args, **kwargs):
+        if pfad.name == DATEI and offen[0]:
+            offen[0] -= 1
+            raise PermissionError("Zugriff verweigert")
+        return echt(pfad, *args, **kwargs)
+
+    monkeypatch.setattr(passwort.Path, "read_text", lese)
+    monkeypatch.setattr(passwort.time, "sleep", lambda _: None)
+
+
+def test_kurz_gesperrte_datei_beendet_keine_anmeldung(tmp_path, monkeypatch, caplog):
+    passwort.setze(tmp_path, GUT)
+    stand = passwort.stand(tmp_path)
+    _lesen_scheitert(monkeypatch, 3)
+    assert passwort.stand(tmp_path) == stand
+    assert not caplog.records
+
+
+def test_dauerhaft_unlesbare_datei_steht_einmal_im_log(tmp_path, monkeypatch, caplog):
+    monkeypatch.setattr(passwort, "_gemeldet", set())
+    passwort.setze(tmp_path, GUT)
+    _lesen_scheitert(monkeypatch, 1000)
+    assert [passwort.stand(tmp_path) for _ in range(3)] == [None] * 3
+    assert [z.getMessage() for z in caplog.records] == ["ELW-Passwort nicht lesbar: PermissionError"]
+
+
+def test_fehlende_datei_ist_kein_fehler_im_log(tmp_path, monkeypatch, caplog):
+    monkeypatch.setattr(passwort, "_gemeldet", set())
+    assert passwort.stand(tmp_path) is None and not caplog.records
+
+
 def test_setzen_legt_den_ordner_an_und_laesst_keine_temp_datei(tmp_path):
     ordner = tmp_path / "neu" / "daten"
     passwort.setze(ordner, GUT)

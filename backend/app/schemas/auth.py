@@ -1,14 +1,15 @@
 from datetime import datetime
 from typing import Annotated
 
-from pydantic import BaseModel, StringConstraints, model_validator
+from pydantic import AfterValidator, BaseModel, Field, StringConstraints, model_validator
 
 from app.models import Rolle
-from app.passwort import MAX_LAENGE
+from app.passwort import MAX_LAENGE, normal
 from app.schemas.felder import FunktionName, Name
 
 Code = Annotated[str, StringConstraints(min_length=1, max_length=64)]
-Passwort = Annotated[str, StringConstraints(min_length=1, max_length=MAX_LAENGE)]
+# Länge erst nach dem Normalisieren, wie beim Setzen: Manche Geräte schicken Umlaute zerlegt.
+Passwort = Annotated[str, AfterValidator(normal), Field(min_length=1, max_length=MAX_LAENGE)]
 
 
 class LoginRequest(BaseModel):

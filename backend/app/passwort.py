@@ -23,7 +23,9 @@ DATEI = "elw-passwort.json"  # {"salz": hex, "hash": hex, "stand": 32 Zeichen he
 MIN_LAENGE, MAX_LAENGE = 12, 128
 # Windows: Virenscanner und der lesende Server halten die Datei kurz offen, dann scheitert das Ersetzen.
 _SPERRE_WARTEN = (0.05, 0.1, 0.2, 0.4, 0.8)
+_LESEN_WARTEN = (0.01, 0.02, 0.04)  # kürzer: Gelesen wird bei jeder Anfrage
 _HOECHSTENS_ADRESSEN = 1000
+_gemeldet: set[str] = set()  # Lesefehler nur einmal loggen
 # Eine Berechnung nach der anderen: Viele Versuche belegen so höchstens einen Kern.
 _rechnet = threading.Lock()
 
@@ -39,25 +41,39 @@ class _Gespeichert:
     stand: str
 
 
-def _normal(passwort: str) -> str:
+def normal(passwort: str) -> str:
     """Umlaute kommen je nach Gerät zusammengesetzt oder zerlegt an."""
     return unicodedata.normalize("NFC", passwort)
 
 
 def _hash(passwort: str, salz: bytes) -> bytes:
     with _rechnet:
-        return hashlib.scrypt(_normal(passwort).encode(), salt=salz, n=2**14, r=8, p=5)
+        return hashlib.scrypt(normal(passwort).encode(), salt=salz, n=2**14, r=8, p=5)
+
+
+def _lese_text(datei: Path) -> str:
+    for warten in _LESEN_WARTEN:
+        try:
+            return datei.read_text(encoding="utf-8")
+        except PermissionError:  # sonst wären wegen einer kurzen Sperre alle abgemeldet
+            time.sleep(warten)
+    return datei.read_text(encoding="utf-8")
 
 
 def _lese(data_dir: Path) -> _Gespeichert | None:
     """None, wenn die Datei fehlt, unlesbar oder kaputt ist."""
     try:
-        daten = json.loads((data_dir / DATEI).read_text(encoding="utf-8"))
+        daten = json.loads(_lese_text(data_dir / DATEI))
         stand = daten["stand"]
         if not isinstance(stand, str) or not stand:
             return None
         return _Gespeichert(bytes.fromhex(daten["salz"]), bytes.fromhex(daten["hash"]), stand)
-    except (OSError, ValueError, TypeError, KeyError):
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError, TypeError, KeyError) as exc:
+        if (art := type(exc).__name__) not in _gemeldet:
+            _gemeldet.add(art)
+            log.warning("ELW-Passwort nicht lesbar: %s", art)
         return None
 
 
@@ -73,7 +89,7 @@ def _ersetze(tmp: Path, datei: Path) -> None:
 
 def setze(data_dir: Path, passwort: str) -> None:
     """Setzt das Passwort. Der neue `stand` beendet alle Anmeldungen, die mit dem alten entstanden sind."""
-    if not MIN_LAENGE <= len(_normal(passwort)) <= MAX_LAENGE:
+    if not MIN_LAENGE <= len(normal(passwort)) <= MAX_LAENGE:
         raise PasswortFehler(f"Das ELW-Passwort braucht {MIN_LAENGE} bis {MAX_LAENGE} Zeichen.")
     salz = secrets.token_bytes(16)
     inhalt = json.dumps({"salz": salz.hex(), "hash": _hash(passwort, salz).hex(), "stand": secrets.token_hex(16)})
