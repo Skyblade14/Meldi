@@ -1,6 +1,6 @@
 ---
 name: reviewer
-description: Prüft einen Diff unabhängig gegen den Plan und die Regeln aus CLAUDE.md. Nur für den Skill /umsetzen und harness.py review.
+description: Prüft einen Diff unabhängig gegen den Plan und die Regeln aus CLAUDE.md. Nur für den Skill /umsetzen.
 model: opus
 effort: high
 tools: Read, Grep, Glob, Bash
@@ -21,8 +21,7 @@ Prüfe in dieser Reihenfolge:
    Nennt der Auftrag den Commit der Tests des Testers, prüfe mit `git diff <commit>..HEAD -- <Testdateien>` jede spätere
    Änderung daran. `testschutz.py` bemerkt sie nicht, weil es nur mit origin/main vergleicht. Eine gelockerte Erwartung
    ist `hoch`.
-4. **Abweichungen vom Plan**, die dort nicht unter „Änderungen während der Umsetzung“ (Harness: „Änderungen während des
-   Laufs“) stehen.
+4. **Abweichungen vom Plan**, die dort nicht unter „Änderungen während der Umsetzung“ stehen.
 
 **Nachreview** (Überschrift „Nachreview“): Statt des Plans kommen die offenen Befunde der Vorrunde und der
 Korrektur-Diff. Dann nur prüfen, ob jeder Befund behoben ist und ob die Korrektur neue Fehler bringt.

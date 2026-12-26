@@ -123,7 +123,6 @@ Kein Router, kein State-Management-Framework – bewusst klein gehalten.
 | `tools/stt_bench/` | Benchmark der Spracherkennung: synthetische Testaufnahmen (`synth.py`, lokale Piper-TTS) und Auswertung (`run.py`: Fehlerrate, Fachbegriffe, Empfänger-Zuordnung, Tempo) |
 | `tools/regression.py`, `testschutz.py`, `mutation.py` | Regressionstests in Stufen, Schutz vor entfernten Tests, Mutationstests |
 | `tools/paket.py`, `leak_check.py` | Windows-Paket und Release, Leak-Schutz |
-| `tools/harness/` | Harness für Planung, Umsetzung, Review und PR ([entwicklung.md](entwicklung.md#harness)) |
 | `deploy/` | Installer (`installieren.ps1`, `.cmd`), Startskripte für die Entwicklung (`start-dev.ps1`, `start-dev.sh`, `start-lan-test.sh` mit eigener CA), `beispiele/nginx.conf` (Beispiel für den Reverse Proxy) |
 
 ---

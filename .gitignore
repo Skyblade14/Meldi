@@ -70,5 +70,5 @@ backend/mutants/
 frontend/reports/
 frontend/.stryker-tmp/
 
-# Harness (Zustand, Logs, Worktrees der Agents)
+# Lokale Reste der früheren Harness
 .harness/

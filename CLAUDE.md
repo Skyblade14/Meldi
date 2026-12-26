@@ -89,11 +89,6 @@ pre-commit run --all-files                             # alle Prüfungen von Han
 python tools/paket.py bauen                            # Windows-Paket nach paket/, braucht ein aktuelles frontend/dist
 python tools/paket.py rauchtest paket/<zip>            # Installieren, Update, Rückweg (nur Windows, sonst in release.yml)
 
-# Harness (eingefroren, neue Aufgaben laufen über /planen und /umsetzen; nur unter Linux)
-python tools/harness/harness.py check docs/plaene/<slug>.md   # Plan prüfen: Pflichtfelder, Wellen, Konflikte, Modelle
-python tools/harness/harness.py run docs/plaene/<slug>.md --sitzung <id>   # Wellen und Steps ausführen, Branch harness/<slug>
-python tools/harness/harness.py status <slug>                 # Stand eines Laufs, Steps und Runden
-
 # Backend (aus backend/)
 uv sync --all-groups                                   # Abhängigkeiten inkl. dev + bench
 uv run pytest                                          # schnelle Tests (FakeSTT, ~5 s)
@@ -132,7 +127,6 @@ uv run python ../tools/stt_bench/run.py --threads 8 [--audio ../tools/stt_bench/
   ohne Verbindung), `melder/sw-logik.ts` (seine Entscheidungen, testbar), `frontend/build/swPlugin.ts` (schreibt die
   Dateiliste des Builds in `dist/melder/sw.js`)
 - `backend/tests/ui/`: UI-Tests mit Playwright. `backend/tests/test_rechte.py`: Rechtematrix. `backend/tests/test_regeln.py`: die Regeln von oben, maschinell geprüft
-- `tools/harness/`: Harness für Planung, Umsetzung, Review und PR, seit 22.12.2026 eingefroren (nur Standardbibliothek): `harness.py` (Unterbefehle), `plan.py` (Plan lesen und prüfen), `opencode.py` (Agents aufrufen), `gates.py` (Prüfungen je Step), `ablauf.py` (Wellen, Worktrees, Zustand, Merge). Plan-Format und Ablauf in `docs/plaene/harness.md`, Rollen und Kosten in `docs/entwicklung.md`.
 
 Abhängigkeitsrichtung: `api → services → models`, `api → stt`. `stt` darf nichts aus `api`, `services` oder
 `models` importieren.
@@ -161,7 +155,6 @@ Abhängigkeitsrichtung: `api → services → models`, `api → stt`. `stt` darf
 
 ## Stolperfallen
 
-- **Harness-Agents nur in Worktrees:** opencode-Agents (`.opencode/agents/`) nie im Haupt-Worktree starten. `harness.py` legt für jeden Step einen eigenen Worktree unter `.harness/wt/` an; dort fehlen die gitignorierten Dateien (`data/`, `.leak-begriffe.local`, `.env`), und die Rechte aus `opencode.json` sperren Pfade außerhalb des Worktrees. Commits, Push und Labels macht nur das Skript, nie ein Agent; `MELDI_TESTS_ENTFERNEN_OK` setzt es nie.
 - **Leak-Schutz:** `tools/leak_check.py` lehnt Binärdateien, Zertifikate, öffentliche oder Tailscale-Adressen und Namen
   unter `dedyn.io` ab. Für Domainnamen nur Platzhalter verwenden (`meldi.beispiel.org`, `meldi.<name>.dedyn.io`).
   Der echte Name steht nirgends im Repository. Andere konkrete Namen oder Adressen gehören in die
