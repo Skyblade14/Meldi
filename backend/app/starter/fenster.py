@@ -579,7 +579,7 @@ class Fenster:
         self._im_hintergrund(lambda: prozesse.health(url), fertig, fehler)
 
     def _hole_zugang(self) -> None:
-        """Im Takt nachholen: Ersetzt das ELW den Melder-Code, zeigt das Fenster kurz darauf den neuen."""
+        """Im Takt nachholen: Ersetzt das ELW seinen Code, öffnet »Im Browser öffnen« kurz darauf mit dem neuen."""
         if self._zugang_laeuft or self.dienste is None or not self._health:
             return
         self._zugang_laeuft = True

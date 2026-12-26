@@ -477,7 +477,7 @@ def test_zugang_schickt_token_im_header():
             gesehen.append(self.headers.get("X-Meldi-Starter"))
             self.send_response(200)
             self.end_headers()
-            self.wfile.write(b'{"melder": "https://h/melder/#z=m", "elw": "https://h/elw/#z=e"}')
+            self.wfile.write(b'{"elw": "https://h/elw/#z=e"}')
 
         def log_message(self, *args):
             pass
@@ -486,7 +486,7 @@ def test_zugang_schickt_token_im_header():
     threading.Thread(target=server.serve_forever, daemon=True).start()
     try:
         url = f"http://127.0.0.1:{server.server_port}/api/zugang/starter"
-        assert p.zugang("geheim", url) == {"melder": "https://h/melder/#z=m", "elw": "https://h/elw/#z=e"}
+        assert p.zugang("geheim", url) == {"elw": "https://h/elw/#z=e"}
     finally:
         server.shutdown()
         server.server_close()

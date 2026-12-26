@@ -58,7 +58,7 @@ class Settings(BaseSettings):
     # Dann liefert der Server keine Links und QR-Codes aus, sie zeigten auf diesen Rechner und gingen auf Handys nicht.
     # Ein ausdrückliches Kennzeichen statt einer Vermutung am Host: Entwicklung und Tests auf localhost bleiben, wie sie sind.
     adresse_fehlt: bool = False
-    # Vom Startfenster je Start erzeugt, nur der Server bekommt es. Damit holt das Startfenster die Links ab.
+    # Vom Startfenster je Start erzeugt, nur der Server bekommt es. Damit holt das Startfenster den ELW-Link ab.
     starter_token: str = ""
 
     @property
