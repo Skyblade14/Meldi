@@ -16,8 +16,13 @@ def test_kachel_ohne_code_zeigt_nur_den_hinweis(handy, server, kachel, pfad):
     page.goto("/")
     page.get_by_role("link", name=kachel).click()
     expect(page).to_have_url(server.url + pfad)
-    expect(zugang_fehlt(page)).to_contain_text("QR-Code")
-    expect(page.get_by_label("Name")).to_have_count(0)
+    if kachel == "ELW":  # ohne Code geht es hier mit dem ELW-Passwort
+        expect(page.get_by_test_id("elw-passwort")).to_be_visible()
+        expect(page.get_by_label("Name")).to_be_visible()
+        expect(zugang_fehlt(page)).to_have_count(0)
+    else:
+        expect(zugang_fehlt(page)).to_contain_text("QR-Code")
+        expect(page.get_by_label("Name")).to_have_count(0)
 
 
 @pytest.mark.parametrize("pfad", ["/", "/melder/", "/elw/", "/beobachter/"])
