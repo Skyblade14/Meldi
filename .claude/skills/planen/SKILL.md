@@ -15,7 +15,6 @@ Grundregeln:
 - Vor der Freigabe wird nichts angelegt außer dem Plan, auch nicht, wenn vorher schon „mach mal“ gesagt wurde.
 - Das Repository ist öffentlich: keine Einsatzdaten, Namen oder Adressen im Plan.
 - `CLAUDE.md` gilt auch für den Plan. Kritische Entscheidungen klärt der Nutzer, sie werden nicht geraten.
-- Die Harness (`tools/harness/`) ist eingefroren und wird hier nicht gestartet.
 
 ## 1. Ziel klären
 
