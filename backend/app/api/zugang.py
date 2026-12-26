@@ -70,7 +70,7 @@ def starter(request: Request, db: DB, token: Annotated[str, Header(alias="X-Meld
     if einsatz is None:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Kein aktiver Einsatz")
     links = zugang_service.links(zugang_service.sicherstellen(db, einsatz), adresse(request))
-    return StarterZugangOut(melder=links[Rolle.MELDER], elw=links[Rolle.ELW])
+    return StarterZugangOut(elw=links[Rolle.ELW])
 
 
 def _svg(link: str) -> Response:

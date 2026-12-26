@@ -340,13 +340,10 @@ def test_starter_mit_falschem_token(app, starter_token):
         assert c.get("/api/zugang/starter", headers={"X-Meldi-Starter": "falsch"}).status_code == 404
 
 
-def test_starter_liefert_melder_und_elw_link(app, starter_token):
+def test_starter_liefert_elw_link(app, starter_token):
     with TestClient(app) as c:
         r = c.get("/api/zugang/starter", headers={"X-Meldi-Starter": starter_token})
-    assert r.json() == {
-        "melder": f"https://192.168.8.10/melder/#z={code('melder')}",
-        "elw": f"https://192.168.8.10/elw/#z={code('elw')}",
-    }
+    assert r.json() == {"elw": f"https://192.168.8.10/elw/#z={code('elw')}"}
 
 
 def test_starter_liefert_die_links_auch_ohne_oeffentliche_adresse(app, monkeypatch):

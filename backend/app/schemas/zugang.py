@@ -14,5 +14,4 @@ class ZugangOut(BaseModel):
 class StarterZugangOut(BaseModel):
     """Für das Startfenster: ELW-Ansicht im Browser öffnen. Die QR-Codes zeigt die ELW-Ansicht unter »Zugang«."""
 
-    melder: str
     elw: str

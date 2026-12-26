@@ -291,8 +291,8 @@ def health(url: str = HEALTH_URL, timeout: float = 1.5) -> dict | None:
 
 
 def zugang(token: str, url: str = ZUGANG_URL, timeout: float = 1.5) -> dict[str, str] | None:
-    """Melder- und ELW-Link mit den Zugangscodes, direkt beim Server und ohne Proxy wie `health`."""
+    """ELW-Link mit dem Zugangscode, direkt beim Server und ohne Proxy wie `health`."""
     daten = _hole_json(urllib.request.Request(url, headers={"X-Meldi-Starter": token}), timeout)
-    if daten is None or not all(isinstance(daten.get(k), str) for k in ("melder", "elw")):
+    if daten is None or not isinstance(daten.get("elw"), str):
         return None
-    return {"melder": daten["melder"], "elw": daten["elw"]}
+    return {"elw": daten["elw"]}
