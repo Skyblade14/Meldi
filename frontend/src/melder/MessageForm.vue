@@ -28,6 +28,7 @@ import {
   verbunden,
   zuordnung,
 } from "./useWarteschlange";
+import { bereinigeAn, bereinigeInhalt } from "./wieServer";
 
 const props = defineProps<{
   me: Me;
@@ -539,10 +540,13 @@ async function sendeFormular() {
 
   // Aufnahmen, deren Text leer blieb, lassen nur ihren Platzhalter zurück: Er geht nicht mit raus.
   const texte = setzeTexteEin({ an: form.an, inhalt: form.inhalt, eingabe, aufnahmen: aufnahmen.value }, { leereEntfernen: true });
-  form.an = texte.an;
-  form.inhalt = texte.inhalt;
-  if (!texte.an.trim() || !texte.inhalt.trim()) {
-    fehler.value = !texte.an.trim() ? "Der Empfänger fehlt." : "Der Inhalt fehlt: Die Aufnahme wurde nicht erkannt. Bitte den Text eintippen.";
+  // Wie der Server, sonst sähe seine Antwort unten wie ein anderer Text aus.
+  const an = bereinigeAn(texte.an);
+  const inhalt = bereinigeInhalt(texte.inhalt);
+  form.an = an;
+  form.inhalt = inhalt;
+  if (!an || !inhalt) {
+    fehler.value = !an ? "Der Empfänger fehlt." : "Der Inhalt fehlt: Die Aufnahme wurde nicht erkannt. Bitte den Text eintippen.";
     return;
   }
 
@@ -551,8 +555,8 @@ async function sendeFormular() {
   const mitFoto = fotos.value.filter((f) => f.foto);
   const r = await sendeNachricht({
     sende_id: id,
-    an: texte.an,
-    inhalt: texte.inhalt,
+    an,
+    inhalt,
     eingabe,
     aufnahmen: aufnahmen.value,
     fotos: fotoDaten(mitFoto),
@@ -581,7 +585,7 @@ async function sendeFormular() {
   bestaetigung.value = n;
   // Die Sende-ID war dem ELW schon bekannt (die Antwort auf den ersten Versuch ging verloren): Er hat den Text von damals.
   bestaetigungHinweis.value =
-    n.an.trim() !== texte.an.trim() || n.inhalt.trim() !== texte.inhalt.trim()
+    n.an.trim() !== an || n.inhalt.trim() !== inhalt
       ? `Bereits als Nr. ${n.lfd_nr} übermittelt. Änderungen bitte als neue Nachricht senden.`
       : null;
   meldung.value = null;

@@ -901,6 +901,34 @@ describe("Liste „Nicht übermittelt“", () => {
     expect(w.get("[data-testid=bestaetigung-hinweis]").text()).toBe("Bereits als Nr. 7 übermittelt. Änderungen bitte als neue Nachricht senden.");
   });
 
+  it.each([
+    ["an", "Einsatz\u2028\x01leitung", "Einsatz leitung"],
+    ["an", "\x85ELW\u2029", "ELW"],
+    ["inhalt", "Lage stabil\x85", "Lage stabil"],
+  ] as const)("sendet „%s“ so, wie der ELW es speichert, und zeigt keinen Hinweis (%j)", async (feld, eingetippt, gespeichert) => {
+    // Wie der Server: antwortet immer mit dem bereinigten Text.
+    vi.mocked(api.sende).mockResolvedValue({ ...OK, an: "ELW", inhalt: "Text", [feld]: gespeichert });
+    const w = await formular();
+    await w.get("#an").setValue("ELW");
+    await w.get("#inhalt").setValue("Text");
+    await w.get(`#${feld}`).setValue(eingetippt);
+    await w.get("form").trigger("submit");
+    await flushPromises();
+    expect(vi.mocked(api.sende).mock.calls[0][0][feld]).toBe(gespeichert);
+    expect(w.find(".ok").exists()).toBe(true);
+    expect(w.find("[data-testid=bestaetigung-hinweis]").exists()).toBe(false);
+  });
+
+  it("sendet nicht, wenn „An“ nur aus unsichtbaren Steuerzeichen besteht", async () => {
+    const w = await formular();
+    await w.get("#an").setValue("\x01\x7f");
+    await w.get("#inhalt").setValue("Text");
+    await w.get("form").trigger("submit");
+    await flushPromises();
+    expect(w.get("p.fehler").text()).toBe("Der Empfänger fehlt.");
+    expect(api.sende).not.toHaveBeenCalled();
+  });
+
   it("zeigt keinen Hinweis, wenn der ELW denselben Text hat", async () => {
     vi.mocked(api.sende).mockResolvedValue({ ...OK, an: "Einsatzleitung", inhalt: "Aus dem Funkloch" });
     await schreibeEintrag(eintrag("a"));
