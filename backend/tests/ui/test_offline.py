@@ -1004,7 +1004,7 @@ def test_abmelden_ohne_verbindung_fragt_nach_und_leert_den_puffer(melder_seite):
     assert melder_seite.evaluate(SITZUNG_JS) == {"schluessel": ["abgemeldet"], "marke": ["zeit"]}
 
 
-def test_abmelden_im_offline_start_gilt_nach_dem_neuladen_und_beendet_die_serversitzung_bei_der_rueckkehr(melder_seite):
+def test_abmelden_im_offline_start_gilt_nach_dem_neuladen_und_beendet_die_serversitzung_bei_der_rueckkehr(melder_seite, server):
     lade_unter_aufsicht_des_workers(melder_seite)
     warte_bis(melder_seite, lambda: melder_seite.evaluate(ANZAHL_ALLES_JS).get("sitzung") == 1)
     # Wie `Funkloch`: Anfragen an /api brechen ab, bevor sie den Server erreichen. `set_offline` allein ließe im Browser
@@ -1019,11 +1019,15 @@ def test_abmelden_im_offline_start_gilt_nach_dem_neuladen_und_beendet_die_server
     warte_bis(melder_seite, lambda: melder_seite.evaluate(SITZUNG_JS)["schluessel"] == ["abgemeldet"])
     assert server_kennt_sitzung(melder_seite)  # das ELW hat nichts davon erfahren
 
-    # Neu laden ohne Verbindung: keine „Offline · …“-Anmeldung, sondern die Meldung
+    # Neu laden ohne Verbindung: keine „Offline · …“-Anmeldung, sondern die Meldung.
+    # Dabei ist der ELW wirklich aus: Beim Neuladen hebt der Browser `set_offline` für einen Augenblick auf. Die alte Seite
+    # bekommt `online`, und ihr Abmeldeversuch geht am Funkloch vorbei.
+    server.stop()
     melder_seite.reload()
     expect(melder_seite.get_by_test_id("keine-verbindung")).to_be_visible()
     expect(kopfzeile(melder_seite)).to_have_count(0)
     expect(melder_seite.get_by_role("button", name="Abmelden")).to_have_count(0)
+    server.start()
     assert server_kennt_sitzung(melder_seite)
 
     # Verbindung zurück: erst die Serversitzung beenden und die Marke löschen, dann der Login statt der Meldung
