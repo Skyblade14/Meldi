@@ -1,0 +1,25 @@
+# Meldi ohne Startfenster unter Linux (Beispiel für systemd, siehe docs/betrieb.md, „Ohne Startfenster (Server)“).
+#
+# Als /etc/systemd/system/meldi.service ablegen und Benutzer und Pfade anpassen. Danach:
+#   systemctl daemon-reload && systemctl enable --now meldi
+
+[Unit]
+Description=Meldi (Melder-Software im ELW)
+# Ist die NAS später da als Meldi, wartet Meldi selbst auf den Einsatzordner.
+After=network-online.target remote-fs.target
+Wants=network-online.target
+
+[Service]
+User=meldi
+WorkingDirectory=/opt/meldi/backend
+Environment=MELDI_DATA_DIR=/var/lib/meldi
+ExecStart=/opt/meldi/backend/.venv/bin/meldi server
+Restart=on-failure
+RestartSec=10
+# Nur der Aufsicht das Ende melden, sie beendet den Server geordnet.
+KillMode=mixed
+TimeoutStopSec=30
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

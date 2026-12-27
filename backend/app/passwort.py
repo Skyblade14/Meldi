@@ -51,7 +51,8 @@ def _hash(passwort: str, salz: bytes) -> bytes:
         return hashlib.scrypt(normal(passwort).encode(), salt=salz, n=2**14, r=8, p=5)
 
 
-def _lese_text(datei: Path) -> str:
+def lese_text(datei: Path) -> str:
+    """Wartet eine kurze Sperre ab. Auch für `elw_sitzungen.py`."""
     for warten in _LESEN_WARTEN:
         try:
             return datei.read_text(encoding="utf-8")
@@ -63,7 +64,7 @@ def _lese_text(datei: Path) -> str:
 def _lese(data_dir: Path) -> _Gespeichert | None:
     """None, wenn die Datei fehlt, unlesbar oder kaputt ist."""
     try:
-        daten = json.loads(_lese_text(data_dir / DATEI))
+        daten = json.loads(lese_text(data_dir / DATEI))
         stand = daten["stand"]
         if not isinstance(stand, str) or not stand:
             return None
@@ -87,15 +88,10 @@ def _ersetze(tmp: Path, datei: Path) -> None:
     os.replace(tmp, datei)
 
 
-def setze(data_dir: Path, passwort: str) -> None:
-    """Setzt das Passwort. Der neue `stand` beendet alle Anmeldungen, die mit dem alten entstanden sind."""
-    if not MIN_LAENGE <= len(normal(passwort)) <= MAX_LAENGE:
-        raise PasswortFehler(f"Das ELW-Passwort braucht {MIN_LAENGE} bis {MAX_LAENGE} Zeichen.")
-    salz = secrets.token_bytes(16)
-    inhalt = json.dumps({"salz": salz.hex(), "hash": _hash(passwort, salz).hex(), "stand": secrets.token_hex(16)})
-    datei = data_dir / DATEI
-    data_dir.mkdir(parents=True, exist_ok=True)
-    tmp = datei.with_name(f".{DATEI}.{secrets.token_hex(4)}.tmp")
+def schreibe_privat(datei: Path, inhalt: str) -> None:
+    """Atomar und nur für den eigenen Benutzer lesbar. Auch für `elw_sitzungen.py`."""
+    datei.parent.mkdir(parents=True, exist_ok=True)
+    tmp = datei.with_name(f".{datei.name}.{secrets.token_hex(4)}.tmp")
     try:
         # Rechte schon beim Anlegen, sonst wäre der Hash kurz für alle lesbar. Unter Windows ohne Wirkung.
         with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8") as f:
@@ -103,6 +99,15 @@ def setze(data_dir: Path, passwort: str) -> None:
         _ersetze(tmp, datei)
     finally:
         tmp.unlink(missing_ok=True)
+
+
+def setze(data_dir: Path, passwort: str) -> None:
+    """Setzt das Passwort. Der neue `stand` beendet alle Anmeldungen, die mit dem alten entstanden sind."""
+    if not MIN_LAENGE <= len(normal(passwort)) <= MAX_LAENGE:
+        raise PasswortFehler(f"Das ELW-Passwort braucht {MIN_LAENGE} bis {MAX_LAENGE} Zeichen.")
+    salz = secrets.token_bytes(16)
+    inhalt = json.dumps({"salz": salz.hex(), "hash": _hash(passwort, salz).hex(), "stand": secrets.token_hex(16)})
+    schreibe_privat(data_dir / DATEI, inhalt)
 
 
 def stand(data_dir: Path) -> str | None:

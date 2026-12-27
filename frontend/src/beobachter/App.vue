@@ -4,7 +4,7 @@ import type { Me } from "@/shared/types";
 import { useSitzung } from "@/shared/useSitzung";
 import Lage from "./Lage.vue";
 
-const { me, geladen, abgelaufen, angemeldet, abmelden } = useSitzung();
+const { me, geladen, abgelaufen, wartet, angemeldet, abmelden } = useSitzung();
 
 const darfLesen = (m: Me | null) => m?.rolle === "beobachter" || m?.rolle === "elw";
 </script>
@@ -13,7 +13,9 @@ const darfLesen = (m: Me | null) => m?.rolle === "beobachter" || m?.rolle === "e
   <template v-if="geladen">
     <Lage v-if="me && darfLesen(me)" :me="me" @abmelden="abmelden" />
     <main v-else class="login-wrap">
+      <p v-if="wartet" class="card" role="status" data-testid="server-wartet">{{ wartet }}</p>
       <LoginForm
+        v-else
         titel="Beobachter – Anmeldung"
         rolle="beobachter"
         :hinweis="abgelaufen ? 'Anmeldung abgelaufen. Bitte neu anmelden.' : undefined"

@@ -20,6 +20,10 @@ Meldi lauscht per HTTP auf `127.0.0.1:8000`. Der Proxy muss Folgendes leisten:
 - Uploads bis 12 MB annehmen. Aufnahmen und Fotos von den Handys brauchen das. Größeres am besten schon im Proxy
   ablehnen, Meldi lehnt es selbst mit `413` ab.
 
+Läuft Meldi ohne Startfenster (`meldi server`), verwaltet das ELW die Einsätze im Browser unter `/verwaltung/`. Ist Meldi
+auch von außen erreichbar, sperrt der Proxy dafür `/api/verwaltung/`. Die Seite allein zeigt nichts. Ein auskommentierter
+Block dafür steht im Beispiel für nginx.
+
 Ein Beispiel für nginx liegt unter [`deploy/beispiele/nginx.conf`](../../deploy/beispiele/nginx.conf). Traefik
 reicht Host-Header und Forwarded-Header in der Grundeinstellung ebenfalls weiter. Das Upload-Limit ist dort gesondert
 einzustellen.
@@ -37,6 +41,7 @@ erwartet wird.
 | `lauschadresse` | IP-Adresse (oder `localhost`), auf der Meldi lauscht | `127.0.0.1` |
 | `port` | Port, auf dem Meldi lauscht (1 bis 65535) | `8000` |
 | `proxy_adressen` | Liste von IP-Adressen oder Netzen (CIDR, z. B. `192.168.1.0/24`), denen Meldi die `X-Forwarded-*`-Header glaubt. `*` ist nicht erlaubt, ebenso zu weite Netze: IPv4 mindestens `/8`, IPv6 mindestens `/32`. Besser nur die Adresse des Proxys eintragen. | `["127.0.0.1"]` |
+| `hauptordner` | Nur für `meldi server`: vollständiger Pfad des Ordners, in dem neue Einsätze entstehen, am besten ein Unterordner der Freigabe auf der NAS. Meldi legt ihn nicht selbst an. Fehlt der Eintrag, liegen Einsätze auf dem Rechner selbst. | keiner |
 
 Beispiel, wenn der Proxy auf einem anderen Gerät mit der Adresse `192.168.1.10` läuft:
 

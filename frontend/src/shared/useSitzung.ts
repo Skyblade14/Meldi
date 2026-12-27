@@ -1,4 +1,4 @@
-import { onMounted, ref } from "vue";
+import { onMounted, onUnmounted, ref } from "vue";
 import { api, ApiError, beiAbgelaufenerSitzung } from "./api";
 import type { Me } from "./types";
 
@@ -19,6 +19,17 @@ export interface SitzungOptionen {
   offlineAnmeldung?: () => Promise<Me | null>;
 }
 
+/** So oft fragt die Ansicht nach, solange der Server auf den Einsatzordner wartet. */
+export const WARTE_MS = 5_000;
+
+export const NICHT_BEREIT = "Meldi antwortet gerade nicht. Die Seite versucht es von selbst weiter.";
+
+/**
+ * Der Server kann noch nicht sagen, ob die Sitzung gilt: keine Antwort (0), er wartet auf den Einsatzordner (503), oder er
+ * startet gerade neu und der Reverse Proxy antwortet an seiner Stelle (502, 504).
+ */
+const unentschieden = (e: unknown): e is ApiError => e instanceof ApiError && [0, 502, 503, 504].includes(e.status);
+
 /** Anmeldung einer Ansicht. Läuft sie ab, wechselt die Ansicht von selbst zum Login, egal bei welcher Anfrage. */
 export function useSitzung(optionen: SitzungOptionen = {}) {
   const me = ref<Me | null>(null);
@@ -28,6 +39,9 @@ export function useSitzung(optionen: SitzungOptionen = {}) {
   const offline = ref(false);
   /** Der Start scheiterte ohne Antwort des ELW und es gibt keine Offline-Anmeldung. */
   const keineVerbindung = ref(false);
+  /** Meldung des Servers, solange er nicht bereit ist (nur ELW und Beobachter). Kein Login, die Sitzung gilt danach wohl noch. */
+  const wartet = ref<string | null>(null);
+  let timer: ReturnType<typeof setTimeout> | undefined;
 
   beiAbgelaufenerSitzung(() => {
     if (me.value) abgelaufen.value = true; // beim ersten Laden ist ein 401 der Normalfall
@@ -41,11 +55,15 @@ export function useSitzung(optionen: SitzungOptionen = {}) {
       me.value = await api.me(optionen.zeitMs);
     } catch (e) {
       me.value = null;
-      if (e instanceof ApiError && e.status === 0) {
+      if (unentschieden(e)) {
         const lokal = await optionen.offlineAnmeldung?.().catch(() => null);
         if (lokal) {
           me.value = lokal;
           offline.value = true;
+        } else if (e.status !== 0 && !optionen.offlineAnmeldung) {
+          // Nicht auf der Melder-Seite: Wer sich dort abgemeldet hat, käme sonst von selbst wieder hinein.
+          wartet.value = e.status === 503 ? e.message : NICHT_BEREIT;
+          timer = setTimeout(frageErneut, WARTE_MS);
         } else {
           keineVerbindung.value = true;
         }
@@ -53,6 +71,21 @@ export function useSitzung(optionen: SitzungOptionen = {}) {
     }
     geladen.value = true;
   });
+
+  async function frageErneut() {
+    try {
+      me.value = await api.me(optionen.zeitMs);
+    } catch (e) {
+      if (unentschieden(e)) {
+        // Auch ohne Antwort weiter warten: Mit dem Einsatz startet der Server gerade neu.
+        timer = setTimeout(frageErneut, WARTE_MS);
+        return;
+      }
+    }
+    wartet.value = null;
+  }
+
+  onUnmounted(() => clearTimeout(timer));
 
   /**
    * Nach einer Offline-Anmeldung: Gilt die Sitzung noch? Gültig: normal weiter. Abgelaufen (401): `me` wird leer, die
@@ -67,7 +100,7 @@ export function useSitzung(optionen: SitzungOptionen = {}) {
       offline.value = false;
       return true;
     } catch (e) {
-      return !(e instanceof ApiError && e.status === 0); // bei 401 hat `beiAbgelaufenerSitzung` den Login schon gezeigt
+      return !unentschieden(e); // bei 401 hat `beiAbgelaufenerSitzung` den Login schon gezeigt
     }
   }
 
@@ -90,5 +123,5 @@ export function useSitzung(optionen: SitzungOptionen = {}) {
     }
   }
 
-  return { me, geladen, abgelaufen, offline, keineVerbindung, pruefeAnmeldung, angemeldet, abmelden };
+  return { me, geladen, abgelaufen, offline, keineVerbindung, wartet, pruefeAnmeldung, angemeldet, abmelden };
 }

@@ -2,6 +2,7 @@ import type { VorbereitetesFoto } from "./foto";
 import type {
   AktiveAnmeldung,
   AuditEvent,
+  Einsaetze,
   Feld,
   FotoUpload,
   Funktion,
@@ -12,6 +13,8 @@ import type {
   Status,
   Technik,
   TranscribeResult,
+  VerwaltungStatus,
+  Wechsel,
   Zugang,
 } from "./types";
 import { zugang } from "./zugang";
@@ -38,6 +41,37 @@ export function sitzungBeendet() {
   abgelaufenHandler();
 }
 
+/** Einsatz, zu dem diese Seite gehört. Nur aus Antworten des Servers, nie aus dem Offline-Puffer. */
+let einsatzUid: string | null = null;
+let einsatzwechselHandler: () => void = () => location.reload();
+
+/** Der Server läuft inzwischen mit einem anderen Einsatz: Alles auf der Seite gehört zum alten. */
+export function beiEinsatzwechsel(handler: () => void) {
+  einsatzwechselHandler = handler;
+}
+
+/** Diese Anfragen gehören zu keinem Einsatz oder stellen ihn erst fest. */
+const OHNE_EINSATZ = ["/api/auth/me", "/api/auth/login", "/api/health", "/api/verwaltung/"];
+
+function mitEinsatz(path: string, init: RequestInit): RequestInit {
+  if (einsatzUid === null || OHNE_EINSATZ.some((p) => path.startsWith(p))) return init;
+  return { ...init, headers: { ...(init.headers as Record<string, string>), "X-Meldi-Einsatz": einsatzUid } };
+}
+
+/** Wer sich anmeldet, gehört ab jetzt zu diesem Einsatz. */
+function merkeEinsatz(me: Me): Me {
+  einsatzUid = me.einsatz_uid ?? null;
+  return me;
+}
+
+function pruefeEinsatz(me: Me): Me {
+  if (einsatzUid !== null && me.einsatz_uid !== einsatzUid) {
+    einsatzwechselHandler();
+    throw new ApiError(412, "Der Einsatz wurde gewechselt. Die Seite lädt neu.");
+  }
+  return merkeEinsatz(me);
+}
+
 /** Grenzen für die Wartezeit auf den ELW. Im schlechten WLAN wartet `fetch` sonst beliebig lange. */
 export const ZEIT_JSON_MS = 20_000;
 export const ZEIT_UPLOAD_MS = 60_000;
@@ -57,13 +91,14 @@ async function request<T>(path: string, init: RequestInit = {}, zeitMs = ZEIT_JS
   try {
     let res: Response;
     try {
-      res = await fetch(path, { credentials: "same-origin", cache: "no-store", ...init, signal: abbruch.signal });
+      res = await fetch(path, { credentials: "same-origin", cache: "no-store", ...mitEinsatz(path, init), signal: abbruch.signal });
     } catch {
       // Wie „keine Verbindung“: Status 0, damit Aufrufer beides gleich behandeln.
       throw new ApiError(0, abgelaufen ? ZEITUEBERSCHREITUNG : KEINE_VERBINDUNG);
     }
     if (!res.ok) {
       if (res.status === 401) sitzungBeendet();
+      if (res.status === 412) einsatzwechselHandler();
       let detail = res.statusText;
       let fehlende: string[] | undefined;
       try {
@@ -99,16 +134,30 @@ export const api = {
   },
   /** Ohne Anmeldung erreichbar. Nur für die Verbindungsprüfung. */
   health: () => request<{ ok: boolean; stt_bereit: boolean }>("/api/health", {}, ZEIT_PRUEFUNG_MS),
-  me: (zeitMs?: number) => request<Me>("/api/auth/me", {}, zeitMs),
-  login: (name: string, rolle: Rolle, funktion: string | undefined, code: string) =>
-    request<Me>("/api/auth/login", json({ name, rolle, funktion, zugang: code })),
+  me: async (zeitMs?: number) => pruefeEinsatz(await request<Me>("/api/auth/me", {}, zeitMs)),
+  login: async (name: string, rolle: Rolle, funktion: string | undefined, code: string) =>
+    merkeEinsatz(await request<Me>("/api/auth/login", json({ name, rolle, funktion, zugang: code }))),
   /** Weitere ELW-Plätze. Fehler sind 403, 422 oder 429, nie 401, das gälte als abgelaufene Sitzung. */
-  loginMitPasswort: (name: string, funktion: string, passwort: string) =>
-    request<Me>("/api/auth/login", json({ name, rolle: "elw", funktion, passwort })),
+  loginMitPasswort: async (name: string, funktion: string, passwort: string) =>
+    merkeEinsatz(await request<Me>("/api/auth/login", json({ name, rolle: "elw", funktion, passwort }))),
   logout: () => request<void>("/api/auth/logout", { method: "POST" }),
   anmeldungen: () => request<AktiveAnmeldung[]>("/api/auth/anmeldungen"),
   /** Nur ELW. `frisch` verwirft die zwischengespeicherte Prüfung der Ablage. */
   technik: (frisch = false) => request<Technik>(`/api/technik${frisch ? "?frisch=1" : ""}`),
+
+  /** Einsätze verwalten, nur mit `meldi server`. Die lange Frist, weil der Server dabei auf die NAS zugreift. */
+  verwaltung: {
+    status: () => request<VerwaltungStatus>("/api/verwaltung/status", {}, ZEIT_PRUEFUNG_MS),
+    anmelden: (name: string, funktion: string, passwort: string) =>
+      request<{ name: string; funktion: string }>("/api/verwaltung/anmelden", json({ name, funktion, passwort }), ZEIT_UPLOAD_MS),
+    abmelden: () => request<void>("/api/verwaltung/abmelden", { method: "POST" }, ZEIT_UPLOAD_MS),
+    einsaetze: () => request<Einsaetze>("/api/verwaltung/einsaetze", {}, ZEIT_UPLOAD_MS),
+    anlegen: (bezeichnung: string, lokal: boolean) =>
+      request<Wechsel>("/api/verwaltung/einsaetze", json({ bezeichnung, lokal }), ZEIT_UPLOAD_MS),
+    fortsetzen: (kennung: string, neuer_ordner: boolean, lokal: boolean) =>
+      request<Wechsel>(`/api/verwaltung/einsaetze/${kennung}/fortsetzen`, json({ neuer_ordner, lokal }), ZEIT_UPLOAD_MS),
+    beenden: () => request<Wechsel>("/api/verwaltung/beenden", { method: "POST" }, ZEIT_UPLOAD_MS),
+  },
 
   zugaenge: () => request<Zugang[]>("/api/zugang"),
   /** `stand` (z.B. erstellt_at) erzwingt nach dem Ersetzen ein neues Bild. */

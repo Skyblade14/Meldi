@@ -36,6 +36,7 @@ müssen nicht vorhanden sein.
 | `C:\Meldi\data\` | Datenbanken, Modelle, Logs, Sicherungen. `data\` meint unten immer diesen Ordner |
 | `C:\Meldi\data\einstellungen.json` | `adresse` (HTTPS-Adresse des Reverse Proxys für die QR-Codes, ohne sie gibt es keine QR-Codes, auch nicht unter „Zugang“ im ELW; das Startfenster schreibt sie), `lauschadresse` (Vorgabe `127.0.0.1`), `port` (Vorgabe `8000`) und `proxy_adressen` (Liste, Vorgabe `["127.0.0.1"]`, nie `*`). Die letzten drei nur von Hand ändern, siehe Seite „Eigener Reverse Proxy“ in der Nutzerdoku |
 | `C:\Meldi\data\elw-passwort.json` | Prüfwert des ELW-Passworts, nicht das Passwort selbst. Nicht weitergeben |
+| `C:\Meldi\data\elw-sitzungen.json`, `server.json` | Nur mit `meldi server`: angemeldete ELW-Plätze (Name, Funktion, Prüfwert) und der laufende Einsatz. Nicht weitergeben |
 | `C:\Meldi\python\`, `C:\Meldi\uv-cache\` | Python und Paket-Zwischenspeicher, lassen sich neu herunterladen |
 
 **Sprachmodell wählen und herunterladen:** Der Installer lädt kein Sprachmodell. Im Startfenster steht unter der
@@ -110,6 +111,40 @@ ELW-Ansicht ab (gemeinsame Sitzung). Den Melder-Tab einfach schließen.
 
 **Zum Testen ohne Dienste:** `deploy\start-dev.ps1` startet Meldi auf `http://localhost:8000`, nur für diesen
 Rechner. Es gibt die Links mit den Codes aus, ebenso `uv run meldi zugang --adresse <URL>` im Ordner `backend`.
+
+## Ohne Startfenster (Server)
+
+Auf einem Rechner ohne Bildschirm, etwa einem Server im ELW, betreibt `meldi server` Meldi ohne Startfenster. Das ELW legt
+Einsätze im Browser an, setzt sie fort, wechselt und beendet sie: Kachel „Einsätze“ auf der Startseite, Link „Einsätze“ in der
+ELW-Ansicht, Adresse `/verwaltung/`. Beides zugleich geht nicht, `meldi server` startet nicht neben einem Startfenster.
+
+**Einmal vorab**, im Ordner `backend`:
+
+1. `uv run meldi passwort` setzt das ELW-Passwort. Ohne Passwort kommt niemand in die Verwaltung.
+2. `uv run meldi modell laden cohere-2-nano` lädt das Sprachmodell. Ein anderes Modell wählt `modell` in `einstellungen.json`.
+3. In `data/einstellungen.json` `adresse` (Reverse Proxy, siehe unten) und `hauptordner` eintragen:
+
+```json
+{ "adresse": "https://meldi.beispiel.org", "hauptordner": "/mnt/nas/meldi/einsaetze" }
+```
+
+`hauptordner` ist der vollständige Pfad, unter dem jeder Einsatz seinen Ordner bekommt. Meldi legt ihn nicht selbst an. **Einen
+Unterordner der Freigabe nehmen, nicht den Einhängepunkt:** Unter Linux ist ein nicht eingehängtes Laufwerk ein leerer Ordner, und
+Meldi schriebe sonst unbemerkt auf die lokale Platte. Ohne `hauptordner` liegen Einsätze nur auf dem Rechner, unter `data/akten/`.
+
+Dann `uv run meldi server`. Ein Beispiel für den Start mit systemd liegt in `deploy/beispiele/meldi.service`.
+
+- **Alle Plätze brauchen HTTPS**, auch das ELW. Die Ausnahme für `localhost` gilt nur im Browser auf dem Server selbst.
+- **Wechseln:** Meldi startet dafür neu, das dauert einige Sekunden. ELW-Plätze mit Passwort bleiben angemeldet und zeigen von selbst
+  den neuen Einsatz. Melder und Beobachter sind abgemeldet und scannen den neuen QR-Code, nicht übermittelte Nachrichten auf den
+  Handys verfallen. Meldi fragt vorher nach.
+- **Einsatz beenden:** Danach öffnen die QR-Codes nichts. Wird der Einsatz fortgesetzt, gelten sie wieder.
+- **Nach dem Hochfahren** läuft der letzte Einsatz weiter. Ist sein Ordner noch nicht da, weil die NAS langsamer startet, wartet Meldi
+  und setzt ihn dann von selbst fort. Die Handys bleiben angemeldet.
+- **NAS ausgefallen:** Neue Einsätze gehen mit „Lokal anlegen“ auf dem Rechner weiter, ein alter mit „In neuem Ordner fortsetzen“.
+- **„Der Einsatz ließ sich nicht starten“:** Die Ursache steht in `data/logs/server.log`. Ein anderer Einsatz lässt sich trotzdem starten.
+- **Von außen sperren:** Ist Meldi auch außerhalb des ELW erreichbar, im Proxy `/api/verwaltung/` sperren (Beispiel in
+  `deploy/beispiele/nginx.conf`).
 
 ## Technik im Blick
 

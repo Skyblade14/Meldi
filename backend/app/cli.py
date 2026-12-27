@@ -99,6 +99,18 @@ def cmd_passwort(args: argparse.Namespace) -> None:
     print("ELW-Passwort gesetzt. Wer mit einem früheren Passwort angemeldet war, ist abgemeldet.")
 
 
+def cmd_server(_: argparse.Namespace) -> None:
+    """Betrieb ohne Startfenster. Die Datenbank öffnet erst der Server, je Einsatz eine eigene."""
+    import signal
+
+    from app.starter.aufsicht import Aufsicht
+
+    aufsicht = Aufsicht(get_settings().data_dir)
+    for zeichen in (signal.SIGTERM, signal.SIGINT):
+        signal.signal(zeichen, lambda *_: aufsicht.beenden())
+    sys.exit(aufsicht.lauf())
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(prog="meldi")
     sub = parser.add_subparsers(required=True)
@@ -123,6 +135,9 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--stdin", action="store_true", help="Erste Zeile der Standardeingabe (UTF-8) nehmen statt zu fragen")
     p.set_defaults(func=cmd_passwort)
 
+    p = sub.add_parser("server", help="Meldi ohne Startfenster betreiben, Einsätze im Browser unter /verwaltung/")
+    p.set_defaults(func=cmd_server)
+
     p = sub.add_parser("download-model", help="Alias für `modell laden`, nimmt auch eigene Whisper-Namen (ohne Prüfsumme)")
     p.add_argument("models", nargs="*", help="Kennung oder Whisper-Name, Standard: MELDI_STT_MODELL")
     p.set_defaults(func=cmd_download_model)
@@ -134,7 +149,7 @@ def main(argv: list[str] | None = None) -> None:
     p.set_defaults(func=cmd_modell_laden)
 
     args = parser.parse_args(argv)
-    if args.func not in (cmd_download_model, cmd_modell_laden, cmd_passwort):
+    if args.func not in (cmd_download_model, cmd_modell_laden, cmd_passwort, cmd_server):
         init_engine()
         upgrade_database()
     args.func(args)

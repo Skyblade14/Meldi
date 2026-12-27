@@ -11,7 +11,7 @@ import Technik from "./Technik.vue";
 import { useTechnik } from "./useTechnik";
 import Zugang from "./Zugang.vue";
 
-defineProps<{ me: Me }>();
+defineProps<{ me: Me; verwaltung?: boolean }>();
 defineEmits<{ abmelden: [] }>();
 
 const e = useEingang("Meldi – ELW", ["elw"]);
@@ -84,6 +84,7 @@ const anzahlFotos = (n: Nachricht) => n.anhaenge.filter((a) => a.art === "foto")
       <span data-testid="technik-punkt" :class="['ampel', technik.stufe.value]"></span>
       Technik
     </button>
+    <a v-if="verwaltung" class="secondary erfassen" href="/verwaltung/">Einsätze</a>
     <span class="wer">{{ me.funktion }} · {{ me.name }}</span>
     <button class="secondary" @click="$emit('abmelden')">Abmelden</button>
   </header>

@@ -11,6 +11,41 @@ export interface Me {
   einsatz_uid: string;
 }
 
+/** Ohne Anmeldung lesbar. `aktiv` ist falsch, wenn das Startfenster die Einsätze verwaltet. */
+export interface VerwaltungStatus {
+  aktiv: boolean;
+  einsatz_laeuft: boolean;
+  angemeldet: boolean;
+  /** Je Serverstart neu: Ändert sie sich, ist der neue Server da. */
+  start_id: string;
+}
+
+export interface Einsatz {
+  kennung: string;
+  bezeichnung: string;
+  beginn: string | null;
+  nachrichten: number;
+  ordner: string | null;
+  ordner_fehlt: boolean;
+  zuletzt: string | null;
+}
+
+export interface Einsaetze {
+  start_id: string;
+  /** Kennung des laufenden Einsatzes */
+  aktiv: string | null;
+  hinweis: "" | "ordner_fehlt" | "start_fehlgeschlagen";
+  /** `pfad` null und `erreichbar`: Es ist keiner eingestellt, Einsätze liegen auf dem Server selbst. */
+  hauptordner: { pfad: string | null; erreichbar: boolean };
+  einsaetze: Einsatz[];
+}
+
+/** `start_id` des noch laufenden Servers, er startet gleich neu. */
+export interface Wechsel {
+  kennung: string | null;
+  start_id: string;
+}
+
 export interface AktiveAnmeldung {
   name: string;
   rolle: Rolle;

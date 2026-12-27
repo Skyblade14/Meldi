@@ -46,6 +46,16 @@ describe("LoginForm.vue", () => {
     expect(feld(w).element.value).toBe("");
   });
 
+  it("ELW ohne Code: Der Hinweis führt zum Startfenster oder zur Verwaltung, je nach Betrieb", async () => {
+    const w = await zeige("elw");
+    expect(w.text()).toContain("im Startfenster „Im Browser öffnen“ wählen");
+    expect(w.find('a[href="/verwaltung/"]').exists()).toBe(false);
+    await w.setProps({ verwaltung: true });
+    expect(w.text()).toContain("Läuft noch kein Einsatz? Unter „Einsätze“ starten.");
+    expect(w.get('a[href="/verwaltung/"]').text()).toBe("Einsätze");
+    expect(w.text()).not.toContain("Startfenster");
+  });
+
   it("ELW mit Code: ohne Passwortfeld wie bisher", async () => {
     const login = vi.spyOn(api, "login").mockResolvedValue(me);
     const w = await zeige("elw", "code123");

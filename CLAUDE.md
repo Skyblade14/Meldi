@@ -29,12 +29,13 @@ Die Daten sind sensibel und dürfen **nur auf dem ELW-Rechner und der NAS danebe
   Betrieb ein Ordner auf der NAS). Vorläufige Uploads bleiben lokal. Nie abgesendete Uploads werden gelöscht
   (nach dem Absenden, beim Abmelden, spätestens beim Serverstart). `MELDI_STT_KEEP_AUDIO` ist nur für die Testphase.
 - **Rechte serverseitig prüfen** (`api/deps.py`: `CurrentAnmeldung`, `ElwAnmeldung`, `LeseAnmeldung` für ELW und
-  Beobachter, `MeldeAnmeldung` für Melder und ELW), nie nur im Frontend. Melder und Beobachter melden
+  Beobachter, `MeldeAnmeldung` für Melder und ELW, `VerwaltungAnmeldung` für `/api/verwaltung/`), nie nur im Frontend. Melder und Beobachter melden
   sich mit einem Zugangscode je Einsatz und Rolle aus dem QR-Code an (`services/zugang_service.py`), weitere ELW-Plätze mit
   dem ELW-Passwort (`app/passwort.py`, gilt für alle Einsätze, nur am Server gesetzt). Der ELW-Code erlaubt alle Rollen und
   ist nur für das Startfenster: nie als Link oder QR-Code im Browser zeigen.
 - **Zugangscodes und das ELW-Passwort nie loggen** und nie in die Ablage oder den Browser-Speicher schreiben. Das Passwort
-  kommt nur im Body und steht nur als Hash in `elw-passwort.json`. Codes kommen im Fragment
+  kommt nur im Body und steht nur als Hash in `elw-passwort.json`. `elw-sitzungen.json` (nur `meldi server`) hält vom
+  Sitzungstoken nur den Hash. Codes kommen im Fragment
   (`#z=`), als Header `X-Meldi-Zugang` oder im Body, nie als Query-Parameter. Das Frontend hält sie nur in
   `shared/zugang.ts`. Ein abgelehnter Code oder ein falsches Passwort ergibt `403`, nicht `401`.
 - **Nachvollziehbarkeit:** `audit_event` ist append-only. Jede Änderung an einer Nachricht erzeugt einen
@@ -101,6 +102,7 @@ uv run --group ui pytest -m ui                         # UI-Tests, braucht ein a
 uv run meldi modell laden cohere-2-nano                # Modell laden (Internet), prüft SHA-256; download-model bleibt als Alias
 uv run meldi demo                                      # Übungseinsatz anlegen
 uv run meldi passwort                                  # ELW-Passwort für weitere ELW-Plätze setzen
+uv run meldi server                                    # Betrieb ohne Startfenster, Einsätze im Browser unter /verwaltung/
 uv run meldi zugang --adresse http://localhost:5173    # Links mit den Zugangscodes (hier für npm run dev)
 MELDI_COOKIE_SECURE=false uv run uvicorn --factory app.main:create_app --port 8000
 uv run alembic revision --autogenerate --rev-id 0002 -m "beschreibung"   # neue Migration
@@ -120,11 +122,11 @@ uv run python ../tools/stt_bench/run.py --threads 8 [--audio ../tools/stt_bench/
 
 - `backend/app/api/`: HTTP und WebSocket, nur Ein-/Ausgabe und Rechteprüfung
 - `backend/app/services/`: Fachlogik und Transaktionen
-- `backend/app/starter/`: Startfenster (`meldi-start`, CustomTkinter, Farben in `farben.py` passend zu `shared/style.css`). Kennt weder FastAPI noch die Datenbankmodelle. `modelle.py`: Modellwahl, Zustand und Download ohne Tk. `einstellungen.py`: `einstellungen.json` lesen und schreiben (u. a. die Adresse für Handys). `proxy.py`: Adresse und Lauschadresse prüfen.
+- `backend/app/starter/`: Startfenster (`meldi-start`, CustomTkinter, Farben in `farben.py` passend zu `shared/style.css`). Kennt weder FastAPI noch die Datenbankmodelle. `modelle.py`: Modellwahl, Zustand und Download ohne Tk. `einstellungen.py`: `einstellungen.json` lesen und schreiben (u. a. die Adresse für Handys). `proxy.py`: Adresse und Lauschadresse prüfen. `aufsicht.py`: `meldi server`, startet den Server (`app/serverlauf.py`) je Einsatz neu, `serverstand.py`: `server.json`.
 - `backend/app/stt/`: Spracherkennung. Kennt weder FastAPI noch die Datenbank. Wird auch von `tools/stt_bench` importiert.
   `stt/engines/`: eine Datei je Engine. Schwere Bibliotheken (`faster_whisper`, `torch`, `transformers`) nur dort und erst beim Laden importieren. `stt/katalog.py`: Modellkatalog mit gepinnter Revision und SHA-256.
 - `backend/app/models/`: SQLAlchemy-Modelle. `backend/app/schemas/`: Pydantic-Modelle der API.
-- `frontend/src/start/` (Startseite mit drei Kacheln), `frontend/src/melder/` (Handy), `frontend/src/elw/` (ELW, Desktop), `frontend/src/beobachter/` (Handy, nur lesen),
+- `frontend/src/start/` (Startseite mit drei Kacheln), `frontend/src/melder/` (Handy), `frontend/src/elw/` (ELW, Desktop), `frontend/src/beobachter/` (Handy, nur lesen), `frontend/src/verwaltung/` (Einsätze verwalten, nur mit `meldi server`),
   `frontend/src/shared/` (API, `useRecorder`, `RecordButton`, `useEingang`, `useSitzung`, `NachrichtDetail`, `zugang`),
   `melder/puffer.ts` (einzige Stelle mit IndexedDB), `melder/useWarteschlange.ts` (Verbindung, `sendeNachricht`, Erkennung der Aufnahmen im Formular; sendet nie von selbst),
   `melder/NichtUebermittelt.vue` (Liste der Einträge im Puffer), `melder/sw.ts` (Service Worker, die Melder-Seite startet
@@ -153,6 +155,8 @@ Abhängigkeitsrichtung: `api → services → models`, `api → stt`. `stt` darf
 - **Ein neuer Ablauf braucht einen UI-Test** in `backend/tests/ui/` und einen Eintrag in `docs/funktionen.md`. **Jeder Bugfix beginnt mit einem Test**, der den
   Fehler zeigt. Der Fixture `waechter` prüft in jedem UI-Test die Datenschutz- und Bedienregeln. Erwartete
   Konsolenfehler trägt der Test mit `waechter.erlaube(...)` ein. Warten nur über Playwright-Bedingungen, nie per `sleep`.
+- `api.ts` schickt mit jeder Anfrage den Einsatz der Seite (`X-Meldi-Einsatz`), außer bei `me`, Anmeldungen, `health` und
+  `/api/verwaltung/`. Passt er nicht, kommt 412, und die Seite lädt neu (`beiEinsatzwechsel`). Neue Aufrufe laufen deshalb über `request()`.
 - Eine abgelaufene Sitzung (401) behandelt `api.ts` zentral (`beiAbgelaufenerSitzung`, gesetzt in `useSitzung`).
 - Frontend: Vue 3 `<script setup lang="ts">`, kein UI-Framework, Farben nur über CSS-Variablen in
   `shared/style.css` (Dark Mode). Touch-Ziele mindestens ~44 px. Eingabefelder ≥ 16 px Schrift, sonst zoomt iOS.

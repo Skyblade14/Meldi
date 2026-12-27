@@ -5,6 +5,10 @@ Abschnitt mit Version und Datum.
 
 ## Unveröffentlicht
 
+- Meldi läuft auch ohne Startfenster, z. B. auf einem Server im ELW: `meldi server`. Einsätze legt das ELW dann im Browser
+  unter „Einsätze“ an, setzt sie fort, wechselt und beendet sie. ELW-Plätze bleiben beim Wechsel angemeldet, Melder und
+  Beobachter scannen den neuen QR-Code. Nach dem Hochfahren läuft der letzte Einsatz weiter. Neue Einsätze liegen im
+  `hauptordner` aus `einstellungen.json`. Am Startfenster ändert sich nichts.
 - Weitere ELW-Plätze melden sich mit einem ELW-Passwort an, einen ELW-QR-Code gibt es nicht mehr. Das Passwort wird einmal im
   Startfenster („ELW-Passwort...“) oder mit `meldi passwort` gesetzt und gilt für alle Einsätze. „Im Browser öffnen“ geht
   weiter ohne Passwort. **Nach dem Update** gelten bisherige ELW-Codes nicht mehr, damit Angemeldete sind abgemeldet. Alte

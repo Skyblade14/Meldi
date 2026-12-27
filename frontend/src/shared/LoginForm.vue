@@ -4,7 +4,15 @@ import { api, ApiError } from "./api";
 import type { Funktion, Me, Rolle } from "./types";
 import { zugangsCode } from "./zugang";
 
-const props = defineProps<{ titel: string; rolle: Rolle; standardName?: string; standardFunktion?: string; hinweis?: string }>();
+const props = defineProps<{
+  titel: string;
+  rolle: Rolle;
+  standardName?: string;
+  standardFunktion?: string;
+  hinweis?: string;
+  /** Das ELW verwaltet die Einsätze im Browser, es gibt kein Startfenster. */
+  verwaltung?: boolean;
+}>();
 const emit = defineEmits<{ angemeldet: [Me] }>();
 
 const name = ref(props.standardName ?? "");
@@ -117,7 +125,10 @@ async function anmelden() {
         ELW-Passwort
         <input v-model="passwort" type="password" autocomplete="off" required data-testid="elw-passwort" />
       </label>
-      <p class="muted passwort-hinweis">
+      <p v-if="verwaltung" class="muted passwort-hinweis">
+        Läuft noch kein Einsatz? Unter „<a href="/verwaltung/">Einsätze</a>“ starten.
+      </p>
+      <p v-else class="muted passwort-hinweis">
         Am ELW-Rechner geht es ohne Passwort: im Startfenster „Im Browser öffnen“ wählen.
       </p>
     </template>

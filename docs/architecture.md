@@ -86,13 +86,13 @@ Reverse Proxy, den der Betreiber selbst wählt (Abschnitt 9, [betrieb.md](betrie
 
 | Modul | Verantwortung | Wichtige Dateien |
 |---|---|---|
-| `api/` | Ein-/Ausgabe: Request-Validierung, Rechteprüfung, Umwandlung in Schemas. **Keine Fachlogik.** | `deps.py` (Session aus Cookie, Rollen: `ElwAnmeldung`, `LeseAnmeldung`, `MeldeAnmeldung`, Prüfung von Zugangscode und ELW-Passwort), `auth.py`, `messages.py`, `speech.py`, `technik.py`, `uploads.py`, `ws.py`, `zugang.py` (Links und QR-Codes) |
-| `services/` | Fachlogik und Transaktionen | `auth_service.py` (Login, Sessions), `zugang_service.py` (Zugangscodes, Ersetzen, Fehlversuche), `message_service.py` (lfd. Nr., Audit, Anhänge), `ablage.py` (Einsatzablage im Dateisystem), `foto.py` (Fotos prüfen, neu kodieren, GPS in EXIF), `notifier.py` (WebSocket-Verteilung), `technik.py` (Zustand der Technik und Ampelstufen, Prüfung der Einsatzablage im Thread), `erkennungen.py` (Plätze für wartende Erkennungen, 12 gesamt, 3 je Anmeldung), `seed.py` (Standard-Funktionen) |
+| `api/` | Ein-/Ausgabe: Request-Validierung, Rechteprüfung, Umwandlung in Schemas. **Keine Fachlogik.** | `deps.py` (Session aus Cookie, Rollen: `ElwAnmeldung`, `LeseAnmeldung`, `MeldeAnmeldung`, Prüfung von Zugangscode und ELW-Passwort), `auth.py`, `messages.py`, `speech.py`, `technik.py`, `uploads.py`, `ws.py`, `zugang.py` (Links und QR-Codes), `verwaltung.py` (Einsätze im Browser verwalten, `VerwaltungAnmeldung`, nur mit `meldi server`) |
+| `services/` | Fachlogik und Transaktionen | `auth_service.py` (Login, Sessions), `einsatz_service.py` (Einsätze auflisten, anlegen, fortsetzen, beenden für `meldi server`; nutzt `starter/ordner.py`), `zugang_service.py` (Zugangscodes, Ersetzen, Fehlversuche), `message_service.py` (lfd. Nr., Audit, Anhänge), `ablage.py` (Einsatzablage im Dateisystem), `foto.py` (Fotos prüfen, neu kodieren, GPS in EXIF), `notifier.py` (WebSocket-Verteilung), `technik.py` (Zustand der Technik und Ampelstufen, Prüfung der Einsatzablage im Thread), `erkennungen.py` (Plätze für wartende Erkennungen, 12 gesamt, 3 je Anmeldung), `seed.py` (Standard-Funktionen) |
 | `stt/` | Spracherkennung hinter einer Schnittstelle, unabhängig von Web und Datenbank | `base.py` (`SpeechToText`-Protokoll, `TranscribeHint`, `Transcript`, Fehler, `Faehigkeiten`), `engine.py` (Basisklasse `Engine`), `audio.py` (Audio-Dekodierung), `katalog.py` (Modelleinträge mit gepinnter Revision und SHA-256, Vorgabe `cohere-2-nano`), `laden.py` (Download mit Prüfsumme und Fortschritt, `meldi modell laden`), `fabrik.py` (`erzeuge(kennung, settings)`), `engines/` (eine Datei je Engine: `cohere.py`, `whisper.py`; schwere Bibliotheken nur dort und erst beim Laden), `vocabulary.py` (Prompts), `postprocess.py` (Filter, Empfänger-Zuordnung) |
 | `models/` | Datenbankmodelle | `einsatz.py`, `user.py`, `zugang.py`, `message.py`, `anhang.py`, `audit.py` |
-| `schemas/` | Pydantic-Modelle der API (Ein-/Ausgabe) | `auth.py`, `zugang.py`, `message.py`, `speech.py`, `technik.py` |
-| `starter/` | Startfenster (CustomTkinter): Einsatzordner wählen, Server als Kindprozess, Adresse für Handys, Bestätigung beim Schließen. Kennt weder FastAPI noch die Datenbankmodelle | Ohne Oberfläche: `ordner.py`, `prozesse.py`, `job.py` (Windows-Job-Objekte, damit Kindprozesse mit dem Fenster enden), `modelle.py` (Modellwahl, Zustand, Download), `proxy.py`, `einstellungen.py`. Oberfläche: `fenster.py`, `farben.py` |
-| Querschnitt | Konfiguration, DB-Setup, App-Fabrik, CLI | `config.py`, `db.py`, `main.py` (`create_app`), `migrations.py`, `cli.py` |
+| `schemas/` | Pydantic-Modelle der API (Ein-/Ausgabe) | `auth.py`, `zugang.py`, `message.py`, `speech.py`, `technik.py`, `verwaltung.py` |
+| `starter/` | Startfenster (CustomTkinter): Einsatzordner wählen, Server als Kindprozess, Adresse für Handys, Bestätigung beim Schließen. Kennt weder FastAPI noch die Datenbankmodelle | Ohne Oberfläche: `ordner.py`, `prozesse.py`, `job.py` (Windows-Job-Objekte, damit Kindprozesse mit dem Fenster enden), `modelle.py` (Modellwahl, Zustand, Download), `proxy.py`, `einstellungen.py`, `aufsicht.py` (`meldi server`: startet den Server je Einsatz neu), `serverstand.py` (`server.json`: welcher Einsatz laufen soll). Oberfläche: `fenster.py`, `farben.py` |
+| Querschnitt | Konfiguration, DB-Setup, App-Fabrik, CLI | `config.py`, `db.py`, `main.py` (`create_app`), `migrations.py`, `cli.py`, `serverlauf.py` (Server als Kindprozess von `meldi server`), `passwort.py`, `elw_sitzungen.py` |
 
 **Abhängigkeitsregel:** `api → services → models`; `api → stt`. `stt/` kennt weder FastAPI noch die Datenbank,
 `services/` kennt kein HTTP. Dadurch ist `stt/` auch vom Benchmark-Werkzeug (`tools/stt_bench`) direkt nutzbar
@@ -104,14 +104,15 @@ offenen WebSockets und importiert dafür FastAPI.
 
 ### 3.3 Frontend (`frontend/src/`)
 
-Vue 3 + TypeScript, mit Vite gebaut. Getrennte Einstiegspunkte (`/` mit drei Kacheln, `/melder/`, `/elw/`, `/beobachter/`), damit das Melder-Bundle auf dem Handy klein bleibt.
+Vue 3 + TypeScript, mit Vite gebaut. Getrennte Einstiegspunkte (`/` mit den Kacheln, `/melder/`, `/elw/`, `/beobachter/`, `/verwaltung/`), damit das Melder-Bundle auf dem Handy klein bleibt.
 
 | Ordner | Inhalt |
 |---|---|
-| `start/` | `App.vue` (Startseite mit den Kacheln Melder, ELW, Beobachter) |
+| `start/` | `App.vue` (Startseite mit den Kacheln Melder, ELW, Beobachter, mit `meldi server` auch Einsätze) |
 | `melder/` | `App.vue` (Anmeldung/Abmeldung, Leiste „Keine Verbindung“, Aufräumen des Puffers), `MessageForm.vue` (Formular, Entwurf, Empfänger-Vorschläge, gesendete Nachrichten), `puffer.ts` (Offline-Puffer, einzige Stelle mit IndexedDB), `useWarteschlange.ts` (Verbindungszustand, `sendeNachricht`, Erkennung im Formular), `NichtUebermittelt.vue` (Liste der Einträge im Puffer), `Rueckfrage.vue` (Rückfragen), `WeitererMelder.vue` (Melder-QR im Vollbild), `sw.ts` und `sw-logik.ts` (Service Worker, Start ohne Verbindung; die Dateiliste kommt aus `frontend/build/swPlugin.ts`) |
 | `elw/` | Desktop. `App.vue` (Anmeldung), `Eingang.vue` (Tabelle mit Filter, Detail rechts, Status setzen, Link „Nachricht erfassen“ → `/melder/`), `Anmeldungen.vue` (wer gerade angemeldet ist), `Zugang.vue` (QR-Codes für Melder und Beobachter, Code ersetzen), `Technik.vue` und `useTechnik.ts` (Technik im Blick, Abfrage von `GET /technik`) |
 | `beobachter/` | Handy, nur lesen. `App.vue` (Anmeldung für Beobachter und ELW), `Lage.vue` (Kartenliste mit Filter, Detail im Vollbild, Zurück-Taste) |
+| `verwaltung/` | Einsätze verwalten, nur mit `meldi server`. `App.vue` (Liste, neuer Einsatz, Rückfragen), `Anmeldung.vue` (ELW-Passwort), `useVerwaltung.ts` (Zustand, Warten auf den neu gestarteten Server) |
 | `shared/` | `useEingang.ts` (Nachrichtenliste live, Filter und Suche im Browser), `useLiveFeed.ts` (WebSocket mit Reconnect), `NachrichtDetail.vue` (Detail, Fotos, Aufnahmen, Protokoll, Status-Buttons), `FilterLeiste.vue`, `KopierKnopf.vue`, `useSitzung.ts` (Anmeldung, abgelaufene Sitzung), `foto.ts` (EXIF lesen, verkleinern), `api.ts` (fetch-Client), `types.ts`, `useRecorder.ts` (MediaRecorder, Pegel, Stille-Stopp), `RecordButton.vue` (ohne Verbindung nur aufnehmen, nicht erkennen), `LoginForm.vue` (ohne Code nur der Hinweis auf den QR-Code), `zugang.ts` (Code aus dem Fragment, nur im Arbeitsspeicher), `format.ts`, `style.css` (Farbvariablen, Dark Mode) |
 
 Kein Router, kein State-Management-Framework – bewusst klein gehalten.
@@ -123,7 +124,7 @@ Kein Router, kein State-Management-Framework – bewusst klein gehalten.
 | `tools/stt_bench/` | Benchmark der Spracherkennung: synthetische Testaufnahmen (`synth.py`, lokale Piper-TTS) und Auswertung (`run.py`: Fehlerrate, Fachbegriffe, Empfänger-Zuordnung, Tempo) |
 | `tools/regression.py`, `testschutz.py`, `mutation.py` | Regressionstests in Stufen, Schutz vor entfernten Tests, Mutationstests |
 | `tools/paket.py`, `leak_check.py` | Windows-Paket und Release, Leak-Schutz |
-| `deploy/` | Installer (`installieren.ps1`, `.cmd`), Startskripte für die Entwicklung (`start-dev.ps1`, `start-dev.sh`, `start-lan-test.sh` mit eigener CA), `beispiele/nginx.conf` (Beispiel für den Reverse Proxy) |
+| `deploy/` | Installer (`installieren.ps1`, `.cmd`), Startskripte für die Entwicklung (`start-dev.ps1`, `start-dev.sh`, `start-lan-test.sh` mit eigener CA), `beispiele/nginx.conf` (Beispiel für den Reverse Proxy), `beispiele/meldi.service` (Beispiel für systemd) |
 
 ---
 
@@ -163,6 +164,27 @@ Kennung, die jedes Setzen erneuert. Die Anmeldung merkt sich ihn (`anmeldung.pas
 vergleicht ihn bei jeder Prüfung mit der Datei. Ein neues Passwort beendet so alle Anmeldungen mit dem alten, ohne Neustart und ohne
 dass der setzende Prozess die Datenbank kennt. Nach fünf Versuchen in 60 s ist eine Absenderadresse 60 s gesperrt, auch für das
 richtige Passwort. Codes, bestehende Anmeldungen und andere Geräte betrifft das nicht.
+
+**Einsatzwechsel im Browser** (nur mit `meldi server`, E19): Jeder Einsatz hat seine eigene Datenbank, und die Aufsicht startet den
+Server für jeden Wechsel neu.
+
+```
+Browser (ELW)            Server                          Aufsicht (starter/aufsicht.py)
+  │ POST /verwaltung/…     │ Ordner vorbereiten            │
+  │ ─────────────────────▶ │ server.json schreiben         │
+  │ ◀── 202 {start_id} ─── │ Ende mit Exitcode 75 ───────▶ │ server.json lesen, Ordner prüfen
+  │ GET /verwaltung/status │                               │
+  │   jede Sekunde         │ ◀───────── neuer Server ───── │ Umgebung mit dem neuen Einsatz
+  │ ◀─ andere start_id ─── │ elw-sitzungen.json abgleichen │
+```
+
+ELW-Anmeldungen per Passwort stehen dafür zusätzlich in `<MELDI_DATA_DIR>/elw-sitzungen.json` (`app/elw_sitzungen.py`, vom Token nur
+der Hash). Beim Start gleicht der Server die Datenbank des Einsatzes damit ab: Fehlende Anmeldungen legt er an, inzwischen
+abgemeldete beendet er. Anmeldungen per Code gelten nur in ihrem Einsatz. Weil dasselbe Cookie nach dem Wechsel weiter gilt, schickt
+das Frontend mit jeder Anfrage den Einsatz mit, zu dem die Seite gehört (`X-Meldi-Einsatz`). Passt er nicht, antwortet der Server mit
+`412`, und die Seite lädt neu. So landet keine Nachricht aus einem offenen Tab im falschen Einsatz. Lässt sich ein Einsatz nicht
+starten oder fehlt sein Ordner, läuft der Server ohne Einsatz weiter, damit die Verwaltung erreichbar bleibt. Beim Warten auf den
+Ordner antwortet er mit `503` statt `401`, sonst meldeten sich alle Handys ab.
 
 Name und Funktion sind Angaben der Person und dokumentieren, wer was geschrieben hat. Eine neue Anmeldung im selben
 Browser beendet die bisherige.
@@ -341,6 +363,13 @@ Alle Endpunkte unter `/api`. Authentifizierung über das Session-Cookie.
 | `GET /zugang` | elw, melder | Links, die die Rolle weitergeben darf (ELW `melder` und `beobachter`, Melder nur `melder`): `{rolle, link, erstellt_at}` |
 | `GET /zugang/{rolle}/qr.svg` | elw, melder (nur `melder`) | QR-Code des Links als SVG, lokal mit `segno` erzeugt. Für `elw` immer `403` |
 | `POST /zugang/{rolle}/ersetzen` | elw | Neuer Code. Anmeldungen mit dem alten enden sofort, außer der eigenen. `elw` hat keinen Knopf und beendet die Anmeldungen über das Startfenster |
+| `GET /verwaltung/status` | – | Nur mit `meldi server` aktiv: `{aktiv, einsatz_laeuft, angemeldet, start_id}`, nichts über den Einsatz. `start_id` ist je Serverstart neu |
+| `POST /verwaltung/anmelden` | – | `{name, funktion, passwort}`, auch ohne laufenden Einsatz. Läuft einer, gilt die Anmeldung auch in ihm |
+| `POST /verwaltung/abmelden` | elw | Beendet die Sitzung, auch im laufenden Einsatz |
+| `GET /verwaltung/einsaetze` | elw | Bekannte Einsätze, der laufende, Zustand des Hauptordners, Hinweis nach einem gescheiterten Start |
+| `POST /verwaltung/einsaetze` | elw | `{bezeichnung, lokal}`: neuer Einsatz, `202`, danach startet der Server neu. `503` ohne Hauptordner, `409` bei laufendem Wechsel |
+| `POST /verwaltung/einsaetze/{kennung}/fortsetzen` | elw | `{neuer_ordner, lokal}`: anderen Einsatz fortsetzen, `202` und Neustart. `409`, wenn der Ordner fehlt und `neuer_ordner` nicht gesetzt ist |
+| `POST /verwaltung/beenden` | elw | Danach läuft Meldi ohne Einsatz. In der Datenbank ändert sich nichts, der Einsatz lässt sich fortsetzen |
 | `GET /zugang/starter` | nur Startfenster | ELW-Link. Nur mit Header `X-Meldi-Starter` = `MELDI_STARTER_TOKEN`, sonst `404` |
 
 Rollen: **melder** erfasst und sieht nur eigene Nachrichten. **elw** sieht alles, setzt den Status und erfasst
@@ -463,6 +492,7 @@ ELW-Rechner ist noch keines der Modelle gemessen.
 | Netz | uvicorn nur auf `127.0.0.1` (einstellbar in `einstellungen.json`). Meldi spricht nur HTTP, TLS endet am Reverse Proxy des Betreibers (`site/doku/eigener-proxy.md`). Proxy-Header (`X-Forwarded-*`) gelten nur von `proxy_adressen`. Die QR-Links nehmen die Adresse für Handys aus dem Startfenster (`MELDI_ADRESSE`). Meldi hält kein Zertifikat und keinen Token. Der echte Name steht in keiner versionierten Datei (`tools/leak_check.py`). |
 | Anmeldung | **Zugang per QR-Code** je Einsatz und Rolle (4.1), serverseitig in `zugang_service` geprüft, auch für `GET /auth/funktionen`. Weitere ELW-Plätze nehmen das **ELW-Passwort**: 12 bis 128 Zeichen, gespeichert nur als scrypt-Hash, Sperre je Absenderadresse. Codes und Passwort stehen nie im Log, in der Ablage oder im Browser-Speicher und Codes nach dem Laden nicht mehr in der Adressleiste. Fehlversuche werden gezählt und geloggt. Das ELW sieht unter „Angemeldet“, wer im System ist, und kann die Codes ersetzen. Namen sind weiter nicht geprüft. |
 | Session | Zufallstoken (256 bit) im Cookie `HttpOnly; Secure; SameSite=Strict`; in der DB nur SHA-256; Abmelden beendet serverseitig. Den Live-Kanal öffnet der Server nur, wenn der `Origin` zum Host-Header oder zur Adresse für Handys passt (oder fehlt, also kein Browser verbindet): `SameSite` trennt Dienste derselben Domain nicht. Ändernde Anfragen (alle außer GET, HEAD, OPTIONS) lehnt er mit `403` ab, ohne den Body zu lesen, wenn `Sec-Fetch-Site` nicht `same-origin` ist. Fehlt der Header (alte Browser, ohne HTTPS), gilt dieselbe `Origin`-Prüfung wie beim Live-Kanal. |
+| Einsätze im Browser | Nur mit `meldi server`, sonst `409`. Eigenes Präfix `/api/verwaltung/`, das ein Proxy nach außen sperren kann. Alles außer `status` und `anmelden` verlangt eine ELW-Anmeldung. Wo neue Ordner entstehen, steht nur am Server (`hauptordner` in `einstellungen.json`), der Browser schickt nie einen Pfad. `elw-sitzungen.json` enthält Name, Funktion und den Hash des Tokens, Rechte `0600`. |
 | Rechte | Die Rolle folgt aus dem Code. Serverseitig je Endpunkt (`ElwAnmeldung`, `LeseAnmeldung`, `MeldeAnmeldung` in `api/deps.py`); WebSocket prüft Rolle beim Verbindungsaufbau. Melder sehen nur eigene Nachrichten der aktuellen Anmeldung. |
 | Privathandys | `Cache-Control: no-store` für die API; localStorage und sessionStorage bleiben ungenutzt. Nur die Melder-Seite hält im Klartext in IndexedDB, was noch nicht übermittelt ist, und die eigene Anmeldung (Name, Funktion, Funktionsliste), nie den Zugangscode (4.4). Gelöscht wird nach Bestätigung durch den ELW, beim Abmelden, bei anderem Einsatz und nach 48 h. Schutz bietet die Bildschirmsperre des Handys. Die Beobachter-Ansicht zeigt **alle** Nachrichten des Einsatzes auf einem Privathandy: Rolle nur gezielt vergeben, Filter und Liste liegen nur im Speicher, Abmelden leert die Ansicht. |
 | Fotos | Vom Handy direkt hochgeladen (Kamera über `<input capture>`). Die App hält ein Foto nur im Offline-Puffer (4.4), bis der ELW es bestätigt hat; ob die Kamera-App zusätzlich in die Galerie speichert, hängt vom Gerät ab (vor dem Einsatz prüfen). Der Server dekodiert und speichert sie neu als JPEG; nur GPS und Aufnahmezeit bleiben als EXIF erhalten. Ablage wie Audio (8.6). |
@@ -493,6 +523,8 @@ Umgebungsvariablen mit Präfix `MELDI_` oder `backend/.env` (Vorlage: `backend/.
 | `MELDI_ADRESSE` | leer | Basis der Links in den QR-Codes, vom Startfenster gesetzt (z.B. `https://192.168.8.10`). Leer: aus dem Host der Anfrage |
 | `MELDI_ADRESSE_FEHLT` | `false` | Vom Startfenster ohne `adresse` in `einstellungen.json`. Bei `true` (und leerer `MELDI_ADRESSE`) antworten `GET /api/zugang` und die QR-Bilder mit `409` und einem Hinweis, das Ersetzen eines Codes mit `204` ohne Links (Widerruf bleibt möglich), und nur `/api/zugang/starter` liefert weiter den ELW-Link für „Im Browser öffnen“ |
 | `MELDI_STARTER_TOKEN` | leer | vom Startfenster je Start erzeugt, nur in der Umgebung des Servers. Leer: `GET /api/zugang/starter` antwortet `404` |
+| `MELDI_VERWALTUNG` | `false` | von `meldi server`: Einsätze im Browser verwalten. Ohne `MELDI_EINSATZ_KENNUNG` liegen die lokalen Daten dann unter `DATA_DIR/ohne-einsatz` |
+| `MELDI_VERWALTUNG_HINWEIS` | leer | von `meldi server`: warum kein Einsatz läuft, `ordner_fehlt` oder `start_fehlgeschlagen` |
 | `MELDI_MAX_FOTOS` / `_MAX_FOTO_BYTES` | `5` / 8 MB | je Nachricht / je Foto (das Frontend nimmt ebenfalls 5 an) |
 | `MELDI_DATABASE_URL` | SQLite in `DATA_DIR` | alternative Datenbank |
 | `MELDI_COOKIE_SECURE` | `true` | nur für lokale Entwicklung ohne HTTPS `false` |
@@ -627,7 +659,7 @@ die Ausnahme: „Im Browser öffnen“ geht immer auf `http://localhost:8000`, o
 | E3 | **Push-to-Talk pro Feld** | Eindeutige Feldzuordnung, feldspezifischer Prompt, robuste Fehlerbehandlung | Gesamtdiktat mit Feldextraktion (regelbasiert fehleranfällig, LLM auf CPU langsam) – ggf. später |
 | E4 | **faster-whisper `large-v3-turbo`, int8, CPU** (weiter im Katalog wählbar, Vorgabe ist seit E17 Cohere 2.0 Nano) | Mit echter Stimme deutlich genauer als kleinere Modelle, ~3 s pro Meldung bei 8 Threads (siehe Messung) | Kleinere Whisper-Modelle (mehr Fehler), `large-v3` (nicht genauer, 50 % langsamer), andere Engines (schwächer bei Fachbegriffen) |
 | E5 | **Python/FastAPI + SQLite** | Whisper-Ökosystem in Python; SQLite ohne Serverbetrieb, eine Datei, WAL reicht für einen ELW | PostgreSQL (Betriebsaufwand), Node-Backend (Whisper-Anbindung umständlich) |
-| E6 | **Kein Docker**, Start über das Startfenster | Office-PC mit Windows; der Server soll genau so lange laufen, wie das Fenster offen ist | Docker Compose; Windows-Dienste (laufen ohne Fenster weiter) |
+| E6 | **Kein Docker**, Start über das Startfenster | Office-PC mit Windows; der Server soll genau so lange laufen, wie das Fenster offen ist | Docker Compose; Windows-Dienste (laufen ohne Fenster weiter). Für Rechner ohne Bildschirm gibt es seit E19 `meldi server` |
 | E7 | **Reverse Proxy des Betreibers** für TLS (früher Meldis eigener Caddy, überholt durch `archiv/plan-nur-http.md`) | Meldi spricht nur HTTP. Wer HTTPS betreibt, wählt Proxy, Zertifikat und Namen selbst; das Repository gibt keinen Weg vor | Eigener Caddy mit lokaler CA oder deSEC (Pflegeaufwand für Go, CA, lego, Zertifikate), TLS in uvicorn |
 | E8 | **Vue 3 ohne UI-Framework** | Kleine Bundles für Handys, keine externen Ressourcen, wenig Abhängigkeiten | React/Komponentenbibliotheken |
 | E9 | **Serverzeit maßgeblich**, Handyzeit informativ | Handyuhren weichen ab; eine Zeitquelle für die Dokumentation | Handyzeit als Erfassungszeit |
@@ -640,6 +672,7 @@ die Ausnahme: „Im Browser öffnen“ geht immer auf `http://localhost:8000`, o
 | E16 | *Überholt durch `archiv/plan-nur-http.md` (Meldi spricht nur HTTP, HTTPS macht der Reverse Proxy), nur als Verlauf.* **Verbindungsart im Startfenster, ELW-Rechner über `localhost`** | Ohne Internet bleibt nur die lokale CA. Damit sie nicht lästig ist: CA im Datenordner statt im Benutzerprofil (sonst je Benutzer, Rechner oder Startart eine neue CA mit gleichem Namen, Firefox meldet dann `SEC_ERROR_BAD_SIGNATURE`), Root per QR-Code auf die Handys, der ELW-Rechner braucht über `localhost` gar keins | Reines HTTP für die Handys (kein Mikrofon, kein Service Worker, Klartext im WLAN), `https://localhost` am ELW-Rechner mit `hosts`-Eintrag |
 | E17 | **Modelle lädt nur das Startfenster, nur auf Klick** | Der Betreiber wählt das Modell und lädt es bei der Einrichtung, ohne Kommandozeile. Erlaubt sind nur `huggingface.co` (Modelle, gepinnte Revision, SHA-256 geprüft) und der Paketindex aus `uv.lock`, ohne Telemetrie, ohne automatischen Download und ohne Update-Prüfung. Der Download läuft als Kindprozess (`meldi modell laden`, Job-Objekt wie der Server), Server und Frontend bleiben ohne externe Requests (`HF_HUB_OFFLINE=1`). Vorgabe ist Cohere 2.0 Nano, ein Wechsel geschieht über „Server beenden“ und Neustart | Download im Installer (keine Wahl, kein Klick), Offline-Zusatzpaket per USB-Stick, automatische Updates der Modelle |
 | E18 | **Weitere ELW-Plätze per Passwort statt QR-Code** | Ein fotografierter ELW-Code gäbe volle Rechte weiter. Ein gemeinsames Passwort, einmal am Server gesetzt, gilt für alle Einsätze, auch wenn ein Server im ELW ohne jemanden davor startet. scrypt aus der Standardbibliothek, keine neue Abhängigkeit | Im Browser setzen (dann setzt es, wer im WLAN zuerst da ist), bei jedem Start neu setzen, Passwort je Person (Benutzerverwaltung nötig), globale Sperre (ein Handy könnte das ELW aussperren) |
+| E19 | **Einsätze im Browser verwalten, Wechsel per Neustart** (`meldi server`) | Ein Server im ELW hat keinen Bildschirm für das Startfenster. Datenbank, Ablage und Einstellungen gelten je Prozess, ein Neustart je Einsatz schließt aus, dass sich Einsätze mischen. Eine Aufsicht startet den Server neu und fällt auf „ohne Einsatz“ zurück, wenn ein Einsatz nicht startet | Wechsel im laufenden Prozess (jede vergessene Stelle mischt Einsätze), eine Datenbank für alle Einsätze, Hauptordner im Browser einstellen (damit ließe sich in beliebige Ordner schreiben) |
 
 ---
 
