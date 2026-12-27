@@ -52,6 +52,13 @@ MATRIX: dict[tuple[str, str], set[str]] = {
     ("GET", "/api/zugang"): MELDEN,
     ("GET", "/api/zugang/{rolle}/qr.svg"): MELDEN,  # mit rolle=melder, die übrigen Codes zeigt nur das ELW
     ("POST", "/api/zugang/{rolle}/ersetzen"): ELW,
+    ("GET", "/api/verwaltung/status"): ALLE,
+    ("POST", "/api/verwaltung/anmelden"): ALLE,  # ohne Serverbetrieb 409, mit Passwort geprüft (test_verwaltung.py)
+    ("POST", "/api/verwaltung/abmelden"): ELW,
+    ("GET", "/api/verwaltung/einsaetze"): ELW,
+    ("POST", "/api/verwaltung/einsaetze"): ELW,
+    ("POST", "/api/verwaltung/einsaetze/{kennung}/fortsetzen"): ELW,
+    ("POST", "/api/verwaltung/beenden"): ELW,
 }
 # Passen nicht ins Rollenschema: nur mit dem Token des Startfensters, sonst 404 (test_zugang.py).
 NUR_STARTER = {("GET", "/api/zugang/starter")}
@@ -93,7 +100,7 @@ def test_jeder_endpunkt_steht_in_der_matrix():
 @pytest.mark.parametrize("rolle", sorted(ALLE))
 @pytest.mark.parametrize(("methode", "pfad"), sorted(MATRIX), ids=lambda x: x.replace("/api/", ""))
 def test_rechtematrix(client_als, nachricht_id, methode, pfad, rolle):
-    url = pfad.format(nachricht_id=nachricht_id, anhang_id=999, rolle="melder")
+    url = pfad.format(nachricht_id=nachricht_id, anhang_id=999, rolle="melder", kennung="0" * 32)
     status = client_als(rolle).request(methode, url).status_code
     if rolle in MATRIX[methode, pfad]:
         assert status not in (401, 403)  # 404 oder 422 sind hier richtig: Die Anfrage ist bewusst leer
@@ -400,14 +407,14 @@ def _pruefe_abgelehnt(r) -> None:
 @pytest.mark.parametrize("rolle", sorted(ALLE))
 @pytest.mark.parametrize(("methode", "pfad"), AENDERND, ids=lambda x: x.replace("/api/", ""))
 def test_aendernde_endpunkte_lehnen_fremde_seiten_ab(client_als, nachricht_id, methode, pfad, rolle):
-    url = pfad.format(nachricht_id=nachricht_id, anhang_id=999, rolle="melder")
+    url = pfad.format(nachricht_id=nachricht_id, anhang_id=999, rolle="melder", kennung="0" * 32)
     _pruefe_abgelehnt(client_als(rolle).request(methode, url, headers={"Sec-Fetch-Site": "same-site"}))
 
 
 @pytest.mark.parametrize("rolle", sorted(ALLE))
 @pytest.mark.parametrize(("methode", "pfad"), AENDERND, ids=lambda x: x.replace("/api/", ""))
 def test_aendernde_endpunkte_von_der_eigenen_seite(client_als, nachricht_id, methode, pfad, rolle):
-    url = pfad.format(nachricht_id=nachricht_id, anhang_id=999, rolle="melder")
+    url = pfad.format(nachricht_id=nachricht_id, anhang_id=999, rolle="melder", kennung="0" * 32)
     ohne = client_als(rolle).request(methode, url)
     mit = client_als(rolle).request(methode, url, headers=EIGENE_SEITE)
     assert mit.status_code == ohne.status_code
