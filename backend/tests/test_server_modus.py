@@ -21,6 +21,7 @@ import pytest
 
 from app import passwort as elw_passwort
 from app.config import BACKEND_DIR
+from app.starter.prozesse import StarterSperre
 
 PASSWORT = "Löschzug-Geheim 2026"
 WARTET = "Meldi wartet auf den Einsatzordner. Bitte kurz warten oder im ELW prüfen."
@@ -124,6 +125,17 @@ class Meldi:
             except ProcessLookupError:
                 pass
         self.prozess = None
+        # Unter Windows enden die Prozesse darunter erst kurz nach dem gestarteten (Job-Objekt).
+        warte(self._ist_weg, "nach dem Stoppen sind Sperre des Datenordners und Port frei")
+
+    def _ist_weg(self) -> bool:
+        sperre = StarterSperre(self.data_dir)
+        if not sperre.erwerben():
+            return False
+        sperre.freigeben()
+        with socket.socket() as s:
+            s.settimeout(1)
+            return s.connect_ex(("127.0.0.1", self.port)) != 0
 
     def schliesse(self) -> None:
         self.stop()
@@ -291,8 +303,17 @@ def test_beschaedigte_datenbank_startet_ohne_einsatz_und_ein_anderer_laesst_sich
     b = meldi.anlegen(elw, "Brand B")
     meldi.stop()
     verzeichnis = meldi.data_dir / "einsaetze" / b
-    for datei in verzeichnis.glob("meldi.db*"):
-        datei.unlink()
+
+    def datenbank_geloescht() -> bool:
+        # Freier Port heißt noch nicht freie Datei: Windows schließt die Handles eines beendeten Prozesses nacheinander.
+        try:
+            for datei in verzeichnis.glob("meldi.db*"):
+                datei.unlink()
+        except PermissionError:
+            return False
+        return True
+
+    warte(datenbank_geloescht, f"die Datenbank in {verzeichnis} ist nicht mehr gesperrt und gelöscht")
     (verzeichnis / "meldi.db").write_bytes(b"das ist keine Datenbank " * 500)
 
     meldi.start()
