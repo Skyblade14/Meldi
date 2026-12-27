@@ -39,7 +39,6 @@ const {
   abgelaufen,
   offline,
   keineVerbindung,
-  wartet,
   pruefeAnmeldung,
   angemeldet,
   abmelden: meldeAb,
@@ -199,8 +198,9 @@ async function schliesseAbmeldungAb(): Promise<void> {
     try {
       await api.logout();
     } catch (e) {
-      if (e instanceof ApiError && e.status === 0) return planeAbmeldeversuche(); // das ELW antwortet noch nicht
-      // Eine Antwort des Servers (z. B. 401: Sitzung schon weg) genügt: Es gibt nichts mehr zu beenden.
+      // Nur 401 heißt: Es gibt nichts mehr zu beenden. Ohne Antwort oder mit 502/503 (der Server startet oder wartet auf
+      // den Einsatzordner) lebt die Sitzung weiter.
+      if (!(e instanceof ApiError && e.status === 401)) return planeAbmeldeversuche();
     }
     await loescheAbmeldemarke();
     stoppeAbmeldeversuche();
@@ -276,7 +276,6 @@ async function abmelden() {
       <p>Keine Verbindung zum ELW. Seite neu laden, sobald das ELW-WLAN erreichbar ist.</p>
       <button @click="neuLaden">Neu laden</button>
     </div>
-    <p v-else-if="wartet" class="card" role="status" data-testid="server-wartet">{{ wartet }}</p>
     <LoginForm
       v-else-if="!darfErfassen"
       titel="Anmelden als Melder"

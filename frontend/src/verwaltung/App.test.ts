@@ -74,6 +74,31 @@ describe("Rückfrage vor dem Wechsel", () => {
     expect(api.verwaltung.fortsetzen).not.toHaveBeenCalled();
   });
 
+  it("legt nie still lokal an, wenn der Hauptordner seit der Anzeige ausgefallen ist", async () => {
+    const weg = (...e: Einsatz[]) => ({ ...liste(null, ...e), hauptordner: { pfad: "/nas", erreichbar: false } });
+    const a = einsatz("A", { ordner_fehlt: true });
+    await zeige(liste(null, a));
+    vi.mocked(api.verwaltung.einsaetze).mockResolvedValue(weg(a));
+    await seite.get("input").setValue("Brand C");
+    await seite.get("form").trigger("submit");
+    await flushPromises();
+    expect(api.verwaltung.anlegen).not.toHaveBeenCalled();
+    expect(knopf("Lokal anlegen")).toBeDefined();
+    await seite.get("form").trigger("submit"); // jetzt ausdrücklich
+    await flushPromises();
+    expect(api.verwaltung.anlegen).toHaveBeenCalledExactlyOnceWith("Brand C", true);
+  });
+
+  it("öffnet auch für einen neuen Ordner keine Rückfrage, wenn der Hauptordner inzwischen fehlt", async () => {
+    const a = einsatz("A", { ordner_fehlt: true });
+    await zeige(liste(null, a));
+    vi.mocked(api.verwaltung.einsaetze).mockResolvedValue({ ...liste(null, a), hauptordner: { pfad: "/nas", erreichbar: false } });
+    await knopf("In neuem Ordner fortsetzen").trigger("click");
+    await flushPromises();
+    expect(rueckfrage().exists()).toBe(false);
+    expect(api.verwaltung.fortsetzen).not.toHaveBeenCalled();
+  });
+
   it("fragt vor einem neuen Ordner immer, bei laufendem Einsatz mit beiden Texten", async () => {
     const a = einsatz("A", { ordner_fehlt: true });
     await zeige(liste(null, a, einsatz("B")));

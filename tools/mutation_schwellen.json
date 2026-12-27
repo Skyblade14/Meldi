@@ -1,14 +1,15 @@
 {
-  "backend/app/api/deps.py": 96,
+  "backend/app/api/deps.py": 97,
+  "backend/app/elw_sitzungen.py": 88,
   "backend/app/passwort.py": 93,
-  "backend/app/services/auth_service.py": 84,
+  "backend/app/services/auth_service.py": 89,
   "backend/app/services/message_service.py": 88,
-  "backend/app/services/zugang_service.py": 92,
+  "backend/app/services/zugang_service.py": 93,
   "backend/app/stt/postprocess.py": 81,
   "frontend/src/melder/puffer.ts": 93,
   "frontend/src/melder/sw-logik.ts": 89,
   "frontend/src/melder/useWarteschlange.ts": 96,
-  "frontend/src/shared/api.ts": 62,
-  "frontend/src/shared/useSitzung.ts": 83,
+  "frontend/src/shared/api.ts": 73,
+  "frontend/src/shared/useSitzung.ts": 84,
   "frontend/src/shared/zugang.ts": 86
 }

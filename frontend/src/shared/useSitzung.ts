@@ -22,8 +22,13 @@ export interface SitzungOptionen {
 /** So oft fragt die Ansicht nach, solange der Server auf den Einsatzordner wartet. */
 export const WARTE_MS = 5_000;
 
-/** Der Server kann noch nicht sagen, ob die Sitzung gilt: keine Antwort, oder er wartet auf den Einsatzordner (503). */
-const unentschieden = (e: unknown): e is ApiError => e instanceof ApiError && (e.status === 0 || e.status === 503);
+export const NICHT_BEREIT = "Meldi antwortet gerade nicht. Die Seite versucht es von selbst weiter.";
+
+/**
+ * Der Server kann noch nicht sagen, ob die Sitzung gilt: keine Antwort (0), er wartet auf den Einsatzordner (503), oder er
+ * startet gerade neu und der Reverse Proxy antwortet an seiner Stelle (502, 504).
+ */
+const unentschieden = (e: unknown): e is ApiError => e instanceof ApiError && [0, 502, 503, 504].includes(e.status);
 
 /** Anmeldung einer Ansicht. Läuft sie ab, wechselt die Ansicht von selbst zum Login, egal bei welcher Anfrage. */
 export function useSitzung(optionen: SitzungOptionen = {}) {
@@ -34,7 +39,7 @@ export function useSitzung(optionen: SitzungOptionen = {}) {
   const offline = ref(false);
   /** Der Start scheiterte ohne Antwort des ELW und es gibt keine Offline-Anmeldung. */
   const keineVerbindung = ref(false);
-  /** Meldung des Servers, solange er auf den Einsatzordner wartet. Kein Login, die Sitzung gilt danach wohl noch. */
+  /** Meldung des Servers, solange er nicht bereit ist (nur ELW und Beobachter). Kein Login, die Sitzung gilt danach wohl noch. */
   const wartet = ref<string | null>(null);
   let timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -55,8 +60,9 @@ export function useSitzung(optionen: SitzungOptionen = {}) {
         if (lokal) {
           me.value = lokal;
           offline.value = true;
-        } else if (e.status === 503) {
-          wartet.value = e.message;
+        } else if (e.status !== 0 && !optionen.offlineAnmeldung) {
+          // Nicht auf der Melder-Seite: Wer sich dort abgemeldet hat, käme sonst von selbst wieder hinein.
+          wartet.value = e.status === 503 ? e.message : NICHT_BEREIT;
           timer = setTimeout(frageErneut, WARTE_MS);
         } else {
           keineVerbindung.value = true;

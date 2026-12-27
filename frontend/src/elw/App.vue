@@ -18,7 +18,10 @@ onMounted(async () => {
   <template v-if="geladen">
     <Eingang v-if="me && me.rolle === 'elw'" :me="me" :verwaltung="verwaltung" @abmelden="abmelden" />
     <main v-else class="login-wrap">
-      <p v-if="wartet" class="card" role="status" data-testid="server-wartet">{{ wartet }}</p>
+      <div v-if="wartet" class="card" role="status" data-testid="server-wartet">
+        <p>{{ wartet }}</p>
+        <p v-if="verwaltung">Anderen Einsatz starten: <a href="/verwaltung/">Einsätze</a></p>
+      </div>
       <LoginForm
         v-else
         titel="ELW – Anmeldung"

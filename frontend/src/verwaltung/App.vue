@@ -22,14 +22,23 @@ const WECHSEL_FOLGEN =
 const NEUER_ORDNER =
   "Nachrichten und Protokoll werden neu geschrieben. Aufnahmen und Fotos aus dem alten Ordner fehlen und werden vermerkt.";
 
+const NUR_LOKAL = "Der Hauptordner ist nicht erreichbar, der neue Ordner entsteht nur auf diesem Rechner.";
+
 const prueft = ref(false);
 
-/** Führt `aktion` mit frischem Stand aus. Kommt keiner, passiert nichts, und die Seite zeigt den Fehler. */
-async function mitFrischemStand(aktion: () => void) {
+/**
+ * Führt `aktion` mit frischem Stand aus. Kommt keiner, passiert nichts, und die Seite zeigt den Fehler.
+ * Mit `legtAn` auch dann nicht, wenn sich die Erreichbarkeit des Hauptordners geändert hat: Lokal angelegt wird nur auf
+ * ausdrücklichen Klick, und den passenden Knopf zeigt die Seite erst jetzt.
+ */
+async function mitFrischemStand(aktion: () => void, legtAn = false) {
   if (prueft.value) return;
+  const erreichbar = daten.value?.hauptordner.erreichbar;
   prueft.value = true;
   try {
-    if (await v.aktualisiere()) aktion();
+    if (!(await v.aktualisiere())) return;
+    if (legtAn && daten.value?.hauptordner.erreichbar !== erreichbar) return;
+    aktion();
   } finally {
     prueft.value = false;
   }
@@ -40,11 +49,12 @@ function wechsle(ja: () => void, neuerOrdner = false) {
   const absaetze: string[] = [];
   if (laufender.value) absaetze.push(`»${laufender.value.bezeichnung}« ${WECHSEL_FOLGEN}`);
   if (neuerOrdner) absaetze.push(NEUER_ORDNER);
+  if (neuerOrdner && !daten.value?.hauptordner.erreichbar) absaetze.push(NUR_LOKAL);
   if (!absaetze.length) return ja();
   rueckfrage.value = { absaetze, knopf: laufender.value ? "Jetzt wechseln" : "In neuem Ordner fortsetzen", ja };
 }
 
-const starte = () => mitFrischemStand(() => wechsle(() => void v.anlegen(neuerName.value)));
+const starte = () => mitFrischemStand(() => wechsle(() => void v.anlegen(neuerName.value)), true);
 
 const setzeFort = (kennung: string, neuerOrdnerAngeboten: boolean) =>
   mitFrischemStand(() => {
@@ -52,7 +62,7 @@ const setzeFort = (kennung: string, neuerOrdnerAngeboten: boolean) =>
     // Hat sich der Eintrag geändert, zeigt die Liste jetzt den richtigen Knopf.
     if (!e || kennung === daten.value?.aktiv || e.ordner_fehlt !== neuerOrdnerAngeboten) return;
     wechsle(() => void v.fortsetzen(kennung, e.ordner_fehlt), e.ordner_fehlt);
-  });
+  }, neuerOrdnerAngeboten);
 
 const beende = () =>
   mitFrischemStand(() => {

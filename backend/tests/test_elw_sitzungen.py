@@ -10,6 +10,11 @@ import pytest
 
 from app import elw_sitzungen as es
 from app import passwort
+from app.api.deps import SESSION_COOKIE, finde_verwalter
+from app.config import get_settings
+from app.db import new_session
+from app.models import Anmeldung, Einsatz
+from app.services import auth_service
 
 HASH = "a" * 64
 
@@ -124,3 +129,33 @@ def test_gleichzeitiges_merken_verliert_keine_sitzung(data_dir):
     with ThreadPoolExecutor(8) as pool:
         list(pool.map(lambda h: es.merke(data_dir, _sitzung(data_dir, h)), hashes))
     assert sorted(_hashes(data_dir)) == hashes
+
+
+def test_abgleich_laesst_den_zeitpunkt_einer_frueheren_abmeldung_stehen(elw):
+    """Wer sich wann abgemeldet hat, bleibt nachvollziehbar, auch wenn der Einsatz später wieder startet."""
+    frueher = datetime(2026, 1, 2, 3, 4, tzinfo=UTC)
+    with new_session() as db:
+        vorlage = db.query(Anmeldung).first()
+        gemeinsam = {"user_id": vorlage.user_id, "einsatz_id": vorlage.einsatz_id, "rolle": vorlage.rolle,
+                     "funktion": "S2", "gueltig_bis": vorlage.gueltig_bis, "passwort_stand": "x"}
+        db.add(Anmeldung(token_hash="1" * 64, abgemeldet_at=frueher, **gemeinsam))
+        db.add(Anmeldung(token_hash="2" * 64, **gemeinsam))
+        db.commit()
+        auth_service.gleiche_elw_sitzungen_ab(db, db.query(Einsatz).first())
+    with new_session() as db:
+        abgemeldet = {a.token_hash: a.abgemeldet_at for a in db.query(Anmeldung).all()}
+    assert abgemeldet["1" * 64] == frueher
+    assert abgemeldet["2" * 64] is not None
+
+
+def test_verwalter_mit_code_traegt_name_und_funktion_fuer_das_log(elw, monkeypatch):
+    monkeypatch.setenv("MELDI_VERWALTUNG", "true")
+    get_settings.cache_clear()
+    ich = elw.get("/api/auth/me").json()
+
+    class Anfrage:
+        cookies = {SESSION_COOKIE: elw.cookies[SESSION_COOKIE]}
+
+    with new_session() as db:
+        verwalter = finde_verwalter(Anfrage, db)
+    assert (verwalter.name, verwalter.funktion) == (ich["name"], ich["funktion"])

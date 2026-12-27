@@ -271,6 +271,8 @@ Nach dem Review:
 - `serverlauf.py` beendet den Prozess schon in `Server.serve()`: `asyncio.run` wartete sonst bis zu 300 s auf hängende Threads.
 - Ein offener Neuaufbau steht zusätzlich je Einsatz als `einsaetze/<kennung>/neuaufbau-offen`, bis der Server mit ihm bereit war. In
   `server.json` allein ging er verloren, sobald das ELW den Einsatz normal fortsetzte oder dazwischen einen anderen wählte.
-- `useSitzung.ts` behandelt 503 beim Start wie „noch keine Antwort“: Melder nehmen die Anmeldung aus dem Puffer, sonst steht die Meldung
-  des Servers da, und die Seite fragt alle 5 s erneut, statt den Login zu zeigen.
-- Die Verwaltungsseite lädt vor jeder Aktion den Stand neu und fragt bei `ordner_fehlt` regelmäßig nach.
+- `useSitzung.ts` behandelt 502, 503 und 504 beim Start wie „noch keine Antwort“: Melder nehmen die Anmeldung aus dem Puffer oder sehen
+  „Neu laden“. Bei ELW und Beobachtern steht die Meldung da, und die Seite fragt alle 5 s erneut, statt den Login zu zeigen.
+- Eine Abmeldung am Handy gilt nur nach Erfolg oder 401 als erledigt, sonst wird sie wiederholt.
+- Die Verwaltungsseite lädt vor jeder Aktion den Stand neu und fragt bei `ordner_fehlt` regelmäßig nach. Ist der
+  Hauptordner seit der Anzeige ausgefallen, bricht sie ab und zeigt erst „Lokal anlegen“.

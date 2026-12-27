@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { defineComponent } from "vue";
 import { api, ApiError, sitzungBeendet } from "./api";
 import type { Me } from "./types";
-import { type SitzungOptionen, useSitzung, WARTE_MS } from "./useSitzung";
+import { type SitzungOptionen, NICHT_BEREIT, useSitzung, WARTE_MS } from "./useSitzung";
 
 const ME: Me = { name: "Max Muster", rolle: "melder", funktion: "EA Brand", einsatz: "Übung", einsatz_uid: "u1" };
 const KEINE_VERBINDUNG = new ApiError(0, "Keine Verbindung zum ELW");
@@ -88,6 +88,28 @@ describe("Server wartet auf den Einsatzordner (503)", () => {
     me.mockClear();
     await vi.advanceTimersByTimeAsync(3 * WARTE_MS);
     expect(me).not.toHaveBeenCalled();
+  });
+
+  it.each([502, 504])("hinter dem Proxy (%i): wartet über den Neustart hinweg und auch beim ersten Laden", async (status) => {
+    const me = vi.spyOn(api, "me").mockRejectedValue(new ApiError(status, `Fehler ${status}`));
+    const s = starte();
+    await flushPromises();
+    expect(s.wartet.value).toBe(NICHT_BEREIT);
+    await vi.advanceTimersByTimeAsync(WARTE_MS);
+    expect(s.wartet.value).toBe(NICHT_BEREIT);
+    me.mockResolvedValue(ME);
+    await vi.advanceTimersByTimeAsync(WARTE_MS);
+    expect([s.wartet.value, s.me.value]).toEqual([null, ME]);
+  });
+
+  it("Melder nach dem Abmelden: meldet nie von selbst wieder an", async () => {
+    const me = vi.spyOn(api, "me").mockRejectedValue(WARTET);
+    const s = starte({ offlineAnmeldung: async () => null });
+    await flushPromises();
+    expect(s.keineVerbindung.value).toBe(true);
+    me.mockResolvedValue(ME);
+    await vi.advanceTimersByTimeAsync(3 * WARTE_MS);
+    expect(s.me.value).toBeNull();
   });
 
   it("gilt die Sitzung danach nicht mehr, erscheint der Login", async () => {
