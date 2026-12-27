@@ -1,12 +1,14 @@
 import logging
 import re
+from dataclasses import dataclass
 from typing import Annotated
 from urllib.parse import urlsplit
 
-from fastapi import Depends, HTTPException, Request, WebSocket, status
+from fastapi import Depends, Header, HTTPException, Request, WebSocket, status
 from sqlalchemy.orm import Session
 from starlette.requests import HTTPConnection
 
+from app import elw_sitzungen
 from app import passwort as elw_passwort
 from app.config import get_settings
 from app.db import get_db
@@ -25,11 +27,23 @@ MELDE_ROLLEN = frozenset({Rolle.MELDER, Rolle.ELW})
 
 DB = Annotated[Session, Depends(get_db)]
 
+WARTET = "Meldi wartet auf den Einsatzordner. Bitte kurz warten oder im ELW prüfen."
+GEWECHSELT = "Der Einsatz wurde gewechselt. Die Seite lädt neu."
 
-def current_anmeldung(request: Request, db: DB) -> Anmeldung:
+
+def current_anmeldung(
+    request: Request, db: DB, einsatz_uid: Annotated[str | None, Header(alias="X-Meldi-Einsatz", max_length=64)] = None
+) -> Anmeldung:
+    # Vor 401: Der Einsatz läuft gleich weiter, sonst flögen beim Warten auf die NAS alle Handys zum Login.
+    if get_settings().verwaltung_hinweis == "ordner_fehlt":
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, WARTET)
     anmeldung = auth_service.resolve_session(db, request.cookies.get(SESSION_COOKIE))
     if anmeldung is None:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Nicht angemeldet")
+    # Das Cookie gilt nach einem Wechsel weiter. Ohne die Prüfung landete die Nachricht eines offenen Tabs im falschen
+    # Einsatz. 412 statt 409, weil die Melder-Seite bei 409 Anhänge neu hochlädt und erneut sendet.
+    if einsatz_uid is not None and einsatz_uid != anmeldung.einsatz.uid:
+        raise HTTPException(status.HTTP_412_PRECONDITION_FAILED, GEWECHSELT)
     return anmeldung
 
 
@@ -49,6 +63,35 @@ def require_melden(anmeldung: Annotated[Anmeldung, Depends(current_anmeldung)]) 
     if anmeldung.rolle not in MELDE_ROLLEN:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Beobachter können keine Nachrichten erfassen")
     return anmeldung
+
+
+@dataclass(frozen=True)
+class Verwalter:
+    name: str
+    funktion: str
+
+
+def finde_verwalter(request: Request, db: Session) -> Verwalter | None:
+    """Wer die Einsätze verwalten darf. None ohne Anmeldung oder mit einer anderen Rolle.
+
+    Ohne Einsatz gibt es keine Anmeldung in der Datenbank, dann zählt nur die Sitzung per Passwort.
+    """
+    token, settings = request.cookies.get(SESSION_COOKIE), get_settings()
+    if token and settings.verwaltung:
+        if sitzung := elw_sitzungen.finde(settings.data_dir, auth_service.token_hash(token)):
+            return Verwalter(sitzung.name, sitzung.funktion)
+    anmeldung = auth_service.resolve_session(db, token)
+    if anmeldung is None or anmeldung.rolle != Rolle.ELW:
+        return None
+    return Verwalter(anmeldung.user.name, anmeldung.funktion)
+
+
+def require_verwaltung(request: Request, db: DB) -> Verwalter:
+    if verwalter := finde_verwalter(request, db):
+        return verwalter
+    if auth_service.resolve_session(db, request.cookies.get(SESSION_COOKIE)) is None:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Nicht angemeldet")
+    raise HTTPException(status.HTTP_403_FORBIDDEN, "Nur für ELW-Personal")
 
 
 _STANDARDPORTS = {"http": 80, "https": 443}
@@ -113,6 +156,7 @@ CurrentAnmeldung = Annotated[Anmeldung, Depends(current_anmeldung)]
 ElwAnmeldung = Annotated[Anmeldung, Depends(require_elw)]
 LeseAnmeldung = Annotated[Anmeldung, Depends(require_lesen)]
 MeldeAnmeldung = Annotated[Anmeldung, Depends(require_melden)]
+VerwaltungAnmeldung = Annotated[Verwalter, Depends(require_verwaltung)]
 
 
 def zugang_pruefen(request: Request, db: Session, code: str, rolle: Rolle | None = None) -> Zugang:
@@ -127,7 +171,7 @@ def zugang_pruefen(request: Request, db: Session, code: str, rolle: Rolle | None
         raise HTTPException(status.HTTP_403_FORBIDDEN, str(exc)) from None
 
 
-def passwort_pruefen(request: Request, db: Session, passwort: str) -> str:
+def passwort_pruefen(request: Request, db: Session, passwort: str, *, einsatz_noetig: bool = True) -> str:
     """ELW-Passwort prüfen, gibt dessen Stand zurück. 403 statt 401 wie bei `zugang_pruefen`."""
     data_dir = get_settings().data_dir
     if elw_passwort.stand(data_dir) is None:
@@ -147,8 +191,8 @@ def passwort_pruefen(request: Request, db: Session, passwort: str) -> str:
         log.warning("Falsches ELW-Passwort")
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Das ELW-Passwort ist falsch.")
     bremse.erfolg(absender)
-    if auth_service.aktiver_einsatz(db) is None:
-        raise HTTPException(status.HTTP_403_FORBIDDEN, auth_service.KEIN_EINSATZ)
+    if einsatz_noetig and auth_service.aktiver_einsatz(db) is None:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, auth_service.kein_einsatz())
     return stand
 
 

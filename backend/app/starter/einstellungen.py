@@ -25,6 +25,23 @@ def lese_einstellungen(data_dir: Path) -> dict:
     return daten if isinstance(daten, dict) else {}
 
 
+class EinstellungFehler(ValueError):
+    pass
+
+
+def lade_hauptordner(data_dir: Path) -> Path | None:
+    """Wo `meldi server` neue Einsätze anlegt. None, wenn keiner eingestellt ist.
+
+    Nur am Server gesetzt: Über den Browser ließe sich sonst in beliebige Ordner schreiben.
+    """
+    wert = lese_einstellungen(data_dir).get("hauptordner")
+    if wert is None or wert == "":
+        return None
+    if not isinstance(wert, str) or not Path(wert).is_absolute():
+        raise EinstellungFehler("einstellungen.json im Datenordner: hauptordner: Erwartet wird ein vollständiger Pfad.")
+    return Path(wert)
+
+
 def schreibe_einstellung(data_dir: Path, **werte: object) -> None:
     """Setzt Werte und lässt die übrigen stehen. Atomar wie `starter.json`: Ein Absturz mittendrin hinterlässt nie eine
     halbe Datei."""

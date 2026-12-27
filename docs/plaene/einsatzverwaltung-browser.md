@@ -254,3 +254,14 @@ Neuer Abschnitt „Einsätze im Browser (Betrieb ohne Startfenster)“, je Eintr
 - `tests/conftest.py::code("elw")` erzeugt Anmeldungen per Code. Die stehen nicht in `elw-sitzungen.json` und überstehen keinen Wechsel, Tests dafür brauchen die Anmeldung per Passwort.
 
 ## Änderungen während der Umsetzung
+
+- `passwort.py`: `lese_text` und `schreibe_privat` sind jetzt öffentlich, `elw_sitzungen.py` nutzt sie mit.
+- `hauptordner.erreichbar` ist ohne Hauptordner `true` (`pfad: null`). `false` mit `pfad: null` heißt, der Wert wurde im Betrieb
+  unbrauchbar: Dann bietet die Seite nur „Lokal anlegen“ an, statt still lokal abzulegen.
+- `status.angemeldet` ist nur mit Rechten für die Verwaltung `true`, mit einem Melder-Cookie also `false`.
+- Rückfrage „In neuem Ordner fortsetzen“: Läuft ein Einsatz, stehen beide Texte in einer Rückfrage mit „Jetzt wechseln“, sonst heißt der
+  Knopf „In neuem Ordner fortsetzen“.
+- Wählt das ELW einen gescheiterten Einsatz erneut, versucht die Aufsicht es noch einmal (Code 75 löscht den Vermerk).
+- `status` fragt das Frontend mit 5 s statt 60 s Frist ab, sonst hinge das Warten auf den neuen Server an einer Anfrage. Nach 120 s zeigt
+  die Seite die Meldung und fragt weiter.
+- Die Aufsicht gibt dem Server `MELDI_ADRESSE` wie das Startfenster mit (`adresse` aus `einstellungen.json`, sonst `MELDI_ADRESSE_FEHLT`).

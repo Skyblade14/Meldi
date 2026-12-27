@@ -64,17 +64,18 @@ backend/   FastAPI-App
   app/services/   Fachlogik und Transaktionen
   app/models/     Datenbank (SQLAlchemy), app/schemas/: API (Pydantic)
   app/stt/        Spracherkennung (Cohere, Whisper), unabhängig von API und Datenbank
-  app/starter/    Startfenster im ELW (meldi-start)
+  app/starter/    Startfenster im ELW (meldi-start), Aufsicht für `meldi server`
   tests/          pytest, tests/ui/: UI-Tests mit Playwright
 frontend/  Vue 3
   src/start/      Startseite
   src/melder/     Handy: Nachrichten erfassen, Offline-Puffer
   src/elw/        Rechner im ELW: Eingang, Protokoll, Zugang, Technik
   src/beobachter/ Handy: nur lesen
+  src/verwaltung/ Einsätze anlegen, wechseln, beenden (nur mit `meldi server`)
   src/shared/     API, Aufnahme, gemeinsame Komponenten
   public/         Favicon, unverändert nach dist/ kopiert
 tools/     Regressionstests, Test-Schutz, Mutationstests, Leak-Schutz, Release-Paket, stt_bench
-deploy/    Installer, Startskripte, beispiele/ (nginx.conf als Reverse-Proxy-Beispiel)
+deploy/    Installer, Startskripte, beispiele/ (nginx.conf als Reverse-Proxy-Beispiel, meldi.service für systemd)
 docs/      Architektur, Betrieb, Teststrategie, Logo, plaene/, archiv/
 site/      Projektseite und Nutzerdoku (GitHub Pages)
 ```

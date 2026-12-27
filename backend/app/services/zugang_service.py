@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 from app.db import utcnow
 from app.models import Anmeldung, Einsatz, Rolle, Zugang
 from app.services import ablage
-from app.services.auth_service import KEIN_EINSATZ, aktiver_einsatz
+from app.services.auth_service import aktiver_einsatz, kein_einsatz
 
 log = logging.getLogger(__name__)
 
@@ -68,7 +68,7 @@ def pruefen(db: Session, code: str, rolle: Rolle | None = None) -> Zugang:
     """Gültiger Code des aktiven Einsatzes, der `rolle` erlaubt. Ohne `rolle` genügt ein gültiger Code."""
     einsatz = aktiver_einsatz(db)
     if einsatz is None:
-        raise ZugangError(KEIN_EINSATZ, fehlversuch=False)
+        raise ZugangError(kein_einsatz(), fehlversuch=False)
     treffer = None
     for zugang in aktive(db, einsatz.id).values():
         # Alle Codes vergleichen, ohne vorzeitiges Ende, damit die Laufzeit nichts verrät.

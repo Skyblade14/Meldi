@@ -209,7 +209,8 @@ def server_umgebung(
         "PYTHONUNBUFFERED": "1",
         "PYTHONIOENCODING": "utf-8",
     })
-    umgebung.pop("MELDI_ABLAGE_NEU_AUFBAUEN", None)
+    for geerbt in ("MELDI_ABLAGE_NEU_AUFBAUEN", "MELDI_VERWALTUNG", "MELDI_VERWALTUNG_HINWEIS"):
+        umgebung.pop(geerbt, None)
     # None: keine öffentliche Adresse. Der Server liefert dann keine Links und QR-Codes aus (`api/zugang.py`).
     umgebung.pop("MELDI_ADRESSE_FEHLT", None)
     if adresse is None:
@@ -227,7 +228,17 @@ def server_kommando(proxy: EigenerProxy | None = None) -> list[str]:
     """
     proxy = proxy or EigenerProxy()
     return [
-        python_fuer_kindprozess(), "-m", "uvicorn", "--factory", "app.main:create_app",
+        python_fuer_kindprozess(), "-m", "uvicorn", "--factory", "app.main:create_app", *_netz_argumente(proxy),
+    ]
+
+
+def serverlauf_kommando(proxy: EigenerProxy) -> list[str]:
+    """Der Server für `meldi server` (`app/serverlauf.py`), sonst wie `server_kommando`."""
+    return [python_fuer_kindprozess(), "-m", "app.serverlauf", *_netz_argumente(proxy)]
+
+
+def _netz_argumente(proxy: EigenerProxy) -> list[str]:
+    return [
         "--host", proxy.lauschadresse, "--port", str(proxy.port),
         "--forwarded-allow-ips", ",".join(proxy.proxy_adressen),
     ]

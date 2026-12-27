@@ -22,6 +22,7 @@ from app.starter import farben
 from app.starter import ordner as o
 from app.starter import einstellungen
 from app.starter import prozesse as p
+from app.starter import serverstand
 from app.starter.ordner import OrdnerArt, Startauftrag
 
 KENNUNG = "a" * 32
@@ -188,6 +189,78 @@ def test_bekannte_einsaetze_ignoriert_fremde_verzeichnisse(tmp_path):
     (tmp_path / "einsaetze" / "kein-einsatz").mkdir(parents=True)
     (tmp_path / "einsaetze" / KENNUNG).mkdir()
     assert o.bekannte_einsaetze(tmp_path) == []
+
+
+def test_bekannter_einsatz_prueft_den_ordner_nicht(tmp_path):
+    ordner = tmp_path / "weg"
+    _lege_db_an(tmp_path, KENNUNG)
+    o.merke_einsatz(tmp_path, KENNUNG, ordner, "Alt", None)
+    info = o.bekannter_einsatz(tmp_path, KENNUNG)
+    assert (info.bezeichnung, info.nachrichten, info.ordner, info.ordner_fehlt) == ("Brand", 7, ordner, False)
+    assert o.bekannter_einsatz(tmp_path, "b" * 32) is None
+    assert o.bekannter_einsatz(tmp_path, f"../einsaetze/{KENNUNG}") is None
+
+
+def test_bekannte_einsaetze_fragt_nach_dem_ordner(tmp_path):
+    da, weg = "a" * 32, "b" * 32
+    for kennung in (da, weg):
+        o.merke_einsatz(tmp_path, kennung, tmp_path / kennung, "Brand", None)
+    gefragt = []
+
+    def ordner_da(ordner: Path, kennung: str) -> bool:
+        gefragt.append((ordner, kennung))
+        return kennung == da
+
+    einsaetze = o.bekannte_einsaetze(tmp_path, ordner_da)
+    assert {e.kennung: e.ordner_fehlt for e in einsaetze} == {da: False, weg: True}
+    assert sorted(gefragt) == [(tmp_path / da, da), (tmp_path / weg, weg)]
+
+
+def test_mit_frist_gibt_eine_tote_nas_auf():
+    frei = threading.Event()
+    assert o.mit_frist(lambda: frei.wait(30), 0.05) is None
+    frei.set()
+    assert o.mit_frist(lambda: "da") == "da"
+
+
+# --- Stand von `meldi server` ----------------------------------------------------------------------------------
+
+
+def test_serverstand_schreiben_und_lesen(tmp_path):
+    assert serverstand.lese(tmp_path) == serverstand.Serverstand(None, False)
+    stand = serverstand.Serverstand(KENNUNG, True)
+    serverstand.schreibe(tmp_path / "neu", stand)
+    assert serverstand.lese(tmp_path / "neu") == stand
+    assert [x.name for x in (tmp_path / "neu").iterdir()] == ["server.json"]
+
+
+@pytest.mark.parametrize("inhalt", [
+    "", "[]", "{}", '{"kennung": 5, "neu_aufbauen": false}', '{"kennung": "../x", "neu_aufbauen": false}',
+])
+def test_kaputter_serverstand_heisst_kein_einsatz(tmp_path, inhalt):
+    (tmp_path / "server.json").write_text(inhalt, encoding="utf-8")
+    assert serverstand.lese(tmp_path) == serverstand.Serverstand()
+
+
+@pytest.mark.parametrize("wert", [None, ""])
+def test_ohne_hauptordner(tmp_path, wert):
+    einstellungen.schreibe_einstellung(tmp_path, hauptordner=wert)
+    assert einstellungen.lade_hauptordner(tmp_path) is None
+
+
+def test_hauptordner_muss_vollstaendig_sein(tmp_path):
+    einstellungen.schreibe_einstellung(tmp_path, hauptordner=str(tmp_path / "nas"))
+    assert einstellungen.lade_hauptordner(tmp_path) == tmp_path / "nas"
+    for unbrauchbar in ("relativ/x", 5, ["x"]):
+        einstellungen.schreibe_einstellung(tmp_path, hauptordner=unbrauchbar)
+        with pytest.raises(einstellungen.EinstellungFehler, match="hauptordner"):
+            einstellungen.lade_hauptordner(tmp_path)
+
+
+def test_server_umgebung_erbt_die_verwaltung_nicht(tmp_path):
+    geerbt = {"MELDI_VERWALTUNG": "true", "MELDI_VERWALTUNG_HINWEIS": "ordner_fehlt"}
+    umgebung = p.server_umgebung(tmp_path, Startauftrag(KENNUNG, "Brand", tmp_path), geerbt)
+    assert not geerbt.keys() & umgebung.keys()
 
 
 def test_in_neuem_ordner_fortsetzen(tmp_path):

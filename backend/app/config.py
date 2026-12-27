@@ -60,11 +60,18 @@ class Settings(BaseSettings):
     adresse_fehlt: bool = False
     # Vom Startfenster je Start erzeugt, nur der Server bekommt es. Damit holt das Startfenster den ELW-Link ab.
     starter_token: str = ""
+    # Von `meldi server` gesetzt: Das ELW verwaltet die Einsätze im Browser (`api/verwaltung.py`).
+    verwaltung: bool = False
+    # Warum kein Einsatz läuft, obwohl zuletzt einer lief: `ordner_fehlt` oder `start_fehlgeschlagen`, sonst leer.
+    verwaltung_hinweis: str = ""
 
     @property
     def lokal_dir(self) -> Path:
         """Lokale Daten des Einsatzes. Die Datenbank darf nie auf die NAS: SQLite im WAL-Modus braucht ein lokales Laufwerk."""
-        return self.data_dir / "einsaetze" / self.einsatz_kennung if self.einsatz_kennung else self.data_dir
+        if self.einsatz_kennung:
+            return self.data_dir / "einsaetze" / self.einsatz_kennung
+        # Im Serverbetrieb nie die Entwicklungsdatenbank `data/meldi.db` öffnen
+        return self.data_dir / "ohne-einsatz" if self.verwaltung else self.data_dir
 
     @property
     def db_url(self) -> str:

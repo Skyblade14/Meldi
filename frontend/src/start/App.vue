@@ -1,9 +1,19 @@
 <script setup lang="ts">
-const ansichten = [
+import { onMounted, ref } from "vue";
+import { api } from "@/shared/api";
+
+const ansichten = ref([
   { href: "/melder/", titel: "Melder", text: "Nachrichten erfassen, am Handy" },
   { href: "/elw/", titel: "ELW", text: "Eingang sichten und bearbeiten, am Rechner" },
   { href: "/beobachter/", titel: "Beobachter", text: "Alle Nachrichten mitlesen, am Handy" },
-];
+]);
+
+// Nur mit `meldi server`. Scheitert die Abfrage, fehlt die Kachel einfach.
+onMounted(async () => {
+  const status = await api.verwaltung.status().catch(() => null);
+  if (status?.aktiv)
+    ansichten.value.push({ href: "/verwaltung/", titel: "Einsätze", text: "Einsatz starten, wechseln oder beenden" });
+});
 </script>
 
 <template>

@@ -1,5 +1,5 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { api, ApiError, beiAbgelaufenerSitzung } from "./api";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { api, ApiError, beiAbgelaufenerSitzung, beiEinsatzwechsel } from "./api";
 import { setzeZugang } from "./zugang";
 
 const antwort = (status: number, body?: unknown) =>
@@ -227,5 +227,104 @@ describe("Zeitüberschreitung", () => {
     vi.stubGlobal("fetch", f);
     await api.nachrichten();
     expect(f.mock.calls[0][1].signal).toBeInstanceOf(AbortSignal);
+  });
+});
+
+describe("Einsatzwechsel", () => {
+  const me = (uid: string) => ({ name: "Erika", rolle: "elw", funktion: "ELW", einsatz: "Brand", einsatz_uid: uid });
+  const wechsel = vi.fn();
+  /** Antwortet auf jede Anfrage mit `body`, gibt die Header der letzten Anfrage zurück. */
+  const server = (status: number, body?: unknown) => {
+    const f = vi.fn(async () => antwort(status, body));
+    vi.stubGlobal("fetch", f);
+    return () => ((f.mock.lastCall as unknown as [string, RequestInit])[1].headers ?? {}) as Record<string, string>;
+  };
+
+  beforeEach(async () => {
+    wechsel.mockReset();
+    beiEinsatzwechsel(wechsel);
+    server(200, me("einsatz-a"));
+    await api.login("Erika", "elw", "ELW", "code123"); // überschreibt, was frühere Tests gemerkt haben
+  });
+
+  it("nennt nach der Anmeldung den Einsatz bei jeder Anfrage und behält andere Header", async () => {
+    let header = server(200, []);
+    await api.nachrichten();
+    expect(header()).toEqual({ "X-Meldi-Einsatz": "einsatz-a" });
+    await api.sende({ an: "ELW", inhalt: "x", eingabe: {}, anhaenge: [], sende_id: "s" });
+    expect(header()).toEqual({ "Content-Type": "application/json", "X-Meldi-Einsatz": "einsatz-a" });
+    header = server(201, {});
+    await api.ladeFotoHoch({ blob: new Blob(["x"]) });
+    expect(header()).toEqual({ "X-Meldi-Einsatz": "einsatz-a" });
+  });
+
+  it("merkt sich den Einsatz auch aus `me` und der Anmeldung per Passwort", async () => {
+    server(200, me("einsatz-b"));
+    await api.loginMitPasswort("Erika", "ELW", "geheim");
+    await api.me();
+    const header = server(200, []);
+    await api.nachrichten();
+    expect(header()).toEqual({ "X-Meldi-Einsatz": "einsatz-b" });
+    expect(wechsel).not.toHaveBeenCalled();
+  });
+
+  it.each<[string, () => Promise<unknown>]>([
+    ["me", () => api.me()],
+    ["login", () => api.login("Erika", "elw", "ELW", "code123")],
+    ["loginMitPasswort", () => api.loginMitPasswort("Erika", "ELW", "geheim")],
+    ["health", () => api.health()],
+    ["verwaltung.status", () => api.verwaltung.status()],
+    ["verwaltung.beenden", () => api.verwaltung.beenden()],
+  ])("%s nennt keinen Einsatz", async (_name, anfrage) => {
+    const header = server(200, me("einsatz-a"));
+    await anfrage();
+    expect(header()).not.toHaveProperty("X-Meldi-Einsatz");
+  });
+
+  it("412 meldet den Wechsel, nicht eine abgelaufene Sitzung", async () => {
+    const abgelaufen = vi.fn();
+    beiAbgelaufenerSitzung(abgelaufen);
+    server(412, { detail: "Der Einsatz wurde gewechselt. Die Seite lädt neu." });
+    await expect(api.nachrichten()).rejects.toMatchObject({ status: 412, message: "Der Einsatz wurde gewechselt. Die Seite lädt neu." });
+    expect(wechsel).toHaveBeenCalledOnce();
+    expect(abgelaufen).not.toHaveBeenCalled();
+  });
+
+  it("andere Fehler melden keinen Wechsel", async () => {
+    server(409, { detail: "x" });
+    await expect(api.nachrichten()).rejects.toMatchObject({ status: 409 });
+    expect(wechsel).not.toHaveBeenCalled();
+  });
+
+  it("ein anderer Einsatz als der gemerkte meldet den Wechsel", async () => {
+    server(200, me("einsatz-b"));
+    await expect(api.me()).rejects.toMatchObject({ status: 412 });
+    await expect(api.me()).rejects.toMatchObject({ status: 412 });
+    expect(wechsel).toHaveBeenCalledTimes(2);
+  });
+
+  it("eine neue Anmeldung in einem anderen Einsatz ist kein Wechsel", async () => {
+    server(200, me("einsatz-b"));
+    await expect(api.login("Erika", "elw", "ELW", "neu")).resolves.toMatchObject({ einsatz_uid: "einsatz-b" });
+    await expect(api.me()).resolves.toMatchObject({ einsatz_uid: "einsatz-b" });
+    expect(wechsel).not.toHaveBeenCalled();
+  });
+});
+
+describe("Verwaltung", () => {
+  it.each<[string, () => Promise<unknown>, string, string, unknown]>([
+    ["anmelden", () => api.verwaltung.anmelden("Erika", "S2", "geheim"), "POST", "/api/verwaltung/anmelden", { name: "Erika", funktion: "S2", passwort: "geheim" }],
+    ["abmelden", () => api.verwaltung.abmelden(), "POST", "/api/verwaltung/abmelden", undefined],
+    ["einsaetze", () => api.verwaltung.einsaetze(), "GET", "/api/verwaltung/einsaetze", undefined],
+    ["anlegen", () => api.verwaltung.anlegen("Brand", true), "POST", "/api/verwaltung/einsaetze", { bezeichnung: "Brand", lokal: true }],
+    ["fortsetzen", () => api.verwaltung.fortsetzen("abc", true, false), "POST", "/api/verwaltung/einsaetze/abc/fortsetzen", { neuer_ordner: true, lokal: false }],
+    ["beenden", () => api.verwaltung.beenden(), "POST", "/api/verwaltung/beenden", undefined],
+  ])("%s", async (_name, anfrage, methode, pfad, body) => {
+    const f = vi.fn().mockResolvedValue(antwort(200, {}));
+    vi.stubGlobal("fetch", f);
+    await anfrage();
+    const [url, init] = f.mock.calls[0];
+    expect([url, init.method ?? "GET"]).toEqual([pfad, methode]);
+    expect(init.body === undefined ? undefined : JSON.parse(init.body)).toEqual(body);
   });
 });

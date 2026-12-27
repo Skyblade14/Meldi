@@ -2,13 +2,15 @@
 
 import asyncio
 import logging
+import secrets
+import threading
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request, status
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from app.api import auth, health, messages, speech, technik, uploads, ws, zugang
+from app.api import auth, health, messages, speech, technik, uploads, verwaltung, ws, zugang
 from app.api.deps import FREMDE_ANFRAGE, GUELTIGER_HOST, fremde_aenderung
 from app.config import Settings, get_settings
 from app.db import init_engine, new_session
@@ -69,6 +71,8 @@ def _einsatz_vorbereiten(settings: Settings) -> None:
     with new_session() as db:
         einsatz = seed.einsatz_oeffnen(db, settings.einsatz_bezeichnung)
         log.info("Einsatz: %s (Nr. %d)", einsatz.bezeichnung, einsatz.id)
+        if settings.verwaltung:
+            auth_service.gleiche_elw_sitzungen_ab(db, einsatz)
         if settings.ablage_neu_aufbauen:
             log.warning("Einsatzablage wird neu aufgebaut: %d Nachrichten", message_service.ablage_neu_aufbauen(db, einsatz))
 
@@ -124,6 +128,11 @@ def create_app(settings: Settings | None = None, stt: SpeechToText | None = None
     app.state.fehlversuche = Fehlversuche()
     app.state.passwort_bremse = Passwortbremse()
     app.state.erkennungen = Erkennungen()
+    # Einsatzwechsel im Browser (`api/verwaltung.py`). `neustart` setzt `serverlauf.py`, die Seite erkennt den neuen
+    # Server an der anderen `start_id`.
+    app.state.neustart = lambda: None
+    app.state.wechsel_sperre = threading.Lock()
+    app.state.start_id = secrets.token_hex(8)
 
     @app.middleware("http")
     async def security_headers(request: Request, call_next):
@@ -157,6 +166,7 @@ def create_app(settings: Settings | None = None, stt: SpeechToText | None = None
     app.include_router(speech.router, max_body_size=upload_grenze)
     app.include_router(technik.router)
     app.include_router(uploads.router, max_body_size=upload_grenze)
+    app.include_router(verwaltung.router)
     app.include_router(ws.router)
     app.include_router(zugang.router)
 

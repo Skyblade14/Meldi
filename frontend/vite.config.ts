@@ -17,6 +17,7 @@ export default defineConfig({
         melder: fileURLToPath(new URL("./melder/index.html", import.meta.url)),
         elw: fileURLToPath(new URL("./elw/index.html", import.meta.url)),
         beobachter: fileURLToPath(new URL("./beobachter/index.html", import.meta.url)),
+        verwaltung: fileURLToPath(new URL("./verwaltung/index.html", import.meta.url)),
         // Service Worker der Melder-Seite, unter festem Namen (`melder/sw.js`), sonst fände der Browser kein Update
         [SW_EINSTIEG]: fileURLToPath(new URL("./src/melder/sw.ts", import.meta.url)),
       },

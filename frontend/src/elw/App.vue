@@ -1,19 +1,28 @@
 <script setup lang="ts">
+import { onMounted, ref } from "vue";
+import { api } from "@/shared/api";
 import LoginForm from "@/shared/LoginForm.vue";
 import { useSitzung } from "@/shared/useSitzung";
 import Eingang from "./Eingang.vue";
 
 const { me, geladen, abgelaufen, angemeldet, abmelden } = useSitzung();
+
+/** Mit `meldi server` verwaltet das ELW die Einsätze im Browser. Scheitert die Abfrage, fehlen die Links einfach. */
+const verwaltung = ref(false);
+onMounted(async () => {
+  verwaltung.value = (await api.verwaltung.status().catch(() => null))?.aktiv ?? false;
+});
 </script>
 
 <template>
   <template v-if="geladen">
-    <Eingang v-if="me && me.rolle === 'elw'" :me="me" @abmelden="abmelden" />
+    <Eingang v-if="me && me.rolle === 'elw'" :me="me" :verwaltung="verwaltung" @abmelden="abmelden" />
     <main v-else class="login-wrap">
       <LoginForm
         titel="ELW – Anmeldung"
         rolle="elw"
         standard-funktion="ELW"
+        :verwaltung="verwaltung"
         :hinweis="abgelaufen ? 'Anmeldung abgelaufen. Bitte neu anmelden.' : undefined"
         @angemeldet="angemeldet"
       />

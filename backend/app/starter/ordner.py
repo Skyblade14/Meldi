@@ -10,8 +10,10 @@ import os
 import re
 import secrets
 import sqlite3
+import threading
 import uuid
-from dataclasses import dataclass
+from collections.abc import Callable
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from enum import StrEnum
 from pathlib import Path
@@ -100,7 +102,7 @@ def _zeit(text: str | None) -> datetime | None:
     return dt if dt.tzinfo else dt.replace(tzinfo=UTC)  # SQLite speichert UTC ohne Zeitzone
 
 
-def _schreibe_atomar(datei: Path, text: str) -> None:
+def schreibe_atomar(datei: Path, text: str) -> None:
     tmp = datei.with_name(f".{datei.name}.{secrets.token_hex(4)}.tmp")
     tmp.write_text(text, encoding="utf-8")
     try:
@@ -131,7 +133,7 @@ def lies_kennung(ordner: Path) -> Kennung | None:
 
 def schreibe_kennung(ordner: Path, kennung: str, bezeichnung: str, beginn: datetime) -> None:
     daten = {"kennung": kennung, "bezeichnung": bezeichnung, "beginn": beginn.isoformat()}
-    _schreibe_atomar(ordner / KENNUNGSDATEI, json.dumps(daten, ensure_ascii=False, indent=2))
+    schreibe_atomar(ordner / KENNUNGSDATEI, json.dumps(daten, ensure_ascii=False, indent=2))
 
 
 def kennung_vorhanden(ordner: Path, kennung: str) -> bool:
@@ -215,7 +217,7 @@ def merke_einsatz(data_dir: Path, kennung: str, ordner: Path, bezeichnung: str, 
         "beginn": beginn.isoformat() if beginn else None,
         "zuletzt": datetime.now(UTC).isoformat(),
     }
-    _schreibe_atomar(verzeichnis / _STARTER_DATEI, json.dumps(daten, ensure_ascii=False, indent=2))
+    schreibe_atomar(verzeichnis / _STARTER_DATEI, json.dumps(daten, ensure_ascii=False, indent=2))
 
 
 def _lies_starter(verzeichnis: Path) -> dict | None:
@@ -226,35 +228,59 @@ def _lies_starter(verzeichnis: Path) -> dict | None:
     return daten if isinstance(daten, dict) else None
 
 
-def bekannte_einsaetze(data_dir: Path) -> list[EinsatzInfo]:
+def gueltige_kennung(kennung: object) -> bool:
+    return isinstance(kennung, str) and _KENNUNG.fullmatch(kennung) is not None
+
+
+def bekannter_einsatz(data_dir: Path, kennung: str) -> EinsatzInfo | None:
+    """Ein Einsatz mit lokalen Daten. Prüft seinen Ordner nicht, `ordner_fehlt` ist deshalb immer False."""
+    if not gueltige_kennung(kennung):
+        return None
+    verzeichnis = einsatz_verzeichnis(data_dir, kennung)
+    starter = _lies_starter(verzeichnis)
+    aus_db = _lies_db(verzeichnis / _DB_DATEI)
+    if starter is None and aus_db is None:
+        return None
+    starter = starter or {}
+    ordner_text = starter.get("ordner")
+    bezeichnung, beginn, nachrichten = aus_db or (str(starter.get("bezeichnung") or "ohne Namen"), None, 0)
+    return EinsatzInfo(
+        kennung=kennung,
+        bezeichnung=bezeichnung,
+        beginn=beginn or _zeit(starter.get("beginn")),
+        nachrichten=nachrichten,
+        ordner=Path(ordner_text) if isinstance(ordner_text, str) else None,
+        zuletzt=_zeit(starter.get("zuletzt")),
+    )
+
+
+def bekannte_einsaetze(
+    data_dir: Path, ordner_da: Callable[[Path, str], bool] = kennung_vorhanden
+) -> list[EinsatzInfo]:
     """Alle Einsätze mit lokalen Daten, zuletzt verwendete zuerst."""
     try:
-        verzeichnisse = list((data_dir / "einsaetze").iterdir())
+        namen = [verzeichnis.name for verzeichnis in (data_dir / "einsaetze").iterdir()]
     except OSError:
         return []
-    einsaetze = []
-    for verzeichnis in verzeichnisse:
-        if not _KENNUNG.fullmatch(verzeichnis.name):
-            continue
-        starter = _lies_starter(verzeichnis)
-        aus_db = _lies_db(verzeichnis / _DB_DATEI)
-        if starter is None and aus_db is None:
-            continue
-        starter = starter or {}
-        ordner_text = starter.get("ordner")
-        ordner = Path(ordner_text) if isinstance(ordner_text, str) else None
-        bezeichnung, beginn, nachrichten = aus_db or (str(starter.get("bezeichnung") or "ohne Namen"), None, 0)
-        einsaetze.append(EinsatzInfo(
-            kennung=verzeichnis.name,
-            bezeichnung=bezeichnung,
-            beginn=beginn or _zeit(starter.get("beginn")),
-            nachrichten=nachrichten,
-            ordner=ordner,
-            ordner_fehlt=ordner is None or not kennung_vorhanden(ordner, verzeichnis.name),
-            zuletzt=_zeit(starter.get("zuletzt")),
-        ))
+    einsaetze = [
+        replace(info, ordner_fehlt=info.ordner is None or not ordner_da(info.ordner, name))
+        for name in namen
+        if (info := bekannter_einsatz(data_dir, name)) is not None
+    ]
     minimum = datetime.min.replace(tzinfo=UTC)
     return sorted(einsaetze, key=lambda e: e.zuletzt or e.beginn or minimum, reverse=True)
+
+
+def mit_frist[T](aktion: Callable[[], T], frist: float = 5) -> T | None:
+    """Ergebnis von `aktion` oder None, wenn sie nicht rechtzeitig fertig wird: Eine tote NAS antwortet minutenlang nicht.
+
+    Der Thread läuft dann als Daemon weiter und hält das Ende des Programms nicht auf.
+    """
+    ergebnis: list[T] = []
+    faden = threading.Thread(target=lambda: ergebnis.append(aktion()), daemon=True)
+    faden.start()
+    faden.join(frist)
+    return ergebnis[0] if ergebnis else None
 
 
 def _pruefe_bezeichnung(bezeichnung: str) -> str:

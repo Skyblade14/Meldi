@@ -7,7 +7,7 @@ from sqlalchemy import ColumnElement, and_, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app import passwort
+from app import elw_sitzungen, passwort
 from app.config import get_settings
 from app.db import utcnow
 from app.models import Anmeldung, Einsatz, Rolle, User, Zugang
@@ -16,13 +16,18 @@ from app.services import ablage
 log = logging.getLogger(__name__)
 
 KEIN_EINSATZ = "Kein aktiver Einsatz – bitte im ELW das Startfenster prüfen"
+KEIN_EINSATZ_SERVERBETRIEB = "Es läuft kein Einsatz. Das ELW startet ihn unter »Einsätze«."
+
+
+def kein_einsatz() -> str:
+    return KEIN_EINSATZ_SERVERBETRIEB if get_settings().verwaltung else KEIN_EINSATZ
 
 
 class LoginError(Exception):
     pass
 
 
-def _token_hash(token: str) -> str:
+def token_hash(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
 
@@ -76,18 +81,18 @@ def login(
     """
     einsatz = aktiver_einsatz(db)
     if einsatz is None:
-        raise LoginError(KEIN_EINSATZ)
+        raise LoginError(kein_einsatz())
     if zugang is not None and zugang.einsatz_id != einsatz.id:
         raise LoginError("Der Einsatz wurde gerade gewechselt. Bitte den neuen QR-Code im ELW scannen.")
 
-    token = secrets.token_urlsafe(32)
+    token = neues_token()
     now = utcnow()
     anmeldung = Anmeldung(
         user=_user_zum_namen(db, name),
         einsatz_id=einsatz.id,
         rolle=rolle,
         funktion=funktion,
-        token_hash=_token_hash(token),
+        token_hash=token_hash(token),
         angemeldet_at=now,
         gueltig_bis=now + timedelta(hours=session_hours),
         zugang_id=zugang.id if zugang is not None else None,
@@ -116,13 +121,48 @@ def _raeume_beendete_auf(db: Session) -> None:
 def resolve_session(db: Session, token: str | None) -> Anmeldung | None:
     if not token:
         return None
-    return db.scalars(select(Anmeldung).where(Anmeldung.token_hash == _token_hash(token), gueltig())).first()
+    return db.scalars(select(Anmeldung).where(Anmeldung.token_hash == token_hash(token), gueltig())).first()
+
+
+def neues_token() -> str:
+    return secrets.token_urlsafe(32)
 
 
 def logout(db: Session, anmeldung: Anmeldung) -> None:
+    if get_settings().verwaltung:
+        # Zuerst: Scheitert das Schreiben, bliebe sonst die Verwaltung offen, obwohl die Person als abgemeldet gilt.
+        elw_sitzungen.entferne(get_settings().data_dir, anmeldung.token_hash)
     anmeldung.abgemeldet_at = utcnow()
     db.commit()
     ablage.verwerfen(anmeldung.id)  # nicht abgesendete Aufnahmen und Fotos
+
+
+def gleiche_elw_sitzungen_ab(db: Session, einsatz: Einsatz) -> None:
+    """Beim Start im Serverbetrieb: Diese Datenbank kennt nur die Anmeldungen aus der Zeit, als ihr Einsatz lief.
+
+    Wer sich inzwischen angemeldet hat, bekommt hier eine Anmeldung, wer sich abgemeldet hat, verliert seine.
+    """
+    sitzungen = {s.token_hash: s for s in elw_sitzungen.gueltige(get_settings().data_dir)}
+    offen = select(Anmeldung).where(Anmeldung.passwort_stand.is_not(None), Anmeldung.abgemeldet_at.is_(None))
+    for anmeldung in db.scalars(offen).all():
+        if anmeldung.token_hash not in sitzungen:
+            anmeldung.abgemeldet_at = utcnow()
+    db.commit()
+    bekannt = set(db.scalars(select(Anmeldung.token_hash).where(Anmeldung.token_hash.in_(sitzungen))))
+    for sitzung in sitzungen.values():
+        if sitzung.token_hash not in bekannt:
+            db.add(
+                Anmeldung(
+                    user=_user_zum_namen(db, sitzung.name),
+                    einsatz_id=einsatz.id,
+                    rolle=Rolle.ELW,
+                    funktion=sitzung.funktion,
+                    token_hash=sitzung.token_hash,
+                    gueltig_bis=sitzung.gueltig_bis,
+                    passwort_stand=sitzung.stand,
+                )
+            )
+    db.commit()
 
 
 def aktive_anmeldungen(db: Session, einsatz_id: int) -> list[Anmeldung]:
