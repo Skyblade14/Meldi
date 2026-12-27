@@ -21,6 +21,7 @@ from pathlib import Path
 KENNUNGSDATEI = "meldi-einsatz.json"
 _STARTER_DATEI = "starter.json"
 _DB_DATEI = "meldi.db"
+_NEUAUFBAU_DATEI = "neuaufbau-offen"
 MAX_BEZEICHNUNG = 200
 # Die Kennung wird Teil eines lokalen Pfads und kommt aus einer Datei auf der NAS.
 _KENNUNG = re.compile(r"[0-9a-f]{32}")
@@ -218,6 +219,24 @@ def merke_einsatz(data_dir: Path, kennung: str, ordner: Path, bezeichnung: str, 
         "zuletzt": datetime.now(UTC).isoformat(),
     }
     schreibe_atomar(verzeichnis / _STARTER_DATEI, json.dumps(daten, ensure_ascii=False, indent=2))
+
+
+def merke_neuaufbau(data_dir: Path, kennung: str) -> None:
+    """Der neue Ordner hat gleich eine Kennungsdatei und sieht fertig aus, auch wenn der Neuaufbau scheitert.
+
+    Je Einsatz statt nur in `server.json`: Dazwischen kann ein anderer Einsatz laufen.
+    """
+    verzeichnis = einsatz_verzeichnis(data_dir, kennung)
+    verzeichnis.mkdir(parents=True, exist_ok=True)
+    (verzeichnis / _NEUAUFBAU_DATEI).touch()
+
+
+def neuaufbau_offen(data_dir: Path, kennung: str) -> bool:
+    return (einsatz_verzeichnis(data_dir, kennung) / _NEUAUFBAU_DATEI).exists()
+
+
+def neuaufbau_erledigt(data_dir: Path, kennung: str) -> None:
+    (einsatz_verzeichnis(data_dir, kennung) / _NEUAUFBAU_DATEI).unlink(missing_ok=True)
 
 
 def _lies_starter(verzeichnis: Path) -> dict | None:

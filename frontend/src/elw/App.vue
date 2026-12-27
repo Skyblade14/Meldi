@@ -5,7 +5,7 @@ import LoginForm from "@/shared/LoginForm.vue";
 import { useSitzung } from "@/shared/useSitzung";
 import Eingang from "./Eingang.vue";
 
-const { me, geladen, abgelaufen, angemeldet, abmelden } = useSitzung();
+const { me, geladen, abgelaufen, wartet, angemeldet, abmelden } = useSitzung();
 
 /** Mit `meldi server` verwaltet das ELW die Einsätze im Browser. Scheitert die Abfrage, fehlen die Links einfach. */
 const verwaltung = ref(false);
@@ -18,7 +18,9 @@ onMounted(async () => {
   <template v-if="geladen">
     <Eingang v-if="me && me.rolle === 'elw'" :me="me" :verwaltung="verwaltung" @abmelden="abmelden" />
     <main v-else class="login-wrap">
+      <p v-if="wartet" class="card" role="status" data-testid="server-wartet">{{ wartet }}</p>
       <LoginForm
+        v-else
         titel="ELW – Anmeldung"
         rolle="elw"
         standard-funktion="ELW"

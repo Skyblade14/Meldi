@@ -1,6 +1,8 @@
 """Die Aufsicht von `meldi server` mit unechtem Serverprozess und unechter Uhr. Den echten prüft `test_server_modus.py`."""
 
 import shutil
+import threading
+import time
 from datetime import UTC, datetime
 
 import pytest
@@ -227,6 +229,43 @@ def test_nicht_beschreibbarer_ordner_zaehlt_als_fehlend(tmp_path, welt, einsatz,
     _bis(welt, aufsicht, lambda: welt.zeit > 30)
     assert aufsicht.lauf() == 0
     assert [_lief(u) for u in welt.starts] == [("", "ordner_fehlt")]
+
+
+def test_haengende_nas_bekommt_nur_eine_pruefung_zugleich(tmp_path, einsatz, monkeypatch):
+    frei, begonnen = threading.Event(), []
+
+    def haengt(pfad, _kennung):
+        begonnen.append(pfad)
+        return frei.wait(30)
+
+    monkeypatch.setattr(ordner, "kennung_vorhanden", haengt)
+    monkeypatch.setattr(a, "ORDNER_FRIST", 0.05)
+    aufsicht = a.Aufsicht(tmp_path)
+    assert [aufsicht._ordner_bereit(einsatz, KENNUNG) for _ in range(3)] == [False] * 3
+    assert begonnen == [einsatz]
+    assert aufsicht._ordner_bereit(tmp_path / "anderer", KENNUNG) is False
+    assert len(begonnen) == 2  # ein anderer Ordner ist davon nicht betroffen
+    frei.set()
+    ende = time.monotonic() + 5
+    while not aufsicht._ordner_bereit(einsatz, KENNUNG):
+        assert time.monotonic() < ende, "nach dem Ende der hängenden Prüfung muss eine neue möglich sein"
+
+
+def test_offener_neuaufbau_bleibt_gemerkt_bis_der_server_bereit_ist(tmp_path, welt, einsatz):
+    ordner.merke_neuaufbau(tmp_path, KENNUNG)
+    serverstand.schreibe(tmp_path, Serverstand(KENNUNG, neu_aufbauen=True))
+    welt.drehbuch = [STIRBT, WECHSELT, LAEUFT]
+    offen = []
+
+    def pruefe() -> None:
+        if len(welt.starts) < 3:
+            offen.append(ordner.neuaufbau_offen(tmp_path, KENNUNG))
+
+    welt.bei_warten = pruefe
+    aufsicht = a.Aufsicht(tmp_path)
+    _bis(welt, aufsicht, lambda: not ordner.neuaufbau_offen(tmp_path, KENNUNG))
+    assert aufsicht.lauf() == 0
+    assert len(welt.starts) == 3 and all(offen)
 
 
 def test_unbekannter_einsatz_startet_ohne_einsatz(tmp_path, welt, einsatz):

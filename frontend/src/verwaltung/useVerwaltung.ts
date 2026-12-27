@@ -4,6 +4,8 @@ import type { Einsaetze, Wechsel } from "@/shared/types";
 
 export const ABFRAGE_MS = 1_000;
 export const FRIST_MS = 120_000;
+/** Solange Meldi auf den Einsatzordner wartet: Danach startet der Server von selbst mit dem Einsatz neu. */
+export const ORDNER_ABFRAGE_MS = 5_000;
 export const KEINE_ANTWORT = "Der Server antwortet nicht. Bitte am Server prüfen (server.log).";
 
 const text = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -30,6 +32,29 @@ export function useVerwaltung(gehe: (pfad: string) => void = (pfad) => location.
   async function ladeListe() {
     daten.value = await api.verwaltung.einsaetze();
     phase.value = "liste";
+  }
+
+  /** Vor jeder Aktion: Inzwischen kann ein anderer Einsatz laufen, etwa von einem anderen ELW-Platz gestartet. */
+  async function aktualisiere(): Promise<boolean> {
+    fehler.value = null;
+    try {
+      await ladeListe();
+      return true;
+    } catch (e) {
+      if (!(e instanceof ApiError && e.status === 401)) fehler.value = text(e);
+      return false;
+    }
+  }
+
+  async function pruefeOrdner() {
+    if (phase.value !== "liste" || daten.value?.hinweis !== "ordner_fehlt") return;
+    const { start_id } = daten.value;
+    try {
+      const status = await api.verwaltung.status();
+      if (status.start_id !== start_id && phase.value === "liste") await lade();
+    } catch {
+      // Der Server startet gerade neu, der nächste Versuch kommt gleich.
+    }
   }
 
   /** Erst `status`: `einsaetze` ohne Anmeldung ergäbe 401, und das gälte als abgelaufene Sitzung. */
@@ -114,8 +139,12 @@ export function useVerwaltung(gehe: (pfad: string) => void = (pfad) => location.
 
   const lokal = () => daten.value?.hauptordner.erreichbar === false;
 
+  const ordnerTimer = setInterval(() => void pruefeOrdner(), ORDNER_ABFRAGE_MS);
   onMounted(lade);
-  onUnmounted(() => (verlassen = true));
+  onUnmounted(() => {
+    verlassen = true;
+    clearInterval(ordnerTimer);
+  });
 
   return {
     phase,
@@ -124,6 +153,7 @@ export function useVerwaltung(gehe: (pfad: string) => void = (pfad) => location.
     haengt,
     laufender,
     lade,
+    aktualisiere,
     anmelden,
     abmelden,
     anlegen: (bezeichnung: string) => {

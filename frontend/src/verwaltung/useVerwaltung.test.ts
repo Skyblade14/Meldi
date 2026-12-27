@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { defineComponent } from "vue";
 import { api, ApiError, sitzungBeendet } from "@/shared/api";
 import type { Einsaetze, VerwaltungStatus } from "@/shared/types";
-import { ABFRAGE_MS, FRIST_MS, useVerwaltung } from "./useVerwaltung";
+import { ABFRAGE_MS, FRIST_MS, ORDNER_ABFRAGE_MS, useVerwaltung } from "./useVerwaltung";
 
 const A = "a".repeat(32);
 const B = "b".repeat(32);
@@ -96,6 +96,27 @@ describe("Laden", () => {
     expect(v.phase.value).toBe("anmeldung");
     expect(v.fehler.value).toContain("Anmeldung abgelaufen");
     expect(v.daten.value).toBeNull();
+  });
+});
+
+describe("Warten auf den Einsatzordner", () => {
+  it("lädt die Liste neu, sobald der Server mit dem Einsatz neu gestartet ist", async () => {
+    vi.mocked(api.verwaltung.einsaetze).mockResolvedValue(liste({ hinweis: "ordner_fehlt" }));
+    const v = await starte();
+    await vi.advanceTimersByTimeAsync(2 * ORDNER_ABFRAGE_MS);
+    expect(api.verwaltung.einsaetze).toHaveBeenCalledOnce(); // derselbe Server
+    vi.mocked(api.verwaltung.status).mockRejectedValueOnce(WEG).mockResolvedValue(status("neu"));
+    vi.mocked(api.verwaltung.einsaetze).mockResolvedValue(liste({ start_id: "neu", aktiv: A }));
+    await vi.advanceTimersByTimeAsync(2 * ORDNER_ABFRAGE_MS);
+    expect(v.laufender.value?.kennung).toBe(A);
+    expect(v.fehler.value).toBeNull();
+  });
+
+  it("fragt sonst nicht nach", async () => {
+    await starte();
+    vi.mocked(api.verwaltung.status).mockClear();
+    await vi.advanceTimersByTimeAsync(5 * ORDNER_ABFRAGE_MS);
+    expect(api.verwaltung.status).not.toHaveBeenCalled();
   });
 });
 

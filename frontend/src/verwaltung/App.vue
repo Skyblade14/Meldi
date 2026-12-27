@@ -1,7 +1,6 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, ref, watch } from "vue";
 import { fmtDatumZeit } from "@/shared/format";
-import type { Einsatz } from "@/shared/types";
 import Anmeldung from "./Anmeldung.vue";
 import { KEINE_ANTWORT, useVerwaltung } from "./useVerwaltung";
 
@@ -23,6 +22,19 @@ const WECHSEL_FOLGEN =
 const NEUER_ORDNER =
   "Nachrichten und Protokoll werden neu geschrieben. Aufnahmen und Fotos aus dem alten Ordner fehlen und werden vermerkt.";
 
+const prueft = ref(false);
+
+/** Führt `aktion` mit frischem Stand aus. Kommt keiner, passiert nichts, und die Seite zeigt den Fehler. */
+async function mitFrischemStand(aktion: () => void) {
+  if (prueft.value) return;
+  prueft.value = true;
+  try {
+    if (await v.aktualisiere()) aktion();
+  } finally {
+    prueft.value = false;
+  }
+}
+
 /** Fragt nur nach, wenn es etwas zu bedenken gibt. Beides zusammen steht in einer Rückfrage. */
 function wechsle(ja: () => void, neuerOrdner = false) {
   const absaetze: string[] = [];
@@ -32,18 +44,30 @@ function wechsle(ja: () => void, neuerOrdner = false) {
   rueckfrage.value = { absaetze, knopf: laufender.value ? "Jetzt wechseln" : "In neuem Ordner fortsetzen", ja };
 }
 
-const starte = () => wechsle(() => void v.anlegen(neuerName.value));
-const setzeFort = (e: Einsatz) => wechsle(() => void v.fortsetzen(e.kennung, e.ordner_fehlt), e.ordner_fehlt);
+const starte = () => mitFrischemStand(() => wechsle(() => void v.anlegen(neuerName.value)));
 
-function beende() {
-  rueckfrage.value = {
-    absaetze: [
-      `»${laufender.value?.bezeichnung}« beenden? Alle Melder und Beobachter sind dann abgemeldet, und die QR-Codes gelten nicht, bis der Einsatz fortgesetzt wird.`,
-    ],
-    knopf: "Einsatz beenden",
-    ja: () => void v.beenden(),
-  };
-}
+const setzeFort = (kennung: string, neuerOrdnerAngeboten: boolean) =>
+  mitFrischemStand(() => {
+    const e = daten.value?.einsaetze.find((x) => x.kennung === kennung);
+    // Hat sich der Eintrag geändert, zeigt die Liste jetzt den richtigen Knopf.
+    if (!e || kennung === daten.value?.aktiv || e.ordner_fehlt !== neuerOrdnerAngeboten) return;
+    wechsle(() => void v.fortsetzen(kennung, e.ordner_fehlt), e.ordner_fehlt);
+  });
+
+const beende = () =>
+  mitFrischemStand(() => {
+    if (!laufender.value) return;
+    rueckfrage.value = {
+      absaetze: [
+        `»${laufender.value.bezeichnung}« beenden? Alle Melder und Beobachter sind dann abgemeldet, und die QR-Codes gelten nicht, bis der Einsatz fortgesetzt wird.`,
+      ],
+      knopf: "Einsatz beenden",
+      ja: () => void v.beenden(),
+    };
+  });
+
+// Startet Meldi inzwischen neu, etwa weil der Ordner wieder da ist, gilt eine offene Rückfrage nicht mehr.
+watch([() => daten.value?.start_id, () => daten.value?.aktiv], () => (rueckfrage.value = null), { flush: "sync" });
 
 /** Fokus in den Dialog, auf den harmlosen Knopf. Sonst wirkt Escape nicht. */
 const vFokus = { mounted: (el: HTMLElement) => el.focus() };
@@ -112,7 +136,7 @@ function bestaetige() {
               <span v-if="e.ordner_fehlt" class="fehler">Ordner nicht erreichbar</span>
             </div>
             <strong v-if="e.kennung === daten.aktiv" class="laeuft">läuft</strong>
-            <button v-else class="secondary" @click="setzeFort(e)">
+            <button v-else class="secondary" @click="setzeFort(e.kennung, e.ordner_fehlt)">
               {{ e.ordner_fehlt ? "In neuem Ordner fortsetzen" : "Fortsetzen" }}
             </button>
           </li>

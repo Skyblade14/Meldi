@@ -39,6 +39,7 @@ const {
   abgelaufen,
   offline,
   keineVerbindung,
+  wartet,
   pruefeAnmeldung,
   angemeldet,
   abmelden: meldeAb,
@@ -275,6 +276,7 @@ async function abmelden() {
       <p>Keine Verbindung zum ELW. Seite neu laden, sobald das ELW-WLAN erreichbar ist.</p>
       <button @click="neuLaden">Neu laden</button>
     </div>
+    <p v-else-if="wartet" class="card" role="status" data-testid="server-wartet">{{ wartet }}</p>
     <LoginForm
       v-else-if="!darfErfassen"
       titel="Anmelden als Melder"

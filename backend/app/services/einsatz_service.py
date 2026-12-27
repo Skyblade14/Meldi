@@ -99,7 +99,9 @@ def _schreibfehler():
 
 
 def _uebergib(auftrag: Startauftrag) -> str:
-    serverstand.schreibe(get_settings().data_dir, Serverstand(auftrag.kennung, auftrag.neu_aufbauen))
+    # Ein früher gescheiterter Neuaufbau wird nachgeholt. Fertige Nachrichten fasst er nicht an.
+    neu_aufbauen = auftrag.neu_aufbauen or ordner.neuaufbau_offen(get_settings().data_dir, auftrag.kennung)
+    serverstand.schreibe(get_settings().data_dir, Serverstand(auftrag.kennung, neu_aufbauen))
     return auftrag.kennung
 
 
@@ -129,6 +131,7 @@ def fortsetzen(kennung: str, neuer_ordner: bool, lokal: bool) -> str:
         raise Konflikt(ORDNER_FEHLT)
     with _schreibfehler():
         ziel = _neuer_ordner(info.bezeichnung, lokal)
+        ordner.merke_neuaufbau(data_dir, kennung)  # vor der Kennungsdatei, sonst ginge er bei einem Abbruch verloren
         return _uebergib(ordner.in_neuem_ordner_fortsetzen(data_dir, info, ziel))
 
 

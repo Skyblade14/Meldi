@@ -25,6 +25,7 @@ START_FEHLGESCHLAGEN = "start_fehlgeschlagen"
 TAKT = 0.5
 BEREIT_FRIST = 120
 ORDNER_TAKT = 10
+ORDNER_FRIST = 5
 NACH_ABSTURZ = 2
 STOPP_FRIST = 15  # länger als die 10 s, die der Server auf laufende Anfragen wartet
 
@@ -45,6 +46,7 @@ class Aufsicht:
         # Ein einfacher Schalter statt `threading.Event`: Dessen `set()` kann im Signal-Handler auf sich selbst warten.
         self._beendet = False
         self._gescheitert: Serverstand | None = None
+        self._in_pruefung: set[Path] = set()
 
     def beenden(self) -> None:
         self._beendet = True
@@ -99,7 +101,16 @@ class Aufsicht:
         return _Start(stand, Startauftrag(info.kennung, info.bezeichnung, info.ordner, stand.neu_aufbauen))
 
     def _ordner_bereit(self, pfad: Path, kennung: str) -> bool:
+        if pfad in self._in_pruefung:
+            return False  # die vorige Prüfung hängt noch an der NAS, sonst sammelten sich die Threads
+
         def pruefe() -> bool:
+            try:
+                return beschreibbar()
+            finally:
+                self._in_pruefung.discard(pfad)
+
+        def beschreibbar() -> bool:
             # Erst die Kennung: `pruefe_beschreibbar` legte einen fehlenden Ordner an, auch unter einem leeren Mountpunkt.
             if not ordner.kennung_vorhanden(pfad, kennung):
                 return False
@@ -109,7 +120,8 @@ class Aufsicht:
                 return False
             return True
 
-        return ordner.mit_frist(pruefe) is True
+        self._in_pruefung.add(pfad)
+        return ordner.mit_frist(pruefe, ORDNER_FRIST) is True
 
     def _befehl(self, start: _Start) -> Befehl:
         auftrag = start.auftrag or Startauftrag("", "", self.data_dir / "ohne-einsatz" / "ablage")
@@ -168,6 +180,7 @@ class Aufsicht:
     def _neuaufbau_erledigt(self, start: _Start) -> None:
         """Erst nach dem Start: Bricht der Neuaufbau ab, soll der nächste Start ihn wiederholen."""
         if start.auftrag is not None and start.stand.neu_aufbauen:
+            ordner.neuaufbau_erledigt(self.data_dir, start.auftrag.kennung)
             if serverstand.lese(self.data_dir) == start.stand:  # sonst hat das ELW schon den nächsten gewählt
                 serverstand.schreibe(self.data_dir, Serverstand(start.stand.kennung))
 
